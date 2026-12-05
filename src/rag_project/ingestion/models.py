@@ -24,6 +24,10 @@ class Document(BaseModel):
         ...,
         description="Markdown text with front matter stripped.",
     )
+    doc_id: str | None = Field(
+        default=None,
+        description="Optional unique document identifier (e.g. uuid4 hex for uploads).",
+    )
 
 
 class Chunk(BaseModel):
@@ -70,4 +74,8 @@ class Chunk(BaseModel):
     anchor: str | None = Field(
         default=None,
         description="Optional HTML anchor identifier stripped from the heading.",
+    )
+    doc_id: str | None = Field(
+        default=None,
+        description="Optional unique document identifier (e.g. uuid4 hex for uploads).",
     )
