@@ -8,59 +8,87 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pydantic import BaseModel, Field
+from fastapi.middleware.cors import CORSMiddleware
 from qdrant_client.http.exceptions import ResponseHandlingException
 
+from rag_project.api_models import AskRequest, AskResponse, CitationOut
+from rag_project.config import get_settings
 from rag_project.rag import RagService
 from rag_project.tracing import TracedLLM, flush, span
+from rag_project.user_docs import (
+    SessionRateLimiter,
+    UserDocsRuntime,
+)
+from rag_project.user_docs import (
+    router as user_docs_router,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def build_service() -> RagService:
-    """Build the RAG service. Heavy imports stay here so importing the API is cheap."""
-    from rag_project.generation.generator import Generator
+def build_runtime() -> tuple[RagService, UserDocsRuntime]:
+    """Build the FastAPI RAG service and user-docs runtime once at startup."""
+    from rag_project.generation.generator import UPLOADS_REFUSAL_TEXT, Generator
     from rag_project.generation.llm import GeminiClient
+    from rag_project.generation.prompts import load_prompt
     from rag_project.indexing.embedder import Embedder
     from rag_project.indexing.store import QdrantStore
 
-    return RagService(Embedder(), QdrantStore(), Generator(TracedLLM(GeminiClient())))
+    settings = get_settings()
+    embedder = Embedder()
+    llm = TracedLLM(GeminiClient())
+    fastapi_store = QdrantStore()
+    user_store = QdrantStore(collection_name=settings.user_collection)
+    fastapi_generator = Generator(llm)
+    uploads_generator = Generator(
+        llm,
+        prompt=load_prompt("uploads_v1"),
+        refusal_text=UPLOADS_REFUSAL_TEXT,
+    )
+    service = RagService(embedder, fastapi_store, fastapi_generator)
+    user_docs_runtime = UserDocsRuntime(
+        embedder=embedder,
+        user_store=user_store,
+        fastapi_store=fastapi_store,
+        llm=llm,
+        uploads_generator=uploads_generator,
+        fastapi_generator=fastapi_generator,
+    )
+    return service, user_docs_runtime
+
+
+def build_service() -> RagService:
+    """Build the RAG service. Heavy imports stay here so importing the API is cheap."""
+    service, _ = build_runtime()
+    return service
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Load models once at startup and keep the service on app.state."""
-    app.state.service = build_service()
+    """Load models once at startup and keep services on app.state."""
+    service, user_docs_runtime = build_runtime()
+    app.state.service = service
+    app.state.user_docs_runtime = user_docs_runtime
+    app.state.rate_limiter = SessionRateLimiter()
     yield
     flush()
 
 
 app = FastAPI(title="FastAPI Docs RAG", version="0.1.0", lifespan=lifespan)
 
+_allowed_origins = [
+    origin.strip()
+    for origin in get_settings().allowed_origins.split(",")
+    if origin.strip()
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_allowed_origins,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Session-Id"],
+)
 
-class AskRequest(BaseModel):
-    """A question about the FastAPI documentation."""
-
-    question: str = Field(min_length=3, max_length=1000)
-
-
-class CitationOut(BaseModel):
-    """A source chunk that supports the answer."""
-
-    chunk_id: str
-    source_path: str
-    heading_path: str
-
-
-class AskResponse(BaseModel):
-    """A cited answer, or a refusal with its reason."""
-
-    answer: str
-    refused: bool
-    refusal_reason: str | None
-    attempts: int
-    retrieval_scores: list[float]
-    citations: list[CitationOut]
+app.include_router(user_docs_router)
 
 
 def get_service(request: Request) -> RagService:
