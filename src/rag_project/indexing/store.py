@@ -1,12 +1,20 @@
-"""Qdrant vector store wrapper for chunk upsert, search and export."""
+"""Qdrant vector store wrapper for chunk upsert, search, session scoping, and export."""
+
+from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
     Distance,
+    FieldCondition,
+    Filter,
+    FilterSelector,
+    MatchAny,
+    MatchValue,
+    PayloadSchemaType,
     PointStruct,
     VectorParams,
 )
@@ -28,6 +36,7 @@ def _chunk_id_to_point_id(chunk_id: str) -> str:
 
 def _payload_to_chunk(payload: dict[str, Any]) -> Chunk:
     """Rebuild a Chunk from a stored Qdrant payload."""
+    raw_doc_id = payload.get("doc_id")
     return Chunk(
         chunk_id=str(payload["chunk_id"]),
         source_path=str(payload["source_path"]),
@@ -37,7 +46,27 @@ def _payload_to_chunk(payload: dict[str, Any]) -> Chunk:
         chunk_index=int(payload["chunk_index"]),
         text=str(payload["text"]),
         token_count=int(payload["token_count"]),
+        doc_id=str(raw_doc_id) if raw_doc_id is not None else None,
     )
+
+
+def _build_filter(
+    session_id: str | None = None,
+    doc_ids: list[str] | None = None,
+) -> Filter | None:
+    """Build a Qdrant payload filter for session_id and/or doc_ids, or None."""
+    conditions: list[FieldCondition] = []
+    if session_id is not None:
+        conditions.append(
+            FieldCondition(key="session_id", match=MatchValue(value=session_id))
+        )
+    if doc_ids is not None:
+        conditions.append(
+            FieldCondition(key="doc_id", match=MatchAny(any=doc_ids))
+        )
+    if not conditions:
+        return None
+    return Filter(must=list(conditions))
 
 
 class QdrantStore:
@@ -63,18 +92,25 @@ class QdrantStore:
             self._client = QdrantClient(url=settings.qdrant_url)
 
     def ensure_collection(self, vector_size: int = 384) -> None:
-        """Create the collection with cosine distance if it does not exist."""
+        """Create the collection if missing and ensure keyword payload indexes."""
         existing = {c.name for c in self._client.get_collections().collections}
         if self._collection_name not in existing:
             self._client.create_collection(
                 collection_name=self._collection_name,
                 vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
             )
+        for field_name in ("session_id", "doc_id"):
+            self._client.create_payload_index(
+                collection_name=self._collection_name,
+                field_name=field_name,
+                field_schema=PayloadSchemaType.KEYWORD,
+            )
 
     def upsert_chunks(
         self,
         chunks: Sequence[Chunk],
         vectors: Sequence[list[float]],
+        extra_payload: dict[str, object] | None = None,
     ) -> None:
         """Upsert chunks with their vectors; idempotent via UUID5 point IDs."""
         points: list[PointStruct] = []
@@ -89,6 +125,10 @@ class QdrantStore:
                 "token_count": chunk.token_count,
                 "text": chunk.text,
             }
+            if chunk.doc_id is not None:
+                payload["doc_id"] = chunk.doc_id
+            if extra_payload:
+                payload.update(extra_payload)
             points.append(
                 PointStruct(
                     id=_chunk_id_to_point_id(chunk.chunk_id),
@@ -105,17 +145,98 @@ class QdrantStore:
         self,
         query_vector: list[float],
         k: int = 5,
+        session_id: str | None = None,
+        doc_ids: list[str] | None = None,
     ) -> list[tuple[Chunk, float]]:
         """Return the k nearest chunks with cosine similarity scores."""
+        if doc_ids is not None and not doc_ids:
+            return []
+        query_filter = _build_filter(session_id=session_id, doc_ids=doc_ids)
         results = self._client.query_points(
             collection_name=self._collection_name,
             query=query_vector,
+            query_filter=query_filter,
             limit=k,
             with_payload=True,
         )
         return [
             (_payload_to_chunk(hit.payload or {}), hit.score) for hit in results.points
         ]
+
+    def list_documents(self, session_id: str) -> list[dict[str, Any]]:
+        """List unique uploaded documents belonging to ``session_id``."""
+        if not self._client.collection_exists(self._collection_name):
+            return []
+        session_filter = Filter(
+            must=[FieldCondition(key="session_id", match=MatchValue(value=session_id))]
+        )
+        docs: dict[str, dict[str, Any]] = {}
+        offset: Any = None
+        while True:
+            records, offset = self._client.scroll(
+                collection_name=self._collection_name,
+                scroll_filter=session_filter,
+                limit=_SCROLL_BATCH_SIZE,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for record in records:
+                payload = record.payload or {}
+                doc_id = str(payload.get("doc_id") or "")
+                if not doc_id:
+                    continue
+                if doc_id not in docs:
+                    docs[doc_id] = {
+                        "doc_id": doc_id,
+                        "filename": str(
+                            payload.get("filename") or payload.get("source_path") or ""
+                        ),
+                        "chunks": 0,
+                        "uploaded_at": str(payload.get("uploaded_at") or ""),
+                    }
+                docs[doc_id]["chunks"] += 1
+            if offset is None:
+                break
+        return sorted(
+            docs.values(),
+            key=lambda d: (str(d["uploaded_at"]), str(d["filename"]), str(d["doc_id"])),
+        )
+
+    def delete_document(self, session_id: str, doc_id: str) -> None:
+        """Delete all points for ``doc_id`` scoped strictly to ``session_id``."""
+        if not self._client.collection_exists(self._collection_name):
+            return
+        self._client.delete(
+            collection_name=self._collection_name,
+            points_selector=FilterSelector(
+                filter=Filter(
+                    must=[
+                        FieldCondition(
+                            key="session_id", match=MatchValue(value=session_id)
+                        ),
+                        FieldCondition(key="doc_id", match=MatchValue(value=doc_id)),
+                    ]
+                )
+            ),
+        )
+
+    def delete_session(self, session_id: str) -> None:
+        """Delete all points belonging to ``session_id``."""
+        if not self._client.collection_exists(self._collection_name):
+            return
+        self._client.delete(
+            collection_name=self._collection_name,
+            points_selector=FilterSelector(
+                filter=Filter(
+                    must=[
+                        FieldCondition(
+                            key="session_id", match=MatchValue(value=session_id)
+                        )
+                    ]
+                )
+            ),
+        )
 
     def all_chunks(self) -> list[Chunk]:
         """Load every stored chunk, sorted by chunk_id for determinism."""
@@ -134,3 +255,42 @@ class QdrantStore:
                 break
         chunks.sort(key=lambda c: c.chunk_id)
         return chunks
+
+
+class _ScopedStore(Protocol):
+    """Minimal store interface required by ScopedSearcher."""
+
+    def search(
+        self,
+        query_vector: list[float],
+        k: int = 5,
+        session_id: str | None = None,
+        doc_ids: list[str] | None = None,
+    ) -> list[tuple[Chunk, float]]:
+        """Search chunks filtered by session and optional doc IDs."""
+        ...
+
+
+class ScopedSearcher:
+    """ChunkSearcher adapter that scopes searches to a session and optional doc IDs."""
+
+    def __init__(
+        self,
+        store: _ScopedStore,
+        session_id: str,
+        doc_ids: list[str] | None = None,
+    ) -> None:
+        self._store = store
+        self._session_id = session_id
+        self._doc_ids = doc_ids
+
+    def search(
+        self, query_vector: list[float], k: int, /
+    ) -> list[tuple[Chunk, float]]:
+        """Return the top-k chunks matching the scoped session and document filter."""
+        return self._store.search(
+            query_vector,
+            k,
+            session_id=self._session_id,
+            doc_ids=self._doc_ids,
+        )
