@@ -1,0 +1,184 @@
+# FastAPI Docs RAG
+
+A retrieval-augmented generation (RAG) system that answers questions about the
+[FastAPI documentation](https://github.com/fastapi/fastapi) with citations, and
+**measures its own retrieval quality in CI**: a pull request that makes retrieval
+worse fails the build.
+
+## Why this project
+
+Most RAG demos stop at "it answers questions". This one treats quality as something
+to be measured and enforced:
+
+- A golden set of questions with the expected source pages.
+- Retrieval metrics (hit rate, MRR) computed on every pull request.
+- A quality gate that fails CI when the metrics drop below a minimum.
+- A deliberate regression, shown below, to prove the gate really catches problems.
+
+## How it works
+
+```
+FastAPI docs (pinned commit)
+        |
+   load -> chunk (heading-aware, token-bounded) -> embed (BAAI/bge-small-en-v1.5)
+        |
+     Qdrant (vector store)
+        |
+   retrieve top-k chunks -> generate a cited answer (Gemini) -> refuse if unsupported
+        |
+   HTTP API (POST /ask)
+```
+
+- **Ingestion:** markdown docs are split by heading path, then by paragraph, with
+  fenced code blocks kept intact where possible. Defaults: 450 max tokens, 60 overlap.
+- **Indexing:** chunks are embedded with `BAAI/bge-small-en-v1.5` and upserted into
+  Qdrant with deterministic IDs, so re-indexing is idempotent.
+- **Retrieval:** dense vector search. The repo also contains BM25, rank fusion and
+  a cross-encoder reranker (`src/rag_project/retrieval/`).
+- **Generation:** an LLM answers only from the retrieved chunks, cites its sources,
+  and refuses when the context does not support an answer.
+- **Evaluation:** retrieval metrics on a golden set, plus generation evaluation with
+  cached LLM calls and a faithfulness judge.
+
+## Retrieval quality
+
+Measured on 30 answerable golden questions, top-5 results:
+
+| Metric   | Value | CI minimum |
+|----------|-------|------------|
+| hit_rate | 0.933 | 0.90       |
+| MRR      | 0.750 | 0.70       |
+
+## The CI quality gate
+
+Every pull request runs two independent jobs:
+
+1. **Lint, types, unit tests:** `ruff`, `mypy` and `pytest`.
+2. **Retrieval quality gate:** starts Qdrant, clones the FastAPI docs at a pinned
+   commit, re-indexes the corpus **from the branch's own code**, and runs
+   `scripts/ci_gate.py`. The job fails if `hit_rate` or `MRR` is below its minimum.
+
+Because the gate re-indexes from the branch, a change to chunking, embedding or
+retrieval shows up in the metrics.
+
+### Proof that the gate works
+
+A pull request that changed the chunker defaults to `max_tokens=40` and
+`overlap_tokens=10` (never merged) failed the gate:
+
+```
+vector retrieval on 30 answerable questions (k=5)
+  hit_rate: 0.700 (minimum 0.90)
+  mrr: 0.582 (minimum 0.70)
+FAIL: hit_rate: 0.700 is below the minimum 0.900
+FAIL: mrr: 0.582 is below the minimum 0.700
+```
+
+| Branch           | hit_rate | MRR   | Result |
+|------------------|----------|-------|--------|
+| `main`           | 0.933    | 0.750 | pass   |
+| `break-chunking` | 0.700    | 0.582 | fail   |
+
+![Failing CI check](docs/images/ci-gate-fail.png)
+
+## API
+
+```bash
+uv run uvicorn rag_project.api:app
+```
+
+- `GET /health`: liveness check.
+- `POST /ask`: answer a question with citations.
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How do I declare a query parameter with validation?"}'
+```
+
+Example response (trimmed):
+
+```json
+{
+  "answer": "Use Query with validation parameters, for example q: Annotated[str, Query(min_length=3)].",
+  "refused": false,
+  "attempts": 1,
+  "retrieval_scores": [0.830, 0.809, 0.795, 0.791, 0.786],
+  "citations": [
+    {
+      "chunk_id": "tutorial/query-params-str-validations.md::0012",
+      "source_path": "tutorial/query-params-str-validations.md",
+      "heading_path": "Query Parameters and String Validations > Required parameters"
+    }
+  ]
+}
+```
+
+Errors are mapped explicitly: `503` when the vector store is unreachable, `502` when
+answer generation fails.
+
+Interactive docs: http://127.0.0.1:8000/docs
+
+![API response](docs/images/api-response.png)
+
+## Run it locally
+
+Requirements: Python (see `.python-version`), [uv](https://docs.astral.sh/uv/),
+Docker, and an LLM API key.
+
+```bash
+# 1. Install dependencies
+uv sync
+
+# 2. Configure the environment
+cp .env.example .env        # then set LLM_PROVIDER and LLM_API_KEY
+
+# 3. Start Qdrant
+docker compose up -d qdrant
+
+# 4. Get the docs at the pinned commit
+git clone https://github.com/fastapi/fastapi data/raw/fastapi
+git -C data/raw/fastapi checkout 05e6df7e906c3decba377c37548019973f40bf15
+
+# 5. Build the index
+uv run python -m rag_project.indexing.pipeline
+
+# 6. Ask a question or start the API
+uv run python scripts/ask.py "How do I declare a query parameter with validation?"
+uv run uvicorn rag_project.api:app
+```
+
+Run the same checks as CI:
+
+```bash
+uv run ruff check .
+uv run mypy src
+uv run pytest -q
+uv run python scripts/ci_gate.py     # needs Qdrant and an index
+```
+
+## Project layout
+
+```
+src/rag_project/
+  ingestion/    loading and chunking
+  indexing/     embedder, Qdrant store, indexing pipeline
+  retrieval/    vector search, BM25, fusion, reranker
+  generation/   prompts, LLM client, answer generation
+  evaluation/   golden set, metrics, quality gate
+  rag.py        RagService: retrieve -> generate -> cite or refuse
+  api.py        HTTP API
+scripts/        ask, evaluation and CI gate scripts
+eval/           golden questions and cached results
+.github/        CI workflow
+```
+
+## Status and next steps
+
+- [x] Ingestion, chunking, indexing
+- [x] Retrieval and generation with citations and refusals
+- [x] Retrieval and generation evaluation
+- [x] CI quality gate, verified with a deliberate regression
+- [x] HTTP API
+- [ ] Langfuse tracing
+- [ ] Demo recording
