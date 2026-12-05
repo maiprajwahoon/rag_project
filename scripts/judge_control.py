@@ -24,11 +24,15 @@ for item in load_golden(Path("eval/golden.jsonl")):
     if result.refused:
         continue
     honest = judge_answer(llm, result)
-    planted = judge_answer(llm, result.model_copy(update={"answer": result.answer + PLANTED}))
+    planted = judge_answer(
+        llm, result.model_copy(update={"answer": result.answer + PLANTED})
+    )
     print(
         item.id,
-        "| honest supported:", honest.supported if honest else None,
-        "| planted-error supported:", planted.supported if planted else None,
+        "| honest supported:",
+        honest.supported if honest else None,
+        "| planted-error supported:",
+        planted.supported if planted else None,
     )
     checked += 1
     if checked == 4:
