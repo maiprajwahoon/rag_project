@@ -121,6 +121,32 @@ Interactive docs: http://127.0.0.1:8000/docs
 
 ![API response](docs/images/api-response.png)
 
+## Tracing with Langfuse
+
+Each `/ask` request is traced in [Langfuse](https://langfuse.com): one `rag.ask` trace
+with a nested `llm.complete` generation that records the prompt (system message,
+retrieved context chunks, question) and the model's answer.
+
+![Langfuse trace](docs/images/langfuse-trace.png)
+
+In the trace above, the whole request took 6.45 s and the LLM call took 6.36 s, so
+retrieval and everything around it cost about 0.1 s. Latency is dominated by
+generation, which is where to look first when optimizing.
+
+Tracing is optional. It is a no-op unless Langfuse keys are set, so CI and the tests
+run without them. To turn it on, set the variables in your shell before starting the
+API (they are read from the environment, not from `.env`):
+
+```powershell
+$env:LANGFUSE_PUBLIC_KEY = "pk-lf-..."
+$env:LANGFUSE_SECRET_KEY = "sk-lf-..."
+$env:LANGFUSE_BASE_URL   = "https://cloud.langfuse.com"   # US project: https://us.cloud.langfuse.com
+uv run uvicorn rag_project.api:app
+```
+
+Keys only work on the Langfuse region where the project was created, so a `401 Invalid
+credentials` usually means the wrong base URL.
+
 ## Run it locally
 
 Requirements: Python (see `.python-version`), [uv](https://docs.astral.sh/uv/),
@@ -168,6 +194,7 @@ src/rag_project/
   evaluation/   golden set, metrics, quality gate
   rag.py        RagService: retrieve -> generate -> cite or refuse
   api.py        HTTP API
+  tracing.py    optional Langfuse tracing (no-op without keys)
 scripts/        ask, evaluation and CI gate scripts
 eval/           golden questions and cached results
 .github/        CI workflow
@@ -180,5 +207,5 @@ eval/           golden questions and cached results
 - [x] Retrieval and generation evaluation
 - [x] CI quality gate, verified with a deliberate regression
 - [x] HTTP API
-- [ ] Langfuse tracing
+- [x] Langfuse tracing (request trace with a nested LLM generation)
 - [ ] Demo recording
