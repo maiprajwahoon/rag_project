@@ -12,6 +12,10 @@ REFUSAL_TEXT = (
     "I could not find enough support in the FastAPI documentation "
     "to answer this question."
 )
+UPLOADS_REFUSAL_TEXT = (
+    "I could not find enough support in your uploaded documents "
+    "to answer this question."
+)
 
 
 class LLMClient(Protocol):
@@ -59,10 +63,12 @@ class Generator:
         llm: LLMClient,
         prompt: PromptConfig | None = None,
         max_retries: int = 1,
+        refusal_text: str = REFUSAL_TEXT,
     ) -> None:
         self._llm = llm
         self._prompt = prompt or load_prompt()
         self._max_retries = max_retries
+        self._refusal_text = refusal_text
 
     def generate(self, question: str, chunks: list[Chunk]) -> AnswerResult:
         """Answer from the given chunks, with validated citations."""
@@ -113,7 +119,7 @@ class Generator:
     ) -> AnswerResult:
         return AnswerResult(
             question=question,
-            answer=REFUSAL_TEXT,
+            answer=self._refusal_text,
             refused=True,
             refusal_reason=reason,
             retrieved_ids=ids,
