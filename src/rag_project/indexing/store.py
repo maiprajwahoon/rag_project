@@ -50,8 +50,17 @@ class QdrantStore:
 
     def __init__(self, collection_name: str = "fastapi_docs") -> None:
         """Initialise the store with a Qdrant client and collection name."""
+        settings = get_settings()
         self._collection_name = collection_name
-        self._client = QdrantClient(url=get_settings().qdrant_url)
+        api_key = (
+            settings.qdrant_api_key.get_secret_value()
+            if settings.qdrant_api_key is not None
+            else ""
+        )
+        if api_key:
+            self._client = QdrantClient(url=settings.qdrant_url, api_key=api_key)
+        else:
+            self._client = QdrantClient(url=settings.qdrant_url)
 
     def ensure_collection(self, vector_size: int = 384) -> None:
         """Create the collection with cosine distance if it does not exist."""
