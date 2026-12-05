@@ -131,3 +131,19 @@ def test_service_returns_answer_and_scores() -> None:
     result = RagService(FakeEmbedder(), FakeSearcher(), generator, k=3).ask("q")
     assert not result.refused
     assert result.retrieval_scores == [0.9]
+
+
+def test_uploads_prompt_and_custom_refusal_text() -> None:
+    from rag_project.generation.generator import UPLOADS_REFUSAL_TEXT
+
+    prompt = load_prompt("uploads_v1")
+    assert prompt.version == "uploads_v1"
+    gen = Generator(
+        FakeLLM([reply(refused=True)]),
+        prompt=prompt,
+        refusal_text=UPLOADS_REFUSAL_TEXT,
+    )
+    result = gen.generate("q", CHUNKS)
+    assert result.refused
+    assert result.answer == UPLOADS_REFUSAL_TEXT
+    assert result.prompt_version == "uploads_v1"

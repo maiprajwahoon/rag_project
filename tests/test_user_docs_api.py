@@ -1,0 +1,546 @@
+"""Tests for session-scoped document upload, management, and /chat endpoints."""
+
+from __future__ import annotations
+
+import io
+import json
+import uuid
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import docx
+import pytest
+from fastapi.testclient import TestClient
+from qdrant_client.http.exceptions import ResponseHandlingException
+
+from rag_project import config as config_module
+from rag_project.api import app
+from rag_project.generation.generator import (
+    REFUSAL_TEXT,
+    UPLOADS_REFUSAL_TEXT,
+    Generator,
+)
+from rag_project.generation.prompts import load_prompt
+from rag_project.ingestion.models import Chunk
+from rag_project.user_docs import (
+    SessionRateLimiter,
+    UserDocsRuntime,
+    get_rate_limiter,
+    get_user_docs_runtime,
+)
+
+
+@dataclass
+class _StoredPoint:
+    chunk: Chunk
+    vector: list[float]
+    payload: dict[str, Any]
+
+
+class FakeUserDocStore:
+    """In-memory fake QdrantStore implementing session/doc payload filters."""
+
+    def __init__(self, fail_with: Exception | None = None) -> None:
+        self.points: dict[str, _StoredPoint] = {}
+        self.fail_with = fail_with
+        self.ensured = False
+
+    def _maybe_fail(self) -> None:
+        if self.fail_with is not None:
+            raise self.fail_with
+
+    def ensure_collection(self, vector_size: int = 384) -> None:
+        self._maybe_fail()
+        self.ensured = True
+
+    def upsert_chunks(
+        self,
+        chunks: Sequence[Chunk],
+        vectors: Sequence[list[float]],
+        extra_payload: dict[str, object] | None = None,
+    ) -> None:
+        self._maybe_fail()
+        for chunk, vector in zip(chunks, vectors, strict=True):
+            payload: dict[str, Any] = {
+                "chunk_id": chunk.chunk_id,
+                "source_path": chunk.source_path,
+                "title": chunk.title,
+                "heading_path": chunk.heading_path,
+                "anchor": chunk.anchor,
+                "chunk_index": chunk.chunk_index,
+                "token_count": chunk.token_count,
+                "text": chunk.text,
+                "doc_id": chunk.doc_id,
+            }
+            if extra_payload:
+                payload.update(extra_payload)
+            self.points[chunk.chunk_id] = _StoredPoint(
+                chunk=chunk, vector=list(vector), payload=payload
+            )
+
+    def search(
+        self,
+        query_vector: list[float],
+        k: int = 5,
+        session_id: str | None = None,
+        doc_ids: list[str] | None = None,
+    ) -> list[tuple[Chunk, float]]:
+        self._maybe_fail()
+        if doc_ids is not None and not doc_ids:
+            return []
+        matches: list[tuple[Chunk, float]] = []
+        for item in self.points.values():
+            if session_id is not None and item.payload.get("session_id") != session_id:
+                continue
+            if doc_ids is not None and item.payload.get("doc_id") not in doc_ids:
+                continue
+            score = sum(a * b for a, b in zip(query_vector, item.vector, strict=True))
+            matches.append((item.chunk, float(score)))
+        matches.sort(key=lambda pair: pair[1], reverse=True)
+        return matches[:k]
+
+    def list_documents(self, session_id: str) -> list[dict[str, Any]]:
+        self._maybe_fail()
+        docs: dict[str, dict[str, Any]] = {}
+        for item in self.points.values():
+            if item.payload.get("session_id") != session_id:
+                continue
+            doc_id = str(item.payload.get("doc_id") or "")
+            if not doc_id:
+                continue
+            if doc_id not in docs:
+                docs[doc_id] = {
+                    "doc_id": doc_id,
+                    "filename": str(item.payload.get("filename") or ""),
+                    "chunks": 0,
+                    "uploaded_at": str(item.payload.get("uploaded_at") or ""),
+                }
+            docs[doc_id]["chunks"] += 1
+        return list(docs.values())
+
+    def delete_document(self, session_id: str, doc_id: str) -> None:
+        self._maybe_fail()
+        to_delete = [
+            cid
+            for cid, item in self.points.items()
+            if item.payload.get("session_id") == session_id
+            and item.payload.get("doc_id") == doc_id
+        ]
+        for cid in to_delete:
+            del self.points[cid]
+
+    def delete_session(self, session_id: str) -> None:
+        self._maybe_fail()
+        to_delete = [
+            cid
+            for cid, item in self.points.items()
+            if item.payload.get("session_id") == session_id
+        ]
+        for cid in to_delete:
+            del self.points[cid]
+
+
+class FakeFastAPIStore:
+    """Fake searcher for the fastapi_docs workspace."""
+
+    def __init__(self, chunks: list[Chunk] | None = None) -> None:
+        self.chunks = chunks or [
+            Chunk(
+                chunk_id="tutorial/query-params.md::0001",
+                source_path="tutorial/query-params.md",
+                title="Query Parameters",
+                heading_path="Query Parameters",
+                chunk_index=1,
+                text="Declare query parameters as function arguments.",
+                token_count=8,
+            )
+        ]
+
+    def search(self, query_vector: list[float], k: int, /) -> list[tuple[Chunk, float]]:
+        return [(c, 0.95) for c in self.chunks[:k]]
+
+
+class FakeEmbedder:
+    """Deterministic keyword-free tiny embedder for tests."""
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+    def embed_query(self, text: str, /) -> list[float]:
+        return [1.0, 0.0, 0.0, 0.0]
+
+
+class FakeChatLLM:
+    """Records system/user prompts and returns either rewrite text or cited JSON."""
+
+    def __init__(
+        self,
+        *,
+        rewritten_question: str = "Standalone rewritten question?",
+        refuse: bool = False,
+        fail_with: Exception | None = None,
+    ) -> None:
+        self.rewritten_question = rewritten_question
+        self.refuse = refuse
+        self.fail_with = fail_with
+        self.calls: list[tuple[str, str]] = []
+
+    def complete(self, system: str, user: str) -> str:
+        self.calls.append((system, user))
+        if self.fail_with is not None:
+            raise self.fail_with
+        if "standalone question" in system.lower():
+            return self.rewritten_question
+        if self.refuse:
+            return json.dumps({"refused": True, "answer": "", "citations": []})
+        # Extract the first chunk id in "[chunk_id] (...)" from context
+        marker = user.find("[")
+        end_marker = user.find("]", marker + 1)
+        cid = user[marker + 1 : end_marker] if marker != -1 and end_marker != -1 else ""
+        return json.dumps(
+            {
+                "refused": False,
+                "answer": "Answer grounded in chunk.",
+                "citations": [cid] if cid else [],
+            }
+        )
+
+
+def _make_runtime(
+    user_store: FakeUserDocStore | None = None,
+    llm: FakeChatLLM | None = None,
+) -> UserDocsRuntime:
+    store = user_store or FakeUserDocStore()
+    chat_llm = llm or FakeChatLLM()
+    uploads_gen = Generator(
+        chat_llm,
+        prompt=load_prompt("uploads_v1"),
+        refusal_text=UPLOADS_REFUSAL_TEXT,
+    )
+    fastapi_gen = Generator(chat_llm, refusal_text=REFUSAL_TEXT)
+    return UserDocsRuntime(
+        embedder=FakeEmbedder(),
+        user_store=store,
+        fastapi_store=FakeFastAPIStore(),
+        llm=chat_llm,
+        uploads_generator=uploads_gen,
+        fastapi_generator=fastapi_gen,
+    )
+
+
+def _make_client(
+    runtime: UserDocsRuntime | None = None,
+    limiter: SessionRateLimiter | None = None,
+) -> TestClient:
+    rt = runtime or _make_runtime()
+    rl = limiter or SessionRateLimiter()
+    app.dependency_overrides[get_user_docs_runtime] = lambda: rt
+    app.dependency_overrides[get_rate_limiter] = lambda: rl
+    return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _cleanup() -> Iterator[None]:
+    yield
+    app.dependency_overrides.clear()
+    config_module.get_settings.cache_clear()
+
+
+def test_invalid_or_missing_session_id_returns_422() -> None:
+    """Missing or non-UUID X-Session-Id headers must fail with 422."""
+    client = _make_client()
+    assert client.get("/documents").status_code == 422
+    assert (
+        client.get("/documents", headers={"X-Session-Id": "not-a-uuid"}).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/chat",
+            headers={"X-Session-Id": "bad"},
+            json={"question": "What does my file say?"},
+        ).status_code
+        == 422
+    )
+
+
+def test_cors_preflight_allows_session_header_and_delete() -> None:
+    """CORS preflight requests must allow X-Session-Id and DELETE."""
+    client = TestClient(app)
+    resp = client.options(
+        "/documents/abc",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "DELETE",
+            "Access-Control-Request-Headers": "X-Session-Id",
+        },
+    )
+    assert resp.status_code == 200
+    assert "delete" in resp.headers.get("access-control-allow-methods", "").lower()
+    assert "x-session-id" in resp.headers.get("access-control-allow-headers", "").lower()
+
+
+def test_upload_limits_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify 415 extension, 413 size, 422 extraction, and 429 doc-count limits."""
+    monkeypatch.setenv("MAX_UPLOAD_MB", "1")
+    monkeypatch.setenv("MAX_DOCS_PER_SESSION", "2")
+    config_module.get_settings.cache_clear()
+
+    client = _make_client()
+    headers = {"X-Session-Id": str(uuid.uuid4())}
+
+    # 415 unsupported extension
+    r_ext = client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("data.csv", b"a,b\n1,2", "text/csv")},
+    )
+    assert r_ext.status_code == 415
+
+    # 413 oversized file (> 1 MB)
+    r_big = client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("big.txt", b"a" * (1024 * 1024 + 10), "text/plain")},
+    )
+    assert r_big.status_code == 413
+
+    # 422 empty text extraction
+    r_empty = client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("empty.txt", b"   ", "text/plain")},
+    )
+    assert r_empty.status_code == 422
+
+    # Upload 2 valid documents (txt + docx)
+    doc = docx.Document()
+    doc.add_heading("Title", level=1)
+    doc.add_paragraph("DOCX content for testing upload.")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    r1 = client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("first.txt", b"# First\n\nAlpha document.", "text/plain")},
+    )
+    assert r1.status_code == 200
+    r2 = client.post(
+        "/documents",
+        headers=headers,
+        files={
+            "file": (
+                "second.docx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert r2.status_code == 200
+
+    # 3rd document exceeds max_docs_per_session=2 -> 429
+    r3 = client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("third.md", b"# Third\n\nGamma document.", "text/markdown")},
+    )
+    assert r3.status_code == 429
+    assert "2" in r3.json()["detail"]
+
+
+def test_session_isolation_and_delete_flows() -> None:
+    """Session A never sees or deletes Session B's documents, and deletes work."""
+    store = FakeUserDocStore()
+    client = _make_client(runtime=_make_runtime(user_store=store))
+
+    sess_a = {"X-Session-Id": str(uuid.uuid4())}
+    sess_b = {"X-Session-Id": str(uuid.uuid4())}
+
+    up_a = client.post(
+        "/documents",
+        headers=sess_a,
+        files={"file": ("secret_a.txt", b"Session A secret project alpha.", "text/plain")},
+    )
+    up_b = client.post(
+        "/documents",
+        headers=sess_b,
+        files={"file": ("secret_b.txt", b"Session B secret project beta.", "text/plain")},
+    )
+    assert up_a.status_code == 200
+    assert up_b.status_code == 200
+    doc_a = up_a.json()["doc_id"]
+    doc_b = up_b.json()["doc_id"]
+
+    # Each session sees only its own documents
+    list_a = client.get("/documents", headers=sess_a).json()
+    list_b = client.get("/documents", headers=sess_b).json()
+    assert [d["doc_id"] for d in list_a] == [doc_a]
+    assert [d["doc_id"] for d in list_b] == [doc_b]
+
+    # Chat for A only retrieves A's chunk with filename as source_path and text preview
+    chat_a = client.post(
+        "/chat",
+        headers=sess_a,
+        json={"question": "What is in my project document?"},
+    )
+    assert chat_a.status_code == 200
+    body_a = chat_a.json()
+    assert body_a["citations"][0]["source_path"] == "secret_a.txt"
+    assert "Session A secret" in body_a["citations"][0]["text"]
+    assert body_a["citations"][0]["chunk_id"].startswith(f"{doc_a}::")
+
+    # Session A attempting to delete Session B's doc has no effect on B
+    client.delete(f"/documents/{doc_b}", headers=sess_a)
+    assert [d["doc_id"] for d in client.get("/documents", headers=sess_b).json()] == [
+        doc_b
+    ]
+
+    # Session A deletes its own doc -> chat now returns 409 no_documents
+    assert client.delete(f"/documents/{doc_a}", headers=sess_a).status_code == 200
+    assert client.get("/documents", headers=sess_a).json() == []
+    assert (
+        client.post(
+            "/chat",
+            headers=sess_a,
+            json={"question": "What is in my project document?"},
+        ).status_code
+        == 409
+    )
+
+    # Session B deletes entire session -> B's documents removed and chat returns 409
+    assert client.delete("/session", headers=sess_b).status_code == 200
+    assert client.get("/documents", headers=sess_b).json() == []
+    resp_b = client.post(
+        "/chat",
+        headers=sess_b,
+        json={"question": "What is in my project document?"},
+    )
+    assert resp_b.status_code == 409
+    assert resp_b.json()["detail"] == "no_documents"
+
+
+def test_chat_no_documents_returns_409_and_fastapi_workspace_works() -> None:
+    """Empty session gets 409 on workspace='uploads', while 'fastapi' works."""
+    client = _make_client()
+    headers = {"X-Session-Id": str(uuid.uuid4())}
+
+    r_uploads = client.post(
+        "/chat",
+        headers=headers,
+        json={"question": "What is in my uploads?"},
+    )
+    assert r_uploads.status_code == 409
+    assert r_uploads.json()["detail"] == "no_documents"
+
+    r_fastapi = client.post(
+        "/chat",
+        headers=headers,
+        json={"question": "How do query parameters work?", "workspace": "fastapi"},
+    )
+    assert r_fastapi.status_code == 200
+    assert r_fastapi.json()["citations"][0]["source_path"] == "tutorial/query-params.md"
+    assert "Declare query parameters" in r_fastapi.json()["citations"][0]["text"]
+
+
+def test_rewrite_runs_only_when_history_present() -> None:
+    """Standalone question rewriting happens iff conversation history is non-empty."""
+    llm = FakeChatLLM(rewritten_question="What does section two explain?")
+    client = _make_client(runtime=_make_runtime(llm=llm))
+    headers = {"X-Session-Id": str(uuid.uuid4())}
+
+    client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("guide.md", b"# Guide\n\nSection two explains caching.", "text/markdown")},
+    )
+
+    # Without history: 1 LLM call (generation only)
+    r_no_hist = client.post(
+        "/chat",
+        headers=headers,
+        json={"question": "What does caching do?"},
+    )
+    assert r_no_hist.status_code == 200
+    assert len(llm.calls) == 1
+
+    llm.calls.clear()
+
+    # With history: 2 LLM calls (1 rewrite + 1 generation)
+    r_with_hist = client.post(
+        "/chat",
+        headers=headers,
+        json={
+            "question": "What does it explain?",
+            "history": [
+                {"role": "user", "content": "Tell me about section two."},
+                {"role": "assistant", "content": "Section two covers caching."},
+            ],
+        },
+    )
+    assert r_with_hist.status_code == 200
+    assert len(llm.calls) == 2
+    assert "standalone question" in llm.calls[0][0].lower()
+    assert "What does section two explain?" in llm.calls[1][1]
+
+
+def test_rate_limits_return_429_with_retry_after() -> None:
+    """Exceeding chat (20/min) or upload (10/hr) limits returns 429 + Retry-After."""
+    client = _make_client()
+    headers_chat = {"X-Session-Id": str(uuid.uuid4())}
+    for _ in range(20):
+        resp = client.post(
+            "/chat",
+            headers=headers_chat,
+            json={"question": "How do query parameters work?", "workspace": "fastapi"},
+        )
+        assert resp.status_code == 200
+
+    limited_chat = client.post(
+        "/chat",
+        headers=headers_chat,
+        json={"question": "One too many questions?", "workspace": "fastapi"},
+    )
+    assert limited_chat.status_code == 429
+    assert int(limited_chat.headers["Retry-After"]) >= 1
+
+    # Upload rate limit (10/hour): delete docs so max_docs_per_session doesn't block first
+    headers_up = {"X-Session-Id": str(uuid.uuid4())}
+    for i in range(10):
+        up = client.post(
+            "/documents",
+            headers=headers_up,
+            files={"file": (f"f{i}.txt", b"Simple content.", "text/plain")},
+        )
+        assert up.status_code == 200
+    client.delete("/session", headers=headers_up)
+    limited_up = client.post(
+        "/documents",
+        headers=headers_up,
+        files={"file": ("f11.txt", b"One too many uploads.", "text/plain")},
+    )
+    assert limited_up.status_code == 429
+    assert int(limited_up.headers["Retry-After"]) >= 1
+
+
+def test_chat_error_mapping_503_and_502() -> None:
+    """Vector store outages map to 503 and LLM failures map to 502 on /chat."""
+    headers = {"X-Session-Id": str(uuid.uuid4())}
+
+    down_store = FakeUserDocStore(fail_with=ResponseHandlingException(ConnectionError("down")))
+    r_503 = _make_client(runtime=_make_runtime(user_store=down_store)).post(
+        "/chat", headers=headers, json={"question": "Hello?"}
+    )
+    assert r_503.status_code == 503
+
+    broken_llm = FakeChatLLM(fail_with=RuntimeError("boom"))
+    store = FakeUserDocStore()
+    client_502 = _make_client(runtime=_make_runtime(user_store=store, llm=broken_llm))
+    client_502.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("doc.txt", b"Content here.", "text/plain")},
+    )
+    r_502 = client_502.post("/chat", headers=headers, json={"question": "What is here?"})
+    assert r_502.status_code == 502
