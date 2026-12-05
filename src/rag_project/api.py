@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from rag_project.rag import RagService
+from rag_project.tracing import TracedLLM, flush, span
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ def build_service() -> RagService:
     from rag_project.indexing.embedder import Embedder
     from rag_project.indexing.store import QdrantStore
 
-    return RagService(Embedder(), QdrantStore(), Generator(GeminiClient()))
+    return RagService(Embedder(), QdrantStore(), Generator(TracedLLM(GeminiClient())))
 
 
 @asynccontextmanager
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Load models once at startup and keep the service on app.state."""
     app.state.service = build_service()
     yield
+    flush()
 
 
 app = FastAPI(title="FastAPI Docs RAG", version="0.1.0", lifespan=lifespan)
@@ -81,7 +83,9 @@ def ask(
 ) -> AskResponse:
     """Answer a question from the indexed documentation, with citations."""
     try:
-        result = service.ask(request.question)
+        with span("rag.ask", {"question": request.question}) as record:
+            result = service.ask(request.question)
+            record(result.answer)
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
