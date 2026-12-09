@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import re
@@ -266,7 +267,24 @@ def upload_document(
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
 
-    if len(existing_docs) >= settings.max_docs_per_session:
+    content_hash = hashlib.sha256(data).hexdigest()
+    duplicate = next(
+        (d for d in existing_docs if d.get("content_hash") == content_hash),
+        None,
+    )
+    if duplicate is not None:
+        return UploadResponse(
+            doc_id=str(duplicate["doc_id"]),
+            filename=str(duplicate["filename"]),
+            chunks=int(duplicate["chunks"]),
+            deduplicated=True,
+        )
+
+    replacing_doc = next(
+        (d for d in existing_docs if d.get("filename") == filename),
+        None,
+    )
+    if replacing_doc is None and len(existing_docs) >= settings.max_docs_per_session:
         raise HTTPException(
             status_code=429,
             detail=(
@@ -331,11 +349,16 @@ def upload_document(
                 "doc_id": doc_id,
                 "filename": filename,
                 "uploaded_at": uploaded_at,
+                "content_hash": content_hash,
             }
             runtime.user_store.ensure_collection()
             runtime.user_store.upsert_chunks(
                 chunks, vectors, extra_payload=extra_payload
             )
+            if replacing_doc is not None:
+                runtime.user_store.delete_document(
+                    session_id, str(replacing_doc["doc_id"])
+                )
             record({"doc_id": doc_id, "chunks": len(chunks)})
     except HTTPException:
         raise
@@ -346,7 +369,12 @@ def upload_document(
         logger.error("document indexing failed: %s", type(exc).__name__)
         raise HTTPException(status_code=500, detail="document indexing failed") from exc
 
-    return UploadResponse(doc_id=doc_id, filename=filename, chunks=len(chunks))
+    return UploadResponse(
+        doc_id=doc_id,
+        filename=filename,
+        chunks=len(chunks),
+        replaced=replacing_doc is not None,
+    )
 
 
 @router.get("/documents", response_model=list[DocumentSummary])

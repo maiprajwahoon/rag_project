@@ -110,7 +110,7 @@ class QdrantStore:
                 collection_name=self._collection_name,
                 vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
             )
-        for field_name in ("session_id", "doc_id"):
+        for field_name in ("session_id", "doc_id", "content_hash"):
             self._client.create_payload_index(
                 collection_name=self._collection_name,
                 field_name=field_name,
@@ -198,6 +198,7 @@ class QdrantStore:
                 if not doc_id:
                     continue
                 if doc_id not in docs:
+                    raw_hash = payload.get("content_hash")
                     docs[doc_id] = {
                         "doc_id": doc_id,
                         "filename": str(
@@ -205,6 +206,7 @@ class QdrantStore:
                         ),
                         "chunks": 0,
                         "uploaded_at": str(payload.get("uploaded_at") or ""),
+                        "content_hash": str(raw_hash) if raw_hash is not None else None,
                     }
                 docs[doc_id]["chunks"] += 1
             if offset is None:

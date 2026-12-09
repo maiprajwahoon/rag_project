@@ -110,11 +110,13 @@ class FakeUserDocStore:
             if not doc_id:
                 continue
             if doc_id not in docs:
+                raw_hash = item.payload.get("content_hash")
                 docs[doc_id] = {
                     "doc_id": doc_id,
                     "filename": str(item.payload.get("filename") or ""),
                     "chunks": 0,
                     "uploaded_at": str(item.payload.get("uploaded_at") or ""),
+                    "content_hash": str(raw_hash) if raw_hash is not None else None,
                 }
             docs[doc_id]["chunks"] += 1
         return list(docs.values())

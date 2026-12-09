@@ -38,6 +38,8 @@ class UploadResponse(BaseModel):
     doc_id: str
     filename: str
     chunks: int
+    deduplicated: bool = False
+    replaced: bool = False
 
 
 class DocumentSummary(BaseModel):
@@ -47,6 +49,7 @@ class DocumentSummary(BaseModel):
     filename: str
     chunks: int
     uploaded_at: str
+    content_hash: str | None = None
 
 
 class ChatMessage(BaseModel):
