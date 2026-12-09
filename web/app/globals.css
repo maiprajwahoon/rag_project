@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@import "highlight.js/styles/github-dark.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: #ffffff;
+  --foreground: #18181b;
+}
+
+.dark {
+  --background: #18181b;
+  --foreground: #f4f4f5;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+.prose-chat > * + * {
+  margin-top: 0.65rem;
+}
+
+.prose-chat ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+}
+
+.prose-chat ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+}
+
+.prose-chat li + li {
+  margin-top: 0.25rem;
+}
+
+.prose-chat h1,
+.prose-chat h2,
+.prose-chat h3 {
+  font-weight: 600;
+  margin-top: 1rem;
+}
+
+.prose-chat table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.prose-chat th,
+.prose-chat td {
+  border: 1px solid rgb(228 228 231);
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+}
+
+.dark .prose-chat th,
+.dark .prose-chat td {
+  border-color: rgb(63 63 70);
+}
+
+.prose-chat pre code.hljs {
+  background: transparent;
+  padding: 0;
+}
