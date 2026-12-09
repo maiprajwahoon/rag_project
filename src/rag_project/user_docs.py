@@ -44,6 +44,7 @@ _CHAT_RATE_LIMIT = 20
 _CHAT_WINDOW_SECONDS = 60
 _UPLOAD_RATE_LIMIT = 10
 _UPLOAD_WINDOW_SECONDS = 3600
+_UPLOADS_TOP_K = 10
 
 _H1_PATTERN = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 
@@ -408,9 +409,13 @@ def chat(
                     runtime.user_store,
                     session_id=session_id,
                     doc_ids=request.doc_ids,
+                    query_text=standalone_question,
                 )
                 service = RagService(
-                    runtime.embedder, searcher, runtime.uploads_generator
+                    runtime.embedder,
+                    searcher,
+                    runtime.uploads_generator,
+                    k=_UPLOADS_TOP_K,
                 )
             else:
                 service = RagService(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Sequence
 from typing import Any, Protocol
@@ -21,6 +22,16 @@ from qdrant_client.models import (
 
 from rag_project.config import get_settings
 from rag_project.ingestion.models import Chunk
+from rag_project.retrieval.bm25 import BM25Index
+from rag_project.retrieval.fusion import reciprocal_rank_fusion
+
+_QUESTION_SHORTHAND_RE = re.compile(r"\bq\.?\s*(\d+)\b", re.IGNORECASE)
+_OVERVIEW_QUERY_RE = re.compile(
+    r"\b(summar(?:y|ize|ise)|overview|what(?:'s| is) (?:this|the) "
+    r"(?:doc|document|pdf|file|paper)|what does (?:this|it) say|"
+    r"contents|topics|outline)\b",
+    re.IGNORECASE,
+)
 
 _UPSERT_BATCH_SIZE = 128
 _SCROLL_BATCH_SIZE = 256
@@ -256,6 +267,34 @@ class QdrantStore:
         chunks.sort(key=lambda c: c.chunk_id)
         return chunks
 
+    def session_chunks(
+        self,
+        session_id: str,
+        doc_ids: list[str] | None = None,
+    ) -> list[Chunk]:
+        """Load all chunks for a session (and optional doc_ids) sorted deterministically."""
+        if doc_ids is not None and not doc_ids:
+            return []
+        if not self._client.collection_exists(self._collection_name):
+            return []
+        scroll_filter = _build_filter(session_id=session_id, doc_ids=doc_ids)
+        chunks: list[Chunk] = []
+        offset: Any = None
+        while True:
+            records, offset = self._client.scroll(
+                collection_name=self._collection_name,
+                scroll_filter=scroll_filter,
+                limit=_SCROLL_BATCH_SIZE,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            chunks.extend(_payload_to_chunk(r.payload or {}) for r in records)
+            if offset is None:
+                break
+        chunks.sort(key=lambda c: (c.doc_id or "", c.chunk_index, c.chunk_id))
+        return chunks
+
 
 class _ScopedStore(Protocol):
     """Minimal store interface required by ScopedSearcher."""
@@ -271,6 +310,13 @@ class _ScopedStore(Protocol):
         ...
 
 
+def _expand_query_for_bm25(query: str) -> str:
+    """Expand shorthand like 'q1' into 'q1 1 question 1' for exact keyword matching."""
+    return _QUESTION_SHORTHAND_RE.sub(
+        lambda m: f"q{m.group(1)} {m.group(1)} question {m.group(1)}", query
+    )
+
+
 class ScopedSearcher:
     """ChunkSearcher adapter that scopes searches to a session and optional doc IDs."""
 
@@ -279,18 +325,63 @@ class ScopedSearcher:
         store: _ScopedStore,
         session_id: str,
         doc_ids: list[str] | None = None,
+        query_text: str | None = None,
     ) -> None:
         self._store = store
         self._session_id = session_id
         self._doc_ids = doc_ids
+        self._query_text = query_text
 
     def search(
         self, query_vector: list[float], k: int, /
     ) -> list[tuple[Chunk, float]]:
         """Return the top-k chunks matching the scoped session and document filter."""
-        return self._store.search(
+        if not self._query_text:
+            return self._store.search(
+                query_vector,
+                k,
+                session_id=self._session_id,
+                doc_ids=self._doc_ids,
+            )
+
+        candidate_k = max(k * 2, 15)
+        vector_hits = self._store.search(
             query_vector,
-            k,
+            candidate_k,
             session_id=self._session_id,
             doc_ids=self._doc_ids,
         )
+
+        session_chunks_fn = getattr(self._store, "session_chunks", None)
+        if not callable(session_chunks_fn):
+            return vector_hits[:k]
+
+        all_chunks: list[Chunk] = session_chunks_fn(self._session_id, self._doc_ids)
+        if not all_chunks:
+            return vector_hits[:k]
+
+        expanded = _expand_query_for_bm25(self._query_text)
+        keyword_hits = BM25Index(all_chunks).search(expanded, k=candidate_k)
+        by_id = {c.chunk_id: c for c in all_chunks}
+
+        fused_ids = reciprocal_rank_fusion(
+            [
+                [c.chunk_id for c, _ in vector_hits],
+                [c.chunk_id for c, _ in keyword_hits],
+            ]
+        )
+        merged: list[tuple[Chunk, float]] = [
+            (by_id[cid], score) for cid, score in fused_ids if cid in by_id
+        ]
+
+        if _OVERVIEW_QUERY_RE.search(self._query_text):
+            intro_chunks = [c for c in all_chunks if c.chunk_index <= 1]
+            seen = {c.chunk_id for c in intro_chunks}
+            prioritized: list[tuple[Chunk, float]] = [(c, 1.0) for c in intro_chunks[:4]]
+            for chunk, score in merged:
+                if chunk.chunk_id not in seen:
+                    prioritized.append((chunk, score))
+                    seen.add(chunk.chunk_id)
+            return prioritized[:k]
+
+        return merged[:k]

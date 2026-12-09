@@ -303,3 +303,66 @@ def test_session_scoping_list_delete_and_scoped_searcher() -> None:
     store.delete_session("sess-a")
     assert store.list_documents("sess-a") == []
     assert [d["doc_id"] for d in store.list_documents("sess-b")] == ["docB1"]
+
+
+def test_scoped_searcher_hybrid_shorthand_and_overview() -> None:
+    """ScopedSearcher hybrid fusion boosts 'q1' shorthand and overview chunks."""
+    from rag_project.indexing.store import ScopedSearcher
+
+    client = QdrantClient(":memory:")
+    store = QdrantStore.__new__(QdrantStore)
+    store._collection_name = "user_docs_hybrid"
+    store._client = client
+    store.ensure_collection(vector_size=_DIM)
+
+    c0 = Chunk(
+        chunk_id="d1::0000",
+        source_path="exam.pdf",
+        title="Exam",
+        heading_path="Page 1",
+        chunk_index=0,
+        text="Exam Overview\n1. Question 1 asks about algebra.",
+        token_count=10,
+        doc_id="d1",
+    )
+    c1 = Chunk(
+        chunk_id="d1::0001",
+        source_path="exam.pdf",
+        title="Exam",
+        heading_path="Page 2",
+        chunk_index=1,
+        text="Section 2 covers geometry.",
+        token_count=6,
+        doc_id="d1",
+    )
+    c2 = Chunk(
+        chunk_id="d1::0002",
+        source_path="exam.pdf",
+        title="Exam",
+        heading_path="Page 3",
+        chunk_index=2,
+        text="Ajay walked to town Q on a rainy day.",
+        token_count=10,
+        doc_id="d1",
+    )
+    # Give c2 the exact query vector so vector-only would prefer c2 over c0
+    store.upsert_chunks(
+        [c0, c1, c2],
+        [_unit_vector(_DIM, 1), _unit_vector(_DIM, 2), _unit_vector(_DIM, 0)],
+        extra_payload={
+            "session_id": "s1",
+            "doc_id": "d1",
+            "filename": "exam.pdf",
+            "uploaded_at": "2026-01-01T00:00:00Z",
+        },
+    )
+
+    q_hits = ScopedSearcher(store, "s1", query_text="whats q1").search(
+        _unit_vector(_DIM, 0), 2
+    )
+    assert any(c.chunk_id == "d1::0000" for c, _ in q_hits)
+
+    overview_hits = ScopedSearcher(store, "s1", query_text="what does this say").search(
+        _unit_vector(_DIM, 0), 2
+    )
+    assert overview_hits[0][0].chunk_id == "d1::0000"
