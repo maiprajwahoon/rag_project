@@ -127,11 +127,11 @@ Upload `.pdf`, `.docx`, `.txt`, or `.md` files and chat over them with session i
 
 ### Endpoints
 
-- `POST /documents`: upload a file (`multipart/form-data` field `file`) -> `{doc_id, filename, chunks}`.
+- `POST /documents`: upload a file (`multipart/form-data` field `file`) -> `{doc_id, filename, chunks, deduplicated, replaced}`. Re-uploading identical bytes deduplicates cleanly; re-uploading updated bytes with the same filename replaces the prior version. Scanned or garbled-math PDF pages automatically fall back to Gemini Vision OCR when `ENABLE_VISION_OCR=true`.
 - `GET /documents`: list documents uploaded in the current session.
 - `DELETE /documents/{doc_id}`: delete a single document from the current session.
 - `DELETE /session`: delete all documents in the current session.
-- `POST /chat`: ask a question over `"uploads"` (default) or `"fastapi"`, with optional `doc_ids` filter and up to 6 `history` turns for standalone question rewriting. Returns `409` (`no_documents`) if the session has no uploads. Citations include chunk `text` for UI previews.
+- `POST /chat`: ask a question over `"uploads"` (default) or `"fastapi"`, with optional `doc_ids` filter, `mode` (`"auto"`, `"standard"`, or `"exhaustive"` map-reduce scan), and up to 6 `history` turns for standalone question rewriting. Returns `409` (`no_documents`) if the session has no uploads, `groundedness_score`, `search_mode`, and citations with chunk `text` and support `score`.
 
 ```bash
 SESSION_ID="11111111-1111-4111-8111-111111111111"
@@ -155,6 +155,8 @@ curl -X POST http://127.0.0.1:8000/chat \
 | `MAX_UPLOAD_MB` | `10` | Maximum uploaded file size in MB |
 | `MAX_DOCS_PER_SESSION` | `10` | Maximum documents stored per session |
 | `USER_COLLECTION` | `user_docs` | Qdrant collection used for uploaded documents |
+| `ENABLE_VISION_OCR` | `true` | Enable Gemini Vision OCR fallback on scanned or garbled PDF pages |
+| `MAX_OCR_PAGES` | `12` | Maximum PDF pages per upload routed to multimodal OCR |
 
 ## Tracing with Langfuse
 
