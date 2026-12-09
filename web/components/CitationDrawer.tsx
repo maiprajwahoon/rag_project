@@ -70,9 +70,21 @@ export function CitationDrawer({
             aria-modal="true"
             aria-label={`Citation ${citationIndex ?? ""} details`}
             layoutId={reduced ? undefined : layoutId}
-            initial={reduced ? { opacity: 0 } : { x: "100%", opacity: 0.6 }}
-            animate={reduced ? { opacity: 1 } : { x: 0, opacity: 1 }}
-            exit={reduced ? { opacity: 0 } : { x: "100%", opacity: 0.6 }}
+            initial={
+              reduced || layoutId
+                ? { opacity: 0 }
+                : { x: 36, opacity: 0 }
+            }
+            animate={
+              reduced || layoutId
+                ? { opacity: 1 }
+                : { x: 0, opacity: 1 }
+            }
+            exit={
+              reduced || layoutId
+                ? { opacity: 0 }
+                : { x: 36, opacity: 0 }
+            }
             transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
             className="glass-surface flex h-full w-full max-w-md flex-col border-l"
             style={{ boxShadow: "var(--shadow-lg)" }}

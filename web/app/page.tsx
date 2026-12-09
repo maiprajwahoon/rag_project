@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
-import { MotionConfig } from "motion/react";
+import { LayoutGroup, MotionConfig } from "motion/react";
 
 import { ChatArea } from "@/components/ChatArea";
 import { Sidebar } from "@/components/Sidebar";
@@ -94,8 +94,9 @@ export default function HomePage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div
-        className="flex h-dvh w-full overflow-hidden"
+      <LayoutGroup>
+        <div
+          className="flex h-dvh w-full overflow-hidden"
         style={{
           backgroundColor: "var(--bg-canvas)",
           color: "var(--text-primary)",
@@ -152,7 +153,8 @@ export default function HomePage() {
           layoutId={activeCitation?.layoutId}
           onClose={() => setActiveCitation(null)}
         />
-      </div>
+        </div>
+      </LayoutGroup>
     </MotionConfig>
   );
 }

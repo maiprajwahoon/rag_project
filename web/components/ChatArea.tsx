@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Sparkles } from "lucide-react";
 import {
   AnimatePresence,
-  LayoutGroup,
   motion,
   useReducedMotion,
 } from "motion/react";
@@ -229,8 +228,9 @@ export function ChatArea({
         </div>
       </header>
 
-      <main
+      <motion.main
         ref={scrollContainerRef}
+        layoutScroll
         onScroll={handleScroll}
         className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6"
       >
@@ -303,21 +303,19 @@ export function ChatArea({
               </div>
             </motion.div>
           ) : (
-            <LayoutGroup>
-              <AnimatePresence initial={false}>
-                {messages.map((msg) => (
-                  <MessageBubble
-                    key={msg.id}
-                    message={msg}
-                    animateReveal={msg.id === animatedMessageId}
-                    activeCitationLayoutId={activeCitationLayoutId}
-                    onSelectCitation={onSelectCitation}
-                    onRetry={onRetryLast}
-                    onOpenUploads={onOpenMobileSidebar}
-                  />
-                ))}
-              </AnimatePresence>
-            </LayoutGroup>
+            <AnimatePresence initial={false}>
+              {messages.map((msg) => (
+                <MessageBubble
+                  key={msg.id}
+                  message={msg}
+                  animateReveal={msg.id === animatedMessageId}
+                  activeCitationLayoutId={activeCitationLayoutId}
+                  onSelectCitation={onSelectCitation}
+                  onRetry={onRetryLast}
+                  onOpenUploads={onOpenMobileSidebar}
+                />
+              ))}
+            </AnimatePresence>
           )}
 
           <AnimatePresence>
@@ -374,7 +372,7 @@ export function ChatArea({
 
           <div ref={bottomRef} />
         </div>
-      </main>
+      </motion.main>
 
       <AnimatePresence>
         {!isNearBottom && messages.length > 0 && (

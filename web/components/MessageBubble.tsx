@@ -333,13 +333,11 @@ export function MessageBubble({
                     <motion.button
                       key={`${citation.chunk_id}-${idx}`}
                       type="button"
-                      layoutId={
-                        reduced || isOpenInDrawer ? undefined : chipLayoutId
-                      }
+                      layoutId={reduced ? undefined : chipLayoutId}
                       initial={
                         reduced ? { opacity: 0 } : { opacity: 0, y: 6 }
                       }
-                      animate={{ opacity: 1, y: 0 }}
+                      animate={{ opacity: isOpenInDrawer ? 0.35 : 1, y: 0 }}
                       whileHover={reduced ? undefined : { y: -2 }}
                       whileTap={reduced ? undefined : PRESS_TAP}
                       transition={

@@ -86,6 +86,8 @@ export function DocumentsPanel({
     try {
       await onDeleteAllData();
       setConfirmClearAll(false);
+    } catch {
+      // Error banner is displayed via hook error state
     } finally {
       setClearingAll(false);
     }
@@ -192,9 +194,7 @@ export function DocumentsPanel({
                   initial={
                     reduced
                       ? { opacity: 0 }
-                      : isError
-                        ? { opacity: 1, x: [0, -6, 6, -4, 4, 0] }
-                        : { opacity: 0, y: 6 }
+                      : { opacity: 0, y: 6, x: 0 }
                   }
                   animate={
                     isError && !reduced
