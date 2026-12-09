@@ -1,12 +1,15 @@
 "use client";
 
 import { Monitor, Moon, Sun } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
+import { PRESS_TAP, REDUCED_FADE_TRANSITION, SPRING_SNAPPY } from "@/lib/motion";
 import type { ThemePreference } from "@/lib/types";
 
 interface ThemeToggleProps {
   preference: ThemePreference;
   onCycle: () => void;
+  compact?: boolean;
 }
 
 const LABELS: Record<ThemePreference, string> = {
@@ -15,20 +18,43 @@ const LABELS: Record<ThemePreference, string> = {
   dark: "Dark theme",
 };
 
-export function ThemeToggle({ preference, onCycle }: ThemeToggleProps) {
+export function ThemeToggle({
+  preference,
+  onCycle,
+  compact = false,
+}: ThemeToggleProps) {
+  const reduced = useReducedMotion();
   const Icon =
     preference === "light" ? Sun : preference === "dark" ? Moon : Monitor;
 
   return (
-    <button
+    <motion.button
       type="button"
       onClick={onCycle}
+      whileTap={reduced ? undefined : PRESS_TAP}
       aria-label={`Switch theme (current: ${LABELS[preference]})`}
       title={`Theme: ${LABELS[preference]}`}
-      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
+      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[36px] sm:min-w-[36px]"
+      style={{
+        backgroundColor: "var(--bg-surface-solid)",
+        borderColor: "var(--border-hairline)",
+        color: "var(--text-secondary)",
+        boxShadow: "var(--shadow-sm)",
+      }}
     >
-      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-      <span className="capitalize">{preference}</span>
-    </button>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={preference}
+          initial={reduced ? { opacity: 0 } : { opacity: 0, rotate: -90, scale: 0.75 }}
+          animate={reduced ? { opacity: 1 } : { opacity: 1, rotate: 0, scale: 1 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, rotate: 90, scale: 0.75 }}
+          transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+          className="inline-flex items-center justify-center"
+        >
+          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+        </motion.span>
+      </AnimatePresence>
+      {!compact && <span className="capitalize">{preference}</span>}
+    </motion.button>
   );
 }

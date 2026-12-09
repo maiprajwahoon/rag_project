@@ -1,16 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
-import {
-  AlertCircle,
-  CheckCircle2,
-  FileText,
-  Trash2,
-  UploadCloud,
-  X,
-} from "lucide-react";
+import { AlertCircle, Check, FileText, Trash2, UploadCloud, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { ACCEPTED_MIME_STRING, DEFAULT_MAX_UPLOAD_MB } from "@/lib/constants";
+import { PRESS_TAP, REDUCED_FADE_TRANSITION, SPRING_SNAPPY } from "@/lib/motion";
 import type { DocumentSummary, UploadingFileItem } from "@/lib/types";
 
 interface DocumentsPanelProps {
@@ -27,6 +22,38 @@ interface DocumentsPanelProps {
   onDeleteAllData: () => Promise<void>;
 }
 
+function ProgressRing({ progress }: { progress: number }) {
+  const radius = 8;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, progress));
+  const offset = circumference - (clamped / 100) * circumference;
+
+  return (
+    <svg className="h-5 w-5 -rotate-90" viewBox="0 0 20 20" aria-hidden="true">
+      <circle
+        cx="10"
+        cy="10"
+        r={radius}
+        fill="none"
+        stroke="var(--border-strong)"
+        strokeWidth="2.2"
+      />
+      <circle
+        cx="10"
+        cy="10"
+        r={radius}
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={offset}
+        style={{ transition: "stroke-dashoffset 160ms ease" }}
+      />
+    </svg>
+  );
+}
+
 export function DocumentsPanel({
   documents,
   selectedDocIds,
@@ -40,6 +67,7 @@ export function DocumentsPanel({
   onDeleteDocument,
   onDeleteAllData,
 }: DocumentsPanelProps) {
+  const reduced = useReducedMotion();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -66,202 +94,317 @@ export function DocumentsPanel({
   return (
     <section aria-label="Uploaded documents" className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+        <h2
+          className="text-[11px] font-semibold uppercase tracking-wider"
+          style={{ color: "var(--text-tertiary)" }}
+        >
           Documents ({documents.length})
         </h2>
-        {selectedDocIds.length > 0 && (
-          <button
-            type="button"
-            onClick={onClearSelection}
-            className="text-[11px] font-medium text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
-          >
-            Clear filter ({selectedDocIds.length})
-          </button>
-        )}
+        <AnimatePresence>
+          {selectedDocIds.length > 0 && (
+            <motion.button
+              initial={{ opacity: 0, scale: reduced ? 1 : 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: reduced ? 1 : 0.92 }}
+              transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+              type="button"
+              onClick={onClearSelection}
+              className="text-[11px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              Clear filter ({selectedDocIds.length})
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
 
-      <div
+      <motion.div
+        animate={reduced ? undefined : { scale: dragging ? 1.02 : 1 }}
+        transition={SPRING_SNAPPY}
         onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
-        className={`rounded-xl border-2 border-dashed p-3 text-center transition ${
-          dragging
-            ? "border-blue-500 bg-blue-50/70 dark:bg-blue-950/30"
-            : "border-zinc-300 bg-zinc-50/60 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900/50 dark:hover:border-zinc-600"
-        }`}
+        className="relative rounded-2xl p-[1.5px] transition"
+        style={{
+          background: dragging
+            ? "linear-gradient(135deg, var(--accent), var(--accent-secondary))"
+            : "transparent",
+          boxShadow: dragging ? "0 0 24px var(--accent-soft)" : undefined,
+        }}
       >
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept={ACCEPTED_MIME_STRING}
-          aria-label="Upload documents"
-          className="sr-only"
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              onUploadFiles(e.target.files);
-              e.target.value = "";
-            }
+        <div
+          className="rounded-[15px] border border-dashed p-3.5 text-center transition"
+          style={{
+            backgroundColor: dragging
+              ? "var(--bg-surface-solid)"
+              : "var(--bg-elevated)",
+            borderColor: dragging
+              ? "transparent"
+              : "var(--border-strong)",
           }}
-        />
-        <UploadCloud
-          className="mx-auto h-5 w-5 text-zinc-400 dark:text-zinc-500"
-          aria-hidden="true"
-        />
-        <p className="mt-1.5 text-xs text-zinc-600 dark:text-zinc-300">
-          Drop files here or{" "}
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="font-semibold text-blue-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-400"
-          >
-            browse
-          </button>
-        </p>
-        <p className="mt-0.5 text-[11px] text-zinc-400 dark:text-zinc-500">
-          PDF, DOCX, TXT, MD · Max {DEFAULT_MAX_UPLOAD_MB} MB
-        </p>
-      </div>
-
-      {uploads.length > 0 && (
-        <ul className="space-y-1.5" aria-label="Upload progress">
-          {uploads.map((item) => (
-            <li
-              key={item.id}
-              className="rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900"
+        >
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            accept={ACCEPTED_MIME_STRING}
+            aria-label="Upload documents"
+            className="sr-only"
+            onChange={(e) => {
+              if (e.target.files && e.target.files.length > 0) {
+                onUploadFiles(e.target.files);
+                e.target.value = "";
+              }
+            }}
+          />
+          <UploadCloud
+            className="mx-auto h-5 w-5"
+            style={{ color: dragging ? "var(--accent)" : "var(--text-tertiary)" }}
+            aria-hidden="true"
+          />
+          <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+            Drop files here or{" "}
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="font-semibold text-[var(--accent)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium text-zinc-700 dark:text-zinc-200">
-                  {item.filename}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onDismissUpload(item.id)}
-                  aria-label={`Dismiss upload status for ${item.filename}`}
-                  className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+              browse
+            </button>
+          </p>
+          <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+            PDF, DOCX, TXT, MD · Max {DEFAULT_MAX_UPLOAD_MB} MB
+          </p>
+        </div>
+      </motion.div>
+
+      <AnimatePresence initial={false}>
+        {uploads.length > 0 && (
+          <ul className="space-y-1.5" aria-label="Upload progress">
+            {uploads.map((item) => {
+              const isError = item.status === "error";
+              return (
+                <motion.li
+                  key={item.id}
+                  layout={!reduced}
+                  initial={
+                    reduced
+                      ? { opacity: 0 }
+                      : isError
+                        ? { opacity: 1, x: [0, -6, 6, -4, 4, 0] }
+                        : { opacity: 0, y: 6 }
+                  }
+                  animate={
+                    isError && !reduced
+                      ? { opacity: 1, y: 0, x: [0, -6, 6, -3, 3, 0] }
+                      : { opacity: 1, y: 0, x: 0 }
+                  }
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={
+                    isError && !reduced
+                      ? { duration: 0.36 }
+                      : reduced
+                        ? REDUCED_FADE_TRANSITION
+                        : SPRING_SNAPPY
+                  }
+                  className="overflow-hidden rounded-xl border px-2.5 py-2 text-xs"
+                  style={{
+                    backgroundColor: isError
+                      ? "rgba(244, 63, 94, 0.08)"
+                      : "var(--bg-surface-solid)",
+                    borderColor: isError
+                      ? "rgba(244, 63, 94, 0.35)"
+                      : "var(--border-hairline)",
+                  }}
                 >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-              {item.status === "uploading" && (
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
-                  <div
-                    className="h-full bg-blue-600 transition-all"
-                    style={{ width: `${item.progress}%` }}
-                  />
-                </div>
-              )}
-              {item.status === "done" && (
-                <p className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  <span>Indexed</span>
-                </p>
-              )}
-              {item.status === "error" && (
-                <p className="mt-1 flex items-start gap-1 text-[11px] text-rose-600 dark:text-rose-400">
-                  <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span>{item.error}</span>
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      {item.status === "uploading" && (
+                        <ProgressRing progress={item.progress} />
+                      )}
+                      {item.status === "done" && (
+                        <motion.span
+                          initial={reduced ? { opacity: 0 } : { scale: 0.4, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-500"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        </motion.span>
+                      )}
+                      {item.status === "error" && (
+                        <AlertCircle
+                          className="h-4 w-4 shrink-0 text-rose-500"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span
+                        className="truncate font-medium"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {item.filename}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onDismissUpload(item.id)}
+                      aria-label={`Dismiss upload status for ${item.filename}`}
+                      className="rounded p-1 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {item.status === "error" && item.error && (
+                    <p className="mt-1 pl-6 text-[11px] text-rose-600 dark:text-rose-400">
+                      {item.error}
+                    </p>
+                  )}
+                </motion.li>
+              );
+            })}
+          </ul>
+        )}
+      </AnimatePresence>
 
       {error && (
         <p
           role="alert"
-          className="rounded-lg bg-rose-50 px-2.5 py-2 text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300"
+          className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400"
         >
           {error}
         </p>
       )}
 
       {loading && documents.length === 0 ? (
-        <p className="text-xs text-zinc-400">Loading documents...</p>
+        <div className="space-y-2" aria-label="Loading documents">
+          <div className="skeleton-shimmer h-8 rounded-xl" />
+          <div className="skeleton-shimmer h-8 rounded-xl" />
+          <div className="skeleton-shimmer h-8 rounded-xl" />
+        </div>
       ) : documents.length === 0 ? (
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-xs" style={{ color: "var(--text-tertiary)" }}>
           No documents uploaded yet.
         </p>
       ) : (
         <ul className="max-h-48 space-y-1 overflow-y-auto pr-0.5">
-          {documents.map((doc) => {
-            const checked = selectedDocIds.includes(doc.doc_id);
-            return (
-              <li
-                key={doc.doc_id}
-                className="group flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition hover:bg-zinc-100 dark:hover:bg-zinc-800/70"
-              >
-                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => onToggleSelect(doc.doc_id)}
-                    aria-label={`Scope questions to ${doc.filename}`}
-                    className="h-3.5 w-3.5 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 dark:border-zinc-600"
-                  />
-                  <FileText
-                    className="h-3.5 w-3.5 shrink-0 text-zinc-400"
-                    aria-hidden="true"
-                  />
-                  <span className="truncate font-medium text-zinc-700 dark:text-zinc-200">
-                    {doc.filename}
-                  </span>
-                  <span className="shrink-0 text-[10px] text-zinc-400">
-                    {doc.chunks}c
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  onClick={() => onDeleteDocument(doc.doc_id)}
-                  aria-label={`Delete ${doc.filename}`}
-                  className="rounded p-1 text-zinc-400 opacity-70 transition hover:bg-zinc-200 hover:text-rose-600 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:hover:bg-zinc-700 dark:hover:text-rose-400"
+          <AnimatePresence initial={false}>
+            {documents.map((doc) => {
+              const checked = selectedDocIds.includes(doc.doc_id);
+              return (
+                <motion.li
+                  key={doc.doc_id}
+                  layout={!reduced}
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                  transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                  className="group flex min-h-[40px] items-center justify-between gap-2 rounded-xl px-2 py-1 text-xs transition hover:bg-[var(--bg-elevated)]"
                 >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </li>
-            );
-          })}
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => onToggleSelect(doc.doc_id)}
+                      aria-label={`Scope questions to ${doc.filename}`}
+                      className="h-3.5 w-3.5 rounded accent-[var(--accent)] focus:ring-[var(--accent)]"
+                    />
+                    <FileText
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: "var(--text-tertiary)" }}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="truncate font-medium"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      {doc.filename}
+                    </span>
+                    <span
+                      className="shrink-0 text-[10px]"
+                      style={{ color: "var(--text-tertiary)" }}
+                    >
+                      {doc.chunks}c
+                    </span>
+                  </label>
+                  <motion.button
+                    type="button"
+                    whileTap={reduced ? undefined : PRESS_TAP}
+                    onClick={() => onDeleteDocument(doc.doc_id)}
+                    aria-label={`Delete ${doc.filename}`}
+                    className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-lg opacity-70 transition hover:bg-rose-500/10 hover:text-rose-500 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    style={{ color: "var(--text-tertiary)" }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </motion.button>
+                </motion.li>
+              );
+            })}
+          </AnimatePresence>
         </ul>
       )}
 
-      <div className="border-t border-zinc-200 pt-2 dark:border-zinc-800">
-        {!confirmClearAll ? (
-          <button
-            type="button"
-            onClick={() => setConfirmClearAll(true)}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-700 transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Delete all my data</span>
-          </button>
-        ) : (
-          <div className="rounded-lg border border-rose-300 bg-rose-50 p-2.5 text-xs dark:border-rose-900 dark:bg-rose-950/40">
-            <p className="font-medium text-rose-800 dark:text-rose-200">
-              Delete all uploaded documents and chat history?
-            </p>
-            <div className="mt-2 flex gap-2">
-              <button
-                type="button"
-                disabled={clearingAll}
-                onClick={handleConfirmClearAll}
-                className="flex-1 rounded-md bg-rose-600 px-2 py-1 font-medium text-white transition hover:bg-rose-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-              >
-                {clearingAll ? "Deleting..." : "Confirm delete"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClearAll(false)}
-                className="rounded-md border border-zinc-300 bg-white px-2 py-1 font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
+      <div
+        className="border-t pt-2.5"
+        style={{ borderColor: "var(--border-hairline)" }}
+      >
+        <AnimatePresence mode="wait" initial={false}>
+          {!confirmClearAll ? (
+            <motion.button
+              key="clear-trigger"
+              type="button"
+              whileTap={reduced ? undefined : PRESS_TAP}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={REDUCED_FADE_TRANSITION}
+              onClick={() => setConfirmClearAll(true)}
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-medium text-rose-600 transition hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:text-rose-400"
+              style={{ borderColor: "rgba(244, 63, 94, 0.25)" }}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Delete all my data</span>
+            </motion.button>
+          ) : (
+            <motion.div
+              key="clear-confirm"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0 }}
+              transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+              className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs"
+            >
+              <p className="font-medium text-rose-700 dark:text-rose-200">
+                Delete all uploaded documents and chat history?
+              </p>
+              <div className="mt-2 flex gap-2">
+                <motion.button
+                  type="button"
+                  whileTap={reduced ? undefined : PRESS_TAP}
+                  disabled={clearingAll}
+                  onClick={handleConfirmClearAll}
+                  className="min-h-[36px] flex-1 rounded-lg bg-rose-600 px-2.5 font-medium text-white transition hover:bg-rose-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                >
+                  {clearingAll ? "Deleting..." : "Confirm delete"}
+                </motion.button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="min-h-[36px] rounded-lg border px-2.5 font-medium transition hover:opacity-80"
+                  style={{
+                    backgroundColor: "var(--bg-surface-solid)",
+                    borderColor: "var(--border-hairline)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </section>
   );
