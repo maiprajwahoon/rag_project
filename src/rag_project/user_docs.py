@@ -32,6 +32,7 @@ from rag_project.ingestion.chunker import chunk_documents
 from rag_project.ingestion.extract import (
     SUPPORTED_EXTENSIONS,
     ExtractionError,
+    VisionExtractor,
     extract_text,
 )
 from rag_project.ingestion.models import Chunk, Document
@@ -274,8 +275,33 @@ def upload_document(
             ),
         )
 
+    vision_extractor: VisionExtractor | None = None
+    image_fn = getattr(runtime.llm, "complete_with_image", None)
+    if settings.enable_vision_ocr and callable(image_fn):
+
+        def _vision_ocr(png_bytes: bytes, page_num: int) -> str:
+            return str(
+                image_fn(
+                    (
+                        f"Transcribe page {page_num} faithfully into clean Markdown. "
+                        "Preserve all questions, numbers, tables (as Markdown tables), "
+                        "and mathematical equations (using $...$ LaTeX). "
+                        "Output only the transcribed page content."
+                    ),
+                    png_bytes,
+                    mime_type="image/png",
+                )
+            )
+
+        vision_extractor = _vision_ocr
+
     try:
-        extracted = extract_text(filename, data)
+        extracted = extract_text(
+            filename,
+            data,
+            vision_extractor=vision_extractor,
+            max_ocr_pages=settings.max_ocr_pages,
+        )
     except ExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

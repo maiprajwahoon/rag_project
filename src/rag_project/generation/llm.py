@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import time
 from typing import Any
 
+from langchain_core.messages import HumanMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import SecretStr
 
@@ -48,6 +50,33 @@ class GeminiClient:
         for attempt in range(self._max_attempts):
             try:
                 return to_text(self._llm.invoke(messages).content)
+            except Exception as exc:
+                limited = "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
+                if not limited or attempt == self._max_attempts - 1:
+                    raise
+                time.sleep(self._base_delay * (2**attempt))
+        raise RuntimeError("unreachable")
+
+    def complete_with_image(
+        self,
+        prompt: str,
+        image_bytes: bytes,
+        mime_type: str = "image/png",
+    ) -> str:
+        """Send a multimodal prompt with an inline image, retrying on rate limits."""
+        encoded = base64.b64encode(image_bytes).decode("ascii")
+        message = HumanMessage(
+            content=[
+                {"type": "text", "text": prompt},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{mime_type};base64,{encoded}"},
+                },
+            ]
+        )
+        for attempt in range(self._max_attempts):
+            try:
+                return to_text(self._llm.invoke([message]).content)
             except Exception as exc:
                 limited = "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)
                 if not limited or attempt == self._max_attempts - 1:

@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     user_collection: str = "user_docs"
     """Name of the Qdrant collection used for user-uploaded documents."""
 
+    enable_vision_ocr: bool = True
+    """Use Gemini multimodal OCR fallback for scanned or garbled PDF pages."""
+
+    max_ocr_pages: int = 12
+    """Maximum number of PDF pages per upload sent through multimodal OCR."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

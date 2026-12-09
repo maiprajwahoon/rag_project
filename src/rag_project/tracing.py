@@ -84,3 +84,21 @@ class TracedLLM:
             text = self._inner.complete(system, user)
             record(text)
             return text
+
+    def complete_with_image(
+        self,
+        prompt: str,
+        image_bytes: bytes,
+        mime_type: str = "image/png",
+    ) -> str:
+        """Forward multimodal calls if supported by the wrapped client."""
+        image_fn = getattr(self._inner, "complete_with_image", None)
+        if not callable(image_fn):
+            raise NotImplementedError("Inner LLM client does not support vision calls.")
+        with generation(
+            "llm.complete_with_image",
+            {"prompt": prompt, "mime_type": mime_type, "bytes": len(image_bytes)},
+        ) as record:
+            text = str(image_fn(prompt, image_bytes, mime_type=mime_type))
+            record(text)
+            return text
