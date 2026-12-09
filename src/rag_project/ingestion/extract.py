@@ -67,7 +67,7 @@ def _extract_pdf(
                     f"Failed to extract text from PDF page {page_num}: {exc}"
                 ) from exc
 
-            has_visuals = bool(page.get_images() or len(page.get_drawings()) > 5)
+            has_visuals = bool(page.get_images() or page.get_drawings())
             cleaned = _clean_text(raw_text)
 
             if (
