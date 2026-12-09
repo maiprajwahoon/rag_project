@@ -162,7 +162,9 @@ export function ChatArea({
   const workspace = conversation?.workspace ?? "uploads";
   const messages = conversation?.messages ?? [];
   const examples = EXAMPLE_QUESTIONS[workspace];
-  const isReadyToSend = !isSending && input.trim().length >= 3;
+  const trimmedLength = input.trim().length;
+  const isTooShort = trimmedLength > 0 && trimmedLength < 3;
+  const isReadyToSend = !isSending && trimmedLength >= 3;
 
   const thinkingLabel =
     thinkingPhase === "writing"
@@ -506,10 +508,14 @@ export function ChatArea({
             </motion.button>
           </form>
           <p
-            className="mt-1.5 text-center text-[11px]"
-            style={{ color: "var(--text-tertiary)" }}
+            className={`mt-1.5 text-center text-[11px] ${
+              isTooShort ? "font-medium text-amber-500 dark:text-amber-400" : ""
+            }`}
+            style={isTooShort ? undefined : { color: "var(--text-tertiary)" }}
           >
-            Enter to send · Shift+Enter for new line
+            {isTooShort
+              ? `Questions must be at least 3 characters (${trimmedLength}/3)`
+              : "Enter to send · Shift+Enter for new line"}
           </p>
         </div>
       </footer>
