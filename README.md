@@ -121,6 +121,41 @@ Interactive docs: http://127.0.0.1:8000/docs
 
 ![API response](docs/images/api-response.png)
 
+## Chat with your documents
+
+Upload `.pdf`, `.docx`, `.txt`, or `.md` files and chat over them with session isolation. Every request to these endpoints must include an `X-Session-Id` header containing a valid UUID; each session only sees and deletes its own documents.
+
+### Endpoints
+
+- `POST /documents`: upload a file (`multipart/form-data` field `file`) -> `{doc_id, filename, chunks}`.
+- `GET /documents`: list documents uploaded in the current session.
+- `DELETE /documents/{doc_id}`: delete a single document from the current session.
+- `DELETE /session`: delete all documents in the current session.
+- `POST /chat`: ask a question over `"uploads"` (default) or `"fastapi"`, with optional `doc_ids` filter and up to 6 `history` turns for standalone question rewriting. Returns `409` (`no_documents`) if the session has no uploads. Citations include chunk `text` for UI previews.
+
+```bash
+SESSION_ID="11111111-1111-4111-8111-111111111111"
+
+curl -X POST http://127.0.0.1:8000/documents \
+  -H "X-Session-Id: $SESSION_ID" \
+  -F "file=@notes.txt"
+
+curl -X POST http://127.0.0.1:8000/chat \
+  -H "Content-Type: application/json" \
+  -H "X-Session-Id: $SESSION_ID" \
+  -d '{"question": "What does my file say?", "workspace": "uploads"}'
+```
+
+### Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `QDRANT_API_KEY` | *(empty)* | Optional API key for Qdrant (e.g. Qdrant Cloud) |
+| `ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated CORS origins allowed to send `X-Session-Id` |
+| `MAX_UPLOAD_MB` | `10` | Maximum uploaded file size in MB |
+| `MAX_DOCS_PER_SESSION` | `10` | Maximum documents stored per session |
+| `USER_COLLECTION` | `user_docs` | Qdrant collection used for uploaded documents |
+
 ## Tracing with Langfuse
 
 Each `/ask` request is traced in [Langfuse](https://langfuse.com): one `rag.ask` trace

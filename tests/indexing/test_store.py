@@ -203,3 +203,166 @@ def test_point_ids_are_deterministic() -> None:
     # Must be version 5
     assert uuid.UUID(id_a1).version == 5
     assert uuid.UUID(id_b).version == 5
+
+
+def test_session_scoping_list_delete_and_scoped_searcher() -> None:
+    """In-memory QdrantStore enforces session_id & doc_ids filtering and deletes."""
+    from rag_project.indexing.store import ScopedSearcher
+
+    client = QdrantClient(":memory:")
+    store = QdrantStore.__new__(QdrantStore)
+    store._collection_name = "user_docs_test"
+    store._client = client
+    store.ensure_collection(vector_size=_DIM)
+
+    c_a1 = Chunk(
+        chunk_id="docA1::0000",
+        source_path="a1.txt",
+        title="A1",
+        heading_path="A1",
+        chunk_index=0,
+        text="Alpha one",
+        token_count=4,
+        doc_id="docA1",
+    )
+    c_a2 = Chunk(
+        chunk_id="docA2::0000",
+        source_path="a2.txt",
+        title="A2",
+        heading_path="A2",
+        chunk_index=0,
+        text="Alpha two",
+        token_count=4,
+        doc_id="docA2",
+    )
+    c_b1 = Chunk(
+        chunk_id="docB1::0000",
+        source_path="b1.txt",
+        title="B1",
+        heading_path="B1",
+        chunk_index=0,
+        text="Beta one",
+        token_count=4,
+        doc_id="docB1",
+    )
+    v = _unit_vector(_DIM, 0)
+    store.upsert_chunks(
+        [c_a1],
+        [v],
+        extra_payload={
+            "session_id": "sess-a",
+            "doc_id": "docA1",
+            "filename": "a1.txt",
+            "uploaded_at": "2026-01-01T00:00:00Z",
+        },
+    )
+    store.upsert_chunks(
+        [c_a2],
+        [v],
+        extra_payload={
+            "session_id": "sess-a",
+            "doc_id": "docA2",
+            "filename": "a2.txt",
+            "uploaded_at": "2026-01-02T00:00:00Z",
+        },
+    )
+    store.upsert_chunks(
+        [c_b1],
+        [v],
+        extra_payload={
+            "session_id": "sess-b",
+            "doc_id": "docB1",
+            "filename": "b1.txt",
+            "uploaded_at": "2026-01-03T00:00:00Z",
+        },
+    )
+
+    docs_a = store.list_documents("sess-a")
+    assert [d["doc_id"] for d in docs_a] == ["docA1", "docA2"]
+    assert [d["doc_id"] for d in store.list_documents("sess-b")] == ["docB1"]
+
+    # ScopedSearcher filters by session_id and optional doc_ids
+    scoped_all = ScopedSearcher(store, "sess-a")
+    assert {c.chunk_id for c, _ in scoped_all.search(v, 5)} == {
+        "docA1::0000",
+        "docA2::0000",
+    }
+
+    scoped_one = ScopedSearcher(store, "sess-a", doc_ids=["docA2"])
+    hits_one = scoped_one.search(v, 5)
+    assert [c.chunk_id for c, _ in hits_one] == ["docA2::0000"]
+    assert hits_one[0][0].doc_id == "docA2"
+
+    # Session A cannot delete Session B's doc
+    store.delete_document("sess-a", "docB1")
+    assert [d["doc_id"] for d in store.list_documents("sess-b")] == ["docB1"]
+
+    # Deleting docA1 leaves docA2 intact; delete_session removes the rest
+    store.delete_document("sess-a", "docA1")
+    assert [d["doc_id"] for d in store.list_documents("sess-a")] == ["docA2"]
+    store.delete_session("sess-a")
+    assert store.list_documents("sess-a") == []
+    assert [d["doc_id"] for d in store.list_documents("sess-b")] == ["docB1"]
+
+
+def test_scoped_searcher_hybrid_shorthand_and_overview() -> None:
+    """ScopedSearcher hybrid fusion boosts 'q1' shorthand and overview chunks."""
+    from rag_project.indexing.store import ScopedSearcher
+
+    client = QdrantClient(":memory:")
+    store = QdrantStore.__new__(QdrantStore)
+    store._collection_name = "user_docs_hybrid"
+    store._client = client
+    store.ensure_collection(vector_size=_DIM)
+
+    c0 = Chunk(
+        chunk_id="d1::0000",
+        source_path="exam.pdf",
+        title="Exam",
+        heading_path="Page 1",
+        chunk_index=0,
+        text="Exam Overview\n1. Question 1 asks about algebra.",
+        token_count=10,
+        doc_id="d1",
+    )
+    c1 = Chunk(
+        chunk_id="d1::0001",
+        source_path="exam.pdf",
+        title="Exam",
+        heading_path="Page 2",
+        chunk_index=1,
+        text="Section 2 covers geometry.",
+        token_count=6,
+        doc_id="d1",
+    )
+    c2 = Chunk(
+        chunk_id="d1::0002",
+        source_path="exam.pdf",
+        title="Exam",
+        heading_path="Page 3",
+        chunk_index=2,
+        text="Ajay walked to town Q on a rainy day.",
+        token_count=10,
+        doc_id="d1",
+    )
+    # Give c2 the exact query vector so vector-only would prefer c2 over c0
+    store.upsert_chunks(
+        [c0, c1, c2],
+        [_unit_vector(_DIM, 1), _unit_vector(_DIM, 2), _unit_vector(_DIM, 0)],
+        extra_payload={
+            "session_id": "s1",
+            "doc_id": "d1",
+            "filename": "exam.pdf",
+            "uploaded_at": "2026-01-01T00:00:00Z",
+        },
+    )
+
+    q_hits = ScopedSearcher(store, "s1", query_text="whats q1").search(
+        _unit_vector(_DIM, 0), 2
+    )
+    assert any(c.chunk_id == "d1::0000" for c, _ in q_hits)
+
+    overview_hits = ScopedSearcher(store, "s1", query_text="what does this say").search(
+        _unit_vector(_DIM, 0), 2
+    )
+    assert overview_hits[0][0].chunk_id == "d1::0000"

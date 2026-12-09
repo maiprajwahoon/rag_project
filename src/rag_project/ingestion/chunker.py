@@ -566,6 +566,7 @@ def chunk_documents(
 
     for doc in docs:
         source_path = doc.source_path.replace("\\", "/")
+        id_prefix = doc.doc_id if doc.doc_id is not None else source_path
         sections = _split_document_by_headings(doc.text)
         chunk_index = 0
 
@@ -583,7 +584,7 @@ def chunk_documents(
 
             for text in chunk_texts:
                 token_count = count_tokens(text)
-                chunk_id = f"{source_path}::{chunk_index:04d}"
+                chunk_id = f"{id_prefix}::{chunk_index:04d}"
                 all_chunks.append(
                     Chunk(
                         chunk_id=chunk_id,
@@ -594,6 +595,7 @@ def chunk_documents(
                         text=text,
                         token_count=token_count,
                         anchor=anchor,
+                        doc_id=doc.doc_id,
                     )
                 )
                 chunk_index += 1

@@ -28,6 +28,21 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     """Base URL of the Qdrant vector-database instance."""
 
+    qdrant_api_key: SecretStr | None = None
+    """Optional API key for Qdrant (e.g. Qdrant Cloud). Stored as ``SecretStr``."""
+
+    allowed_origins: str = "http://localhost:3000"
+    """Comma-separated list of allowed CORS origins."""
+
+    max_upload_mb: int = 10
+    """Maximum allowed upload file size in megabytes."""
+
+    max_docs_per_session: int = 10
+    """Maximum number of uploaded documents allowed per session."""
+
+    user_collection: str = "user_docs"
+    """Name of the Qdrant collection used for user-uploaded documents."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
