@@ -1,15 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Loader2, Menu, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Sparkles } from "lucide-react";
+import {
+  AnimatePresence,
+  LayoutGroup,
+  motion,
+  useReducedMotion,
+} from "motion/react";
 
 import type { ThinkingPhase } from "@/hooks/useChat";
-import { APP_NAME, EXAMPLE_QUESTIONS } from "@/lib/constants";
-import type {
-  Citation,
-  Conversation,
-  ThemePreference,
-} from "@/lib/types";
+import {
+  ACCEPTED_MIME_STRING,
+  APP_NAME,
+  EXAMPLE_QUESTIONS,
+} from "@/lib/constants";
+import {
+  PRESS_TAP,
+  REDUCED_FADE_TRANSITION,
+  SPRING_GENTLE,
+  SPRING_SNAPPY,
+} from "@/lib/motion";
+import type { Citation, Conversation, ThemePreference } from "@/lib/types";
 
 import { MessageBubble } from "./MessageBubble";
 import { ThemeToggle } from "./ThemeToggle";
@@ -21,12 +33,53 @@ interface ChatAreaProps {
   thinkingPhase: ThinkingPhase;
   isColdStart: boolean;
   animatedMessageId: string | null;
+  activeCitationLayoutId: string | null;
   themePreference: ThemePreference;
   onCycleTheme: () => void;
   onOpenMobileSidebar: () => void;
+  onUploadFiles: (files: FileList | File[]) => void;
   onSendQuestion: (question: string) => void;
   onRetryLast: () => void;
-  onSelectCitation: (citation: Citation, index: number) => void;
+  onSelectCitation: (
+    citation: Citation,
+    index: number,
+    layoutId: string
+  ) => void;
+}
+
+function ThinkingOrb({ reduced }: { reduced: boolean | null }) {
+  return (
+    <div className="relative flex items-center gap-1.5" aria-hidden="true">
+      <motion.span
+        animate={
+          reduced
+            ? undefined
+            : { scale: [1, 1.18, 1], opacity: [0.8, 1, 0.8] }
+        }
+        transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
+        className="accent-gradient inline-block h-3 w-3 rounded-full shadow-[0_0_12px_var(--accent-soft)]"
+      />
+      <div className="flex items-center gap-1">
+        {[0, 1, 2].map((dot) => (
+          <motion.span
+            key={dot}
+            animate={
+              reduced
+                ? undefined
+                : { opacity: [0.3, 1, 0.3], y: [0, -2, 0] }
+            }
+            transition={{
+              duration: 1.1,
+              repeat: Infinity,
+              delay: dot * 0.18,
+              ease: "easeInOut",
+            }}
+            className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]"
+          />
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function ChatArea({
@@ -36,28 +89,62 @@ export function ChatArea({
   thinkingPhase,
   isColdStart,
   animatedMessageId,
+  activeCitationLayoutId,
   themePreference,
   onCycleTheme,
   onOpenMobileSidebar,
+  onUploadFiles,
   onSendQuestion,
   onRetryLast,
   onSelectCitation,
 }: ChatAreaProps) {
+  const reduced = useReducedMotion();
   const [input, setInput] = useState("");
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
 
-  const scrollToBottom = useCallback(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
+    bottomRef.current?.scrollIntoView({ behavior, block: "end" });
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setIsNearBottom(distance < 96);
   }, []);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [conversation?.messages.length, thinkingPhase, isColdStart, scrollToBottom]);
+    if (isNearBottom) {
+      scrollToBottom(reduced ? "auto" : "smooth");
+    }
+  }, [
+    conversation?.messages.length,
+    thinkingPhase,
+    isColdStart,
+    isNearBottom,
+    reduced,
+    scrollToBottom,
+  ]);
+
+  const adjustTextareaHeight = useCallback(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, []);
 
   const handleSubmit = () => {
     const trimmed = input.trim();
     if (trimmed.length < 3 || isSending) return;
     setInput("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+    setIsNearBottom(true);
     onSendQuestion(trimmed);
   };
 
@@ -75,6 +162,7 @@ export function ChatArea({
   const workspace = conversation?.workspace ?? "uploads";
   const messages = conversation?.messages ?? [];
   const examples = EXAMPLE_QUESTIONS[workspace];
+  const isReadyToSend = !isSending && input.trim().length >= 3;
 
   const thinkingLabel =
     thinkingPhase === "writing"
@@ -84,32 +172,52 @@ export function ChatArea({
         : "Searching FastAPI docs...";
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-white dark:bg-zinc-900">
-      <header className="flex items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <div
+      className="relative flex min-w-0 flex-1 flex-col"
+      style={{ backgroundColor: "var(--bg-canvas)" }}
+    >
+      <header className="glass-surface sticky top-0 z-20 flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
-          <button
+          <motion.button
             type="button"
+            whileTap={reduced ? undefined : PRESS_TAP}
             onClick={onOpenMobileSidebar}
             aria-label="Open sidebar"
-            className="rounded-lg p-1.5 text-zinc-600 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 lg:hidden dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] lg:hidden"
+            style={{ color: "var(--text-secondary)" }}
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
-          </button>
+          </motion.button>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            <h1
+              className="truncate text-sm font-semibold tracking-tight"
+              style={{ color: "var(--text-primary)" }}
+            >
               {conversation?.title ?? APP_NAME}
             </h1>
-            <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <div
+              className="flex items-center gap-2 text-xs"
+              style={{ color: "var(--text-secondary)" }}
+            >
               <span>
                 {workspace === "uploads"
                   ? "My documents"
                   : "FastAPI docs (demo)"}
               </span>
-              {workspace === "uploads" && selectedDocCount > 0 && (
-                <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                  {selectedDocCount} selected
-                </span>
-              )}
+              <AnimatePresence>
+                {workspace === "uploads" && selectedDocCount > 0 && (
+                  <motion.span
+                    initial={{ opacity: 0, scale: reduced ? 1 : 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: reduced ? 1 : 0.9 }}
+                    transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                    className="rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                    style={{ backgroundColor: "var(--accent-soft)" }}
+                  >
+                    {selectedDocCount} selected
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         </div>
@@ -119,106 +227,291 @@ export function ChatArea({
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-        <div className="mx-auto flex max-w-3xl flex-col gap-5">
+      <main
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+      >
+        <div className="mx-auto flex max-w-[720px] flex-col gap-6">
           {messages.length === 0 ? (
-            <div className="my-auto flex flex-col items-center py-12 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+            <motion.div
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
+              className="relative my-auto flex flex-col items-center py-12 text-center sm:py-16"
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute top-4 h-44 w-72 rounded-full opacity-40 blur-3xl"
+                style={{
+                  background:
+                    "radial-gradient(circle, var(--accent) 0%, var(--accent-secondary) 60%, transparent 100%)",
+                }}
+              />
+
+              <div
+                className="accent-gradient relative flex h-14 w-14 items-center justify-center rounded-2xl text-white"
+                style={{ boxShadow: "var(--shadow-md)" }}
+              >
                 <Sparkles className="h-6 w-6" aria-hidden="true" />
               </div>
-              <h2 className="mt-4 text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+
+              <h2
+                className="relative mt-5 text-3xl font-semibold tracking-[-0.03em]"
+                style={{ color: "var(--text-primary)" }}
+              >
                 {APP_NAME}
               </h2>
-              <p className="mt-2 max-w-md text-sm text-zinc-500 dark:text-zinc-400">
+              <p
+                className="relative mt-2.5 max-w-md text-sm leading-relaxed"
+                style={{ color: "var(--text-secondary)" }}
+              >
                 {workspace === "uploads"
-                  ? "Upload PDF, DOCX, TXT, or Markdown files in the sidebar and ask grounded questions with clickable source citations."
-                  : "Try the FastAPI documentation demo workspace with cited answers."}
+                  ? "Attach PDF, DOCX, TXT, or Markdown files and ask grounded questions with instant source citations."
+                  : "Explore the FastAPI documentation demo workspace with cited, verifiable answers."}
               </p>
 
-              <div className="mt-8 grid w-full gap-2.5 sm:grid-cols-3">
-                {examples.map((question) => (
-                  <button
+              <div className="relative mt-8 grid w-full gap-3 sm:grid-cols-3">
+                {examples.map((question, idx) => (
+                  <motion.button
                     key={question}
                     type="button"
                     disabled={isSending}
+                    initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    whileHover={reduced ? undefined : { y: -2 }}
+                    whileTap={reduced ? undefined : PRESS_TAP}
+                    transition={
+                      reduced
+                        ? REDUCED_FADE_TRANSITION
+                        : { ...SPRING_SNAPPY, delay: 0.06 * idx }
+                    }
                     onClick={() => onSendQuestion(question)}
-                    className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5 text-left text-xs font-medium leading-relaxed text-zinc-700 transition hover:border-blue-300 hover:bg-blue-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-200 dark:hover:border-blue-700 dark:hover:bg-blue-950/30"
+                    className="min-h-[44px] rounded-2xl border p-4 text-left text-xs font-medium leading-relaxed transition hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-50"
+                    style={{
+                      backgroundColor: "var(--bg-surface-solid)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-primary)",
+                      boxShadow: "var(--shadow-sm)",
+                    }}
                   >
                     {question}
-                  </button>
+                  </motion.button>
                 ))}
               </div>
-            </div>
+            </motion.div>
           ) : (
-            messages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                animateTyping={msg.id === animatedMessageId}
-                onTypingProgress={scrollToBottom}
-                onSelectCitation={onSelectCitation}
-                onRetry={onRetryLast}
-                onOpenUploads={onOpenMobileSidebar}
-              />
-            ))
+            <LayoutGroup>
+              <AnimatePresence initial={false}>
+                {messages.map((msg) => (
+                  <MessageBubble
+                    key={msg.id}
+                    message={msg}
+                    animateReveal={msg.id === animatedMessageId}
+                    activeCitationLayoutId={activeCitationLayoutId}
+                    onSelectCitation={onSelectCitation}
+                    onRetry={onRetryLast}
+                    onOpenUploads={onOpenMobileSidebar}
+                  />
+                ))}
+              </AnimatePresence>
+            </LayoutGroup>
           )}
 
-          {isSending && (
-            <div className="flex justify-start" aria-live="polite">
-              <div className="rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
-                <div className="flex items-center gap-2.5">
-                  <Loader2
-                    className="h-4 w-4 animate-spin text-blue-600 dark:text-blue-400"
-                    aria-hidden="true"
-                  />
-                  <span>{thinkingLabel}</span>
+          <AnimatePresence>
+            {isSending && (
+              <motion.div
+                key="thinking-indicator"
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                className="flex justify-start"
+                aria-live="polite"
+              >
+                <div
+                  className="rounded-2xl border px-4 py-3 text-sm"
+                  style={{
+                    backgroundColor: "var(--bg-surface-solid)",
+                    borderColor: "var(--border-hairline)",
+                    color: "var(--text-secondary)",
+                    boxShadow: "var(--shadow-sm)",
+                  }}
+                >
+                  <div className="flex items-center gap-3">
+                    <ThinkingOrb reduced={reduced} />
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.span
+                        key={thinkingLabel}
+                        initial={{ opacity: 0, y: reduced ? 0 : 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: reduced ? 0 : -4 }}
+                        transition={REDUCED_FADE_TRANSITION}
+                      >
+                        {thinkingLabel}
+                      </motion.span>
+                    </AnimatePresence>
+                  </div>
+                  <AnimatePresence>
+                    {isColdStart && (
+                      <motion.p
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={REDUCED_FADE_TRANSITION}
+                        className="mt-2 text-xs text-amber-600 dark:text-amber-400"
+                      >
+                        Waking the server up, this can take up to a minute.
+                      </motion.p>
+                    )}
+                  </AnimatePresence>
                 </div>
-                {isColdStart && (
-                  <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400">
-                    Waking the server up, this can take up to a minute.
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div ref={bottomRef} />
         </div>
       </main>
 
-      <footer className="border-t border-zinc-200 bg-white px-4 py-3.5 dark:border-zinc-800 dark:bg-zinc-900">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSubmit();
-          }}
-          className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-zinc-300 bg-zinc-50 p-2 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950"
-        >
-          <textarea
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={
-              workspace === "uploads"
-                ? "Ask a question about your documents..."
-                : "Ask a question about FastAPI..."
-            }
-            aria-label="Ask a question"
-            className="max-h-36 min-h-[40px] flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
-          />
-          <button
-            type="submit"
-            disabled={isSending || input.trim().length < 3}
-            aria-label="Send question"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
+      <AnimatePresence>
+        {!isNearBottom && messages.length > 0 && (
+          <motion.div
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
+            transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+            className="pointer-events-none absolute bottom-28 left-0 right-0 z-10 flex justify-center"
           >
-            <ArrowUp className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </form>
-        <p className="mx-auto mt-1.5 max-w-3xl text-center text-[11px] text-zinc-400 dark:text-zinc-500">
-          Enter to send · Shift+Enter for new line
-        </p>
+            <motion.button
+              type="button"
+              whileTap={reduced ? undefined : PRESS_TAP}
+              onClick={() => {
+                setIsNearBottom(true);
+                scrollToBottom("smooth");
+              }}
+              className="glass-surface pointer-events-auto inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              style={{
+                color: "var(--text-primary)",
+                boxShadow: "var(--shadow-md)",
+              }}
+            >
+              <ArrowDown className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+              <span>Jump to latest</span>
+            </motion.button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <footer className="safe-pb px-4 pt-2 sm:px-6">
+        <div className="mx-auto max-w-[720px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmit();
+            }}
+            className="glass-surface flex items-end gap-2 rounded-3xl border p-2 transition focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]"
+            style={{ boxShadow: "var(--shadow-md)" }}
+          >
+            <input
+              ref={attachInputRef}
+              type="file"
+              multiple
+              accept={ACCEPTED_MIME_STRING}
+              aria-label="Attach document"
+              className="sr-only"
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  onUploadFiles(e.target.files);
+                  e.target.value = "";
+                }
+              }}
+            />
+
+            <motion.button
+              type="button"
+              whileTap={reduced ? undefined : PRESS_TAP}
+              onClick={() => attachInputRef.current?.click()}
+              aria-label="Attach document"
+              title="Attach PDF, DOCX, TXT, or MD"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[40px] sm:min-w-[40px]"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <Paperclip className="h-4 w-4" aria-hidden="true" />
+            </motion.button>
+
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                adjustTextareaHeight();
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                workspace === "uploads"
+                  ? "Ask a question about your documents..."
+                  : "Ask a question about FastAPI..."
+              }
+              aria-label="Ask a question"
+              className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 placeholder:text-[var(--text-tertiary)] focus:outline-none"
+              style={{ color: "var(--text-primary)" }}
+            />
+
+            <motion.button
+              type="submit"
+              disabled={!isReadyToSend}
+              whileTap={reduced || !isReadyToSend ? undefined : PRESS_TAP}
+              aria-label="Send question"
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[40px] sm:min-w-[40px] ${
+                isReadyToSend || isSending
+                  ? "accent-gradient text-white hover:brightness-105"
+                  : "cursor-not-allowed opacity-45"
+              }`}
+              style={
+                !isReadyToSend && !isSending
+                  ? {
+                      backgroundColor: "var(--bg-elevated)",
+                      color: "var(--text-tertiary)",
+                    }
+                  : { boxShadow: "var(--shadow-sm)" }
+              }
+            >
+              <AnimatePresence mode="wait" initial={false}>
+                {isSending ? (
+                  <motion.span
+                    key="loading"
+                    initial={{ opacity: 0, scale: reduced ? 1 : 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: reduced ? 1 : 0.7 }}
+                    transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                    className="inline-flex"
+                  >
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  </motion.span>
+                ) : (
+                  <motion.span
+                    key="send"
+                    initial={{ opacity: 0, scale: reduced ? 1 : 0.75 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: reduced ? 1 : 0.75 }}
+                    transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                    className="inline-flex"
+                  >
+                    <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                  </motion.span>
+                )}
+              </AnimatePresence>
+            </motion.button>
+          </form>
+          <p
+            className="mt-1.5 text-center text-[11px]"
+            style={{ color: "var(--text-tertiary)" }}
+          >
+            Enter to send · Shift+Enter for new line
+          </p>
+        </div>
       </footer>
     </div>
   );

@@ -1,22 +1,30 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { BookOpen, Copy, Check, FileText, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, Check, Copy, FileText, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
+import {
+  PRESS_TAP,
+  REDUCED_FADE_TRANSITION,
+  SPRING_GENTLE,
+} from "@/lib/motion";
 import type { Citation } from "@/lib/types";
 
 interface CitationDrawerProps {
   citation: Citation | null;
   citationIndex: number | null;
+  layoutId?: string;
   onClose: () => void;
 }
 
 export function CitationDrawer({
   citation,
   citationIndex,
+  layoutId,
   onClose,
 }: CitationDrawerProps) {
+  const reduced = useReducedMotion();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -33,9 +41,8 @@ export function CitationDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [citation, onClose]);
 
-  if (!citation) return null;
-
   const handleCopy = async () => {
+    if (!citation) return;
     try {
       await navigator.clipboard.writeText(citation.text);
       setCopied(true);
@@ -46,77 +53,125 @@ export function CitationDrawer({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px]"
-      onClick={onClose}
-      role="presentation"
-    >
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Citation ${citationIndex ?? ""} details`}
-        className="flex h-full w-full max-w-md flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">
-              <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Source [{citationIndex ?? 1}]</span>
-            </div>
-            <h2 className="mt-1 flex items-center gap-1.5 truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              <FileText className="h-4 w-4 shrink-0 text-zinc-500" aria-hidden="true" />
-              <span className="truncate">{citation.source_path}</span>
-            </h2>
-            {citation.heading_path && (
-              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                {citation.heading_path}
-              </p>
-            )}
-          </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close citation drawer"
-            className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+    <AnimatePresence>
+      {citation && (
+        <motion.div
+          key="citation-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={REDUCED_FADE_TRANSITION}
+          className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-xs"
+          onClick={onClose}
+          role="presentation"
+        >
+          <motion.aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Citation ${citationIndex ?? ""} details`}
+            layoutId={reduced ? undefined : layoutId}
+            initial={reduced ? { opacity: 0 } : { x: "100%", opacity: 0.6 }}
+            animate={reduced ? { opacity: 1 } : { x: 0, opacity: 1 }}
+            exit={reduced ? { opacity: 0 } : { x: "100%", opacity: 0.6 }}
+            transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
+            className="glass-surface flex h-full w-full max-w-md flex-col border-l"
+            style={{ boxShadow: "var(--shadow-lg)" }}
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-              Cited excerpt
-            </span>
-            <button
-              type="button"
-              onClick={handleCopy}
-              aria-label="Copy cited text"
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            <div
+              className="flex items-start justify-between gap-3 border-b px-5 py-4"
+              style={{ borderColor: "var(--border-hairline)" }}
             >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Copy</span>
-                </>
-              )}
-            </button>
-          </div>
-          <div className="whitespace-pre-wrap rounded-xl border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200">
-            {citation.text}
-          </div>
-          <p className="mt-3 text-[11px] text-zinc-400 dark:text-zinc-500">
-            Chunk ID: <code className="font-mono">{citation.chunk_id}</code>
-          </p>
-        </div>
-      </aside>
-    </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Source [{citationIndex ?? 1}]</span>
+                </div>
+                <h2
+                  className="mt-1.5 flex items-center gap-1.5 truncate text-sm font-semibold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  <FileText
+                    className="h-4 w-4 shrink-0"
+                    style={{ color: "var(--text-tertiary)" }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{citation.source_path}</span>
+                </h2>
+                {citation.heading_path && (
+                  <p
+                    className="mt-0.5 text-xs"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {citation.heading_path}
+                  </p>
+                )}
+              </div>
+              <motion.button
+                ref={closeButtonRef}
+                type="button"
+                whileTap={reduced ? undefined : PRESS_TAP}
+                onClick={onClose}
+                aria-label="Close citation drawer"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[36px] sm:min-w-[36px]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </motion.button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 py-5">
+              <div className="mb-2.5 flex items-center justify-between">
+                <span
+                  className="text-xs font-medium"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Cited excerpt
+                </span>
+                <motion.button
+                  type="button"
+                  whileTap={reduced ? undefined : PRESS_TAP}
+                  onClick={handleCopy}
+                  aria-label="Copy cited text"
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {copied ? (
+                    <>
+                      <Check
+                        className="h-3.5 w-3.5 text-emerald-500"
+                        aria-hidden="true"
+                      />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copy</span>
+                    </>
+                  )}
+                </motion.button>
+              </div>
+              <div
+                className="whitespace-pre-wrap rounded-2xl border p-4 font-mono text-xs leading-relaxed"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-hairline)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                {citation.text}
+              </div>
+              <p
+                className="mt-3 text-[11px]"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                Chunk ID: <code className="font-mono">{citation.chunk_id}</code>
+              </p>
+            </div>
+          </motion.aside>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
