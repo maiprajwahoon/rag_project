@@ -257,6 +257,11 @@ export function DocumentsPanel({
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
+                  {item.status === "done" && item.note && (
+                    <p className="mt-1 pl-6 text-[11px] text-emerald-600 dark:text-emerald-400">
+                      {item.note}
+                    </p>
+                  )}
                   {item.status === "error" && item.error && (
                     <p className="mt-1 pl-6 text-[11px] text-rose-600 dark:text-rose-400">
                       {item.error}

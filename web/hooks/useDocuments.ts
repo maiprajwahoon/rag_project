@@ -102,7 +102,7 @@ export function useDocuments(sessionId: string | null) {
         ]);
 
         try {
-          await uploadDocument(sessionId, file, {
+          const result = await uploadDocument(sessionId, file, {
             onProgress: (percent) => {
               setUploads((prev) =>
                 prev.map((item) =>
@@ -112,10 +112,16 @@ export function useDocuments(sessionId: string | null) {
             },
           });
 
+          const note = result.deduplicated
+            ? "Already indexed"
+            : result.replaced
+              ? "Updated"
+              : "Indexed";
+
           setUploads((prev) =>
             prev.map((item) =>
               item.id === uploadId
-                ? { ...item, progress: 100, status: "done" }
+                ? { ...item, progress: 100, status: "done", note }
                 : item
             )
           );

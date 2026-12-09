@@ -179,6 +179,9 @@ export function CitationDrawer({
                 style={{ color: "var(--text-tertiary)" }}
               >
                 Chunk ID: <code className="font-mono">{citation.chunk_id}</code>
+                {typeof citation.score === "number" && (
+                  <span> · Claim support: {Math.round(citation.score * 100)}%</span>
+                )}
               </p>
             </div>
           </motion.aside>

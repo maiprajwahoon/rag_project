@@ -1,10 +1,13 @@
 export type Workspace = "uploads" | "fastapi";
+export type SearchMode = "auto" | "standard" | "exhaustive";
 export type ThemePreference = "system" | "light" | "dark";
 
 export interface UploadResponse {
   doc_id: string;
   filename: string;
   chunks: number;
+  deduplicated?: boolean;
+  replaced?: boolean;
 }
 
 export interface DocumentSummary {
@@ -12,6 +15,7 @@ export interface DocumentSummary {
   filename: string;
   chunks: number;
   uploaded_at: string;
+  content_hash?: string | null;
 }
 
 export interface HistoryMessage {
@@ -24,6 +28,7 @@ export interface Citation {
   source_path: string;
   heading_path: string;
   text: string;
+  score?: number | null;
 }
 
 export interface ChatRequestPayload {
@@ -31,6 +36,7 @@ export interface ChatRequestPayload {
   workspace: Workspace;
   doc_ids?: string[];
   history?: HistoryMessage[];
+  mode?: SearchMode;
 }
 
 export interface ChatResponse {
@@ -40,6 +46,8 @@ export interface ChatResponse {
   attempts: number;
   retrieval_scores: number[];
   citations: Citation[];
+  groundedness_score?: number | null;
+  search_mode?: string;
 }
 
 export interface HealthResponse {
@@ -73,6 +81,8 @@ export interface StoredMessage {
   refused?: boolean;
   refusalReason?: string | null;
   retrievalScores?: number[];
+  groundednessScore?: number | null;
+  searchMode?: string;
   error?: ChatUiError;
   createdAt: string;
 }
@@ -91,5 +101,6 @@ export interface UploadingFileItem {
   filename: string;
   progress: number;
   status: "uploading" | "done" | "error";
+  note?: string;
   error?: string;
 }

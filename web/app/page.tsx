@@ -52,6 +52,8 @@ export default function HomePage() {
   } = useConversations();
 
   const {
+    searchMode,
+    setSearchMode,
     isSending,
     thinkingPhase,
     isColdStart,
@@ -133,6 +135,8 @@ export default function HomePage() {
         <ChatArea
           conversation={activeConversation}
           selectedDocCount={selectedDocIds.length}
+          searchMode={searchMode}
+          onChangeSearchMode={setSearchMode}
           isSending={isSending}
           thinkingPhase={thinkingPhase}
           isColdStart={isColdStart}

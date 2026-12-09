@@ -9,6 +9,7 @@ import {
   Copy,
   Info,
   RotateCcw,
+  ShieldCheck,
   Upload,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -373,47 +374,70 @@ export function MessageBubble({
                 })}
               </div>
 
-              <motion.button
-                type="button"
-                whileTap={reduced ? undefined : PRESS_TAP}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void handleCopyAnswer();
-                }}
-                aria-label="Copy whole answer"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  {copiedAnswer ? (
-                    <motion.span
-                      key="done"
-                      initial={
-                        reduced ? { opacity: 0 } : { scale: 0.75, opacity: 0 }
-                      }
-                      animate={{ scale: 1, opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
-                      className="inline-flex items-center gap-1 text-emerald-500"
-                    >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copied</span>
-                    </motion.span>
-                  ) : (
-                    <motion.span
-                      key="copy"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={REDUCED_FADE_TRANSITION}
-                      className="inline-flex items-center gap-1"
-                    >
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Copy answer</span>
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </motion.button>
+              <div className="flex items-center gap-2">
+                {typeof message.groundednessScore === "number" && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+                    style={{
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--border-hairline)",
+                    }}
+                    title="Share of answer claims lexically verified in cited chunks"
+                  >
+                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                    <span>{Math.round(message.groundednessScore * 100)}% grounded</span>
+                  </span>
+                )}
+                {message.searchMode === "exhaustive" && (
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                    style={{ backgroundColor: "var(--accent-soft)" }}
+                  >
+                    Deep scan
+                  </span>
+                )}
+                <motion.button
+                  type="button"
+                  whileTap={reduced ? undefined : PRESS_TAP}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleCopyAnswer();
+                  }}
+                  aria-label="Copy whole answer"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <AnimatePresence mode="wait" initial={false}>
+                    {copiedAnswer ? (
+                      <motion.span
+                        key="done"
+                        initial={
+                          reduced ? { opacity: 0 } : { scale: 0.75, opacity: 0 }
+                        }
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                        className="inline-flex items-center gap-1 text-emerald-500"
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Copied</span>
+                      </motion.span>
+                    ) : (
+                      <motion.span
+                        key="copy"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={REDUCED_FADE_TRANSITION}
+                        className="inline-flex items-center gap-1"
+                      >
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Copy answer</span>
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.button>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

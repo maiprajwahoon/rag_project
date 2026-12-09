@@ -8,6 +8,7 @@ import type {
   ChatUiError,
   Conversation,
   HistoryMessage,
+  SearchMode,
   StoredMessage,
   Workspace,
 } from "@/lib/types";
@@ -34,6 +35,7 @@ export function useChat({
   selectedDocIds,
   appendMessage,
 }: UseChatOptions) {
+  const [searchMode, setSearchMode] = useState<SearchMode>("auto");
   const [isSending, setIsSending] = useState(false);
   const [thinkingPhase, setThinkingPhase] = useState<ThinkingPhase>(null);
   const [isColdStart, setIsColdStart] = useState(false);
@@ -112,6 +114,7 @@ export function useChat({
                 ? selectedDocIds
                 : undefined,
             history: recentHistory,
+            mode: workspace === "uploads" ? searchMode : "standard",
           },
           { signal: controller.signal }
         );
@@ -126,6 +129,8 @@ export function useChat({
           refused: response.refused,
           refusalReason: response.refusal_reason,
           retrievalScores: response.retrieval_scores,
+          groundednessScore: response.groundedness_score,
+          searchMode: response.search_mode,
           createdAt: new Date().toISOString(),
         });
         setLastRetryQuestion(null);
@@ -165,6 +170,7 @@ export function useChat({
       activeConversation,
       isSending,
       selectedDocIds,
+      searchMode,
       appendMessage,
       clearTimers,
     ]
@@ -176,6 +182,8 @@ export function useChat({
   }, [lastRetryQuestion, isSending, sendQuestion]);
 
   return {
+    searchMode,
+    setSearchMode,
     isSending,
     thinkingPhase,
     isColdStart,

@@ -20,7 +20,12 @@ import {
   SPRING_GENTLE,
   SPRING_SNAPPY,
 } from "@/lib/motion";
-import type { Citation, Conversation, ThemePreference } from "@/lib/types";
+import type {
+  Citation,
+  Conversation,
+  SearchMode,
+  ThemePreference,
+} from "@/lib/types";
 
 import { MessageBubble } from "./MessageBubble";
 import { ThemeToggle } from "./ThemeToggle";
@@ -28,6 +33,8 @@ import { ThemeToggle } from "./ThemeToggle";
 interface ChatAreaProps {
   conversation: Conversation | null;
   selectedDocCount: number;
+  searchMode: SearchMode;
+  onChangeSearchMode: (mode: SearchMode) => void;
   isSending: boolean;
   thinkingPhase: ThinkingPhase;
   isColdStart: boolean;
@@ -84,6 +91,8 @@ function ThinkingOrb({ reduced }: { reduced: boolean | null }) {
 export function ChatArea({
   conversation,
   selectedDocCount,
+  searchMode,
+  onChangeSearchMode,
   isSending,
   thinkingPhase,
   isColdStart,
@@ -169,7 +178,9 @@ export function ChatArea({
     thinkingPhase === "writing"
       ? "Writing answer..."
       : workspace === "uploads"
-        ? "Searching your documents..."
+        ? searchMode === "exhaustive"
+          ? "Deep scanning all pages..."
+          : "Searching your documents..."
         : "Searching FastAPI docs...";
 
   return (
@@ -505,16 +516,59 @@ export function ChatArea({
               </AnimatePresence>
             </motion.button>
           </form>
-          <p
-            className={`mt-1.5 text-center text-[11px] ${
-              isTooShort ? "font-medium text-amber-500 dark:text-amber-400" : ""
-            }`}
-            style={isTooShort ? undefined : { color: "var(--text-tertiary)" }}
-          >
-            {isTooShort
-              ? `Questions must be at least 3 characters (${trimmedLength}/3)`
-              : "Enter to send · Shift+Enter for new line"}
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+            {workspace === "uploads" ? (
+              <div
+                role="group"
+                aria-label="Search depth"
+                className="inline-flex items-center gap-1 rounded-full border p-0.5 text-[11px]"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
+                {(
+                  [
+                    { id: "auto", label: "Auto" },
+                    { id: "standard", label: "Fast" },
+                    { id: "exhaustive", label: "Deep scan" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeSearchMode(opt.id)}
+                    aria-pressed={searchMode === opt.id}
+                    className="rounded-full px-2.5 py-0.5 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    style={
+                      searchMode === opt.id
+                        ? {
+                            backgroundColor: "var(--bg-surface-solid)",
+                            color: "var(--text-primary)",
+                            boxShadow: "var(--shadow-sm)",
+                          }
+                        : { color: "var(--text-tertiary)" }
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span />
+            )}
+
+            <p
+              className={`text-[11px] ${
+                isTooShort ? "font-medium text-amber-500 dark:text-amber-400" : ""
+              }`}
+              style={isTooShort ? undefined : { color: "var(--text-tertiary)" }}
+            >
+              {isTooShort
+                ? `Questions must be at least 3 characters (${trimmedLength}/3)`
+                : "Enter to send · Shift+Enter for new line"}
+            </p>
+          </div>
         </div>
       </footer>
     </div>
