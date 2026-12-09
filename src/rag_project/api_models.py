@@ -66,6 +66,7 @@ class ChatCitationOut(BaseModel):
     source_path: str
     heading_path: str
     text: str
+    score: float | None = None
 
 
 class ChatRequest(BaseModel):
@@ -75,6 +76,7 @@ class ChatRequest(BaseModel):
     workspace: Literal["uploads", "fastapi"] = "uploads"
     doc_ids: list[str] | None = None
     history: list[ChatMessage] = Field(default_factory=list, max_length=6)
+    mode: Literal["auto", "standard", "exhaustive"] = "auto"
 
 
 class ChatResponse(BaseModel):
@@ -86,3 +88,5 @@ class ChatResponse(BaseModel):
     attempts: int
     retrieval_scores: list[float]
     citations: list[ChatCitationOut]
+    groundedness_score: float | None = None
+    search_mode: str = "hybrid"

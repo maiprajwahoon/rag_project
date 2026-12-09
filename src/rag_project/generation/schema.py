@@ -27,3 +27,5 @@ class AnswerResult(BaseModel):
     retrieval_scores: list[float] = Field(default_factory=list)
     attempts: int = 1
     prompt_version: str = ""
+    groundedness_score: float | None = None
+    search_mode: str = "hybrid"

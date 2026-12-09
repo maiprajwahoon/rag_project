@@ -1,0 +1,161 @@
+"""Deterministic claim-level groundedness verification against cited chunks."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from rag_project.ingestion.models import Chunk
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "based",
+        "be",
+        "been",
+        "being",
+        "by",
+        "can",
+        "could",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "had",
+        "has",
+        "have",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "may",
+        "more",
+        "most",
+        "of",
+        "on",
+        "or",
+        "provided",
+        "retrieved",
+        "sections",
+        "several",
+        "should",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "there",
+        "these",
+        "they",
+        "this",
+        "to",
+        "was",
+        "were",
+        "which",
+        "while",
+        "with",
+        "would",
+    }
+)
+
+
+@dataclass(frozen=True)
+class GroundednessReport:
+    """Summary of how strongly an answer's claims are grounded in its citations."""
+
+    score: float
+    verified_claims: int
+    total_claims: int
+    citation_scores: dict[str, float]
+
+
+def _content_tokens(text: str) -> set[str]:
+    """Return non-stopword alphanumeric tokens (keeping all numeric tokens)."""
+    tokens: set[str] = set()
+    for tok in _TOKEN_RE.findall(text.lower()):
+        if tok.isdigit() or (len(tok) >= 3 and tok not in _STOPWORDS):
+            tokens.add(tok)
+    return tokens
+
+
+def compute_groundedness(
+    answer: str,
+    citations: Sequence[Chunk],
+) -> GroundednessReport:
+    """Score lexical claim overlap between *answer* and its cited *citations*."""
+    if not answer.strip() or not citations:
+        return GroundednessReport(
+            score=0.0, verified_claims=0, total_claims=0, citation_scores={}
+        )
+
+    chunk_tokens_by_id = {
+        c.chunk_id: _content_tokens(f"{c.heading_path}\n{c.text}") for c in citations
+    }
+    union_tokens: set[str] = set().union(*chunk_tokens_by_id.values())
+    answer_tokens = _content_tokens(answer)
+
+    claims = [
+        line.strip(" -*\t")
+        for line in _SENTENCE_SPLIT_RE.split(answer)
+        if len(_content_tokens(line)) >= 2
+    ]
+
+    if not claims:
+        overlap = (
+            len(answer_tokens & union_tokens) / len(answer_tokens)
+            if answer_tokens
+            else 0.0
+        )
+        per_chunk = {
+            cid: round(
+                len(answer_tokens & toks) / len(answer_tokens)
+                if answer_tokens
+                else 0.0,
+                3,
+            )
+            for cid, toks in chunk_tokens_by_id.items()
+        }
+        return GroundednessReport(
+            score=round(overlap, 3),
+            verified_claims=1 if overlap >= 0.4 else 0,
+            total_claims=1 if answer_tokens else 0,
+            citation_scores=per_chunk,
+        )
+
+    claim_ratios: list[float] = []
+    verified_claims = 0
+    for claim in claims:
+        tokens = _content_tokens(claim)
+        if not tokens:
+            continue
+        ratio = len(tokens & union_tokens) / len(tokens)
+        claim_ratios.append(ratio)
+        if ratio >= 0.45:
+            verified_claims += 1
+
+    overall = sum(claim_ratios) / len(claim_ratios) if claim_ratios else 0.0
+    per_chunk_scores = {
+        cid: round(
+            len(answer_tokens & toks) / len(answer_tokens) if answer_tokens else 0.0,
+            3,
+        )
+        for cid, toks in chunk_tokens_by_id.items()
+    }
+    return GroundednessReport(
+        score=round(min(1.0, overall), 3),
+        verified_claims=verified_claims,
+        total_claims=len(claim_ratios),
+        citation_scores=per_chunk_scores,
+    )

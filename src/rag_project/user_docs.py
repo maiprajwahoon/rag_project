@@ -27,7 +27,9 @@ from rag_project.api_models import (
     UploadResponse,
 )
 from rag_project.config import get_settings
+from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
 from rag_project.generation.generator import Generator, LLMClient
+from rag_project.generation.verifier import compute_groundedness
 from rag_project.indexing.store import ScopedSearcher
 from rag_project.ingestion.chunker import chunk_documents
 from rag_project.ingestion.extract import (
@@ -459,26 +461,71 @@ def chat(
             )
 
             if request.workspace == "uploads":
-                searcher: ChunkSearcher = ScopedSearcher(
-                    runtime.user_store,
-                    session_id=session_id,
-                    doc_ids=request.doc_ids,
-                    query_text=standalone_question,
+                use_exhaustive = request.mode == "exhaustive" or (
+                    request.mode == "auto" and is_exhaustive_query(standalone_question)
                 )
-                service = RagService(
-                    runtime.embedder,
-                    searcher,
-                    runtime.uploads_generator,
-                    k=_UPLOADS_TOP_K,
+                session_chunks_fn = getattr(
+                    runtime.user_store, "session_chunks", None
                 )
+                if use_exhaustive and callable(session_chunks_fn):
+                    all_chunks: list[Chunk] = session_chunks_fn(
+                        session_id, request.doc_ids
+                    )
+                    if len(all_chunks) > _UPLOADS_TOP_K:
+                        result = exhaustive_answer(
+                            standalone_question,
+                            all_chunks,
+                            runtime.llm,
+                            runtime.uploads_generator,
+                        )
+                    else:
+                        searcher: ChunkSearcher = ScopedSearcher(
+                            runtime.user_store,
+                            session_id=session_id,
+                            doc_ids=request.doc_ids,
+                            query_text=standalone_question,
+                        )
+                        service = RagService(
+                            runtime.embedder,
+                            searcher,
+                            runtime.uploads_generator,
+                            k=_UPLOADS_TOP_K,
+                        )
+                        result = service.ask(standalone_question)
+                        result.search_mode = (
+                            "exhaustive" if request.mode == "exhaustive" else "hybrid"
+                        )
+                else:
+                    searcher = ScopedSearcher(
+                        runtime.user_store,
+                        session_id=session_id,
+                        doc_ids=request.doc_ids,
+                        query_text=standalone_question,
+                    )
+                    service = RagService(
+                        runtime.embedder,
+                        searcher,
+                        runtime.uploads_generator,
+                        k=_UPLOADS_TOP_K,
+                    )
+                    result = service.ask(standalone_question)
+                    result.search_mode = "hybrid"
             else:
                 service = RagService(
                     runtime.embedder,
                     runtime.fastapi_store,
                     runtime.fastapi_generator,
                 )
+                result = service.ask(standalone_question)
+                result.search_mode = "vector"
 
-            result = service.ask(standalone_question)
+            if not result.refused and result.citations:
+                report = compute_groundedness(result.answer, result.citations)
+                result.groundedness_score = report.score
+                citation_scores = report.citation_scores
+            else:
+                citation_scores = {}
+
             record(result.answer)
     except HTTPException:
         raise
@@ -501,7 +548,10 @@ def chat(
                 source_path=c.source_path,
                 heading_path=c.heading_path,
                 text=c.text,
+                score=citation_scores.get(c.chunk_id),
             )
             for c in result.citations
         ],
+        groundedness_score=result.groundedness_score,
+        search_mode=result.search_mode,
     )
