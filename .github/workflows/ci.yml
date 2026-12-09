@@ -66,3 +66,35 @@ jobs:
         run: uv run python -m rag_project.indexing.pipeline
       - name: Retrieval quality gate
         run: uv run python scripts/ci_gate.py
+
+  web:
+    name: Web UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            web:
+              - 'web/**'
+      - uses: actions/setup-node@v4
+        if: steps.filter.outputs.web == 'true'
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        if: steps.filter.outputs.web == 'true'
+      - run: npm run lint
+        if: steps.filter.outputs.web == 'true'
+      - run: npm run typecheck
+        if: steps.filter.outputs.web == 'true'
+      - run: npm run build
+        if: steps.filter.outputs.web == 'true'
