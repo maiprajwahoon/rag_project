@@ -4,30 +4,140 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #ffffff;
-  --foreground: #18181b;
+  --bg-canvas: #faf9f6;
+  --bg-surface: rgba(255, 255, 255, 0.82);
+  --bg-surface-solid: #ffffff;
+  --bg-elevated: rgba(244, 242, 237, 0.78);
+  --border-hairline: rgba(24, 24, 27, 0.08);
+  --border-strong: rgba(24, 24, 27, 0.15);
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-tertiary: #8b8b96;
+  --accent: #3b82f6;
+  --accent-secondary: #7c3aed;
+  --accent-soft: rgba(59, 130, 246, 0.12);
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06), 0 16px 36px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.1), 0 24px 60px rgba(15, 23, 42, 0.08);
+  --scrollbar-thumb: rgba(24, 24, 27, 0.18);
+  --scrollbar-thumb-hover: rgba(24, 24, 27, 0.32);
 }
 
 .dark {
-  --background: #18181b;
-  --foreground: #f4f4f5;
+  --bg-canvas: #111113;
+  --bg-surface: rgba(26, 26, 30, 0.78);
+  --bg-surface-solid: #18181b;
+  --bg-elevated: rgba(34, 34, 39, 0.78);
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #71717a;
+  --accent: #60a5fa;
+  --accent-secondary: #a78bfa;
+  --accent-soft: rgba(96, 165, 250, 0.16);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 16px rgba(0, 0, 0, 0.2);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.32), 0 18px 42px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45), 0 28px 72px rgba(0, 0, 0, 0.4);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-primary);
+  --font-sans: var(--font-ui-sans);
+  --font-mono: var(--font-ui-mono);
 }
 
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-ui-sans), system-ui, -apple-system, sans-serif;
+  transition: background-color 250ms ease, color 250ms ease;
 }
 
+::selection {
+  background-color: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+/* Custom thin scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+.glass-surface {
+  background: var(--bg-surface);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border-color: var(--border-hairline);
+}
+
+.accent-gradient {
+  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-elevated) 25%,
+    var(--border-hairline) 50%,
+    var(--bg-elevated) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s infinite linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shimmer {
+    animation: none;
+  }
+  html,
+  body {
+    transition: none;
+  }
+}
+
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Markdown body typography */
 .prose-chat > * + * {
-  margin-top: 0.65rem;
+  margin-top: 0.75rem;
 }
 
 .prose-chat ul {
@@ -41,32 +151,28 @@ body {
 }
 
 .prose-chat li + li {
-  margin-top: 0.25rem;
+  margin-top: 0.3rem;
 }
 
 .prose-chat h1,
 .prose-chat h2,
 .prose-chat h3 {
   font-weight: 600;
+  letter-spacing: -0.02em;
   margin-top: 1rem;
 }
 
 .prose-chat table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 
 .prose-chat th,
 .prose-chat td {
-  border: 1px solid rgb(228 228 231);
-  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--border-hairline);
+  padding: 0.45rem 0.65rem;
   text-align: left;
-}
-
-.dark .prose-chat th,
-.dark .prose-chat td {
-  border-color: rgb(63 63 70);
 }
 
 .prose-chat pre code.hljs {
