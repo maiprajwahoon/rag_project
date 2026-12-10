@@ -23,6 +23,7 @@ from rag_project.study import (
     LLMBudgetExceededError,
     assess_question_bank,
     generate_study_answer,
+    generate_study_flashcards,
     generate_study_quiz,
     parse_questions,
 )
@@ -32,6 +33,8 @@ from rag_project.study_models import (
     StudyBankAnswerRequest,
     StudyBankAnswerResponse,
     StudyBankResponse,
+    StudyFlashcardsRequest,
+    StudyFlashcardsResponse,
     StudyQuizRequest,
     StudyQuizResponse,
 )
@@ -411,3 +414,45 @@ def study_quiz(
     except Exception as exc:
         logger.error("study quiz failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="quiz generation failed") from exc
+
+
+@router.post("/flashcards", response_model=StudyFlashcardsResponse)
+def study_flashcards(
+    request: StudyFlashcardsRequest,
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+) -> StudyFlashcardsResponse:
+    """Generate citation-validated study flashcards strictly from uploaded notes."""
+    settings = get_settings()
+    _enforce_study_rate_limit(limiter, session_id, settings.study_rate_limit_per_min)
+
+    try:
+        with span(
+            "rag.study.flashcards",
+            {"session_id": session_id, "requested": request.n},
+        ) as record:
+            _require_session_docs(runtime, session_id)
+            chunks = _collect_study_chunks(
+                runtime, session_id, request.doc_ids, limit=30
+            )
+            budget_llm = BudgetedLLM(runtime.llm, settings.study_max_llm_calls)
+            result = generate_study_flashcards(
+                n=request.n,
+                chunks=chunks,
+                llm=budget_llm,
+            )
+            record({"kept": len(result.cards), "dropped": result.dropped})
+            return result
+    except HTTPException:
+        raise
+    except LLMBudgetExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except ResponseHandlingException as exc:
+        logger.error("vector store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+    except Exception as exc:
+        logger.error("study flashcards failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail="flashcard generation failed"
+        ) from exc

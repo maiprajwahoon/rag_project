@@ -414,3 +414,41 @@ def test_study_quiz_verifier_drops_invalid_items() -> None:
     assert body["questions"][0]["question"] == "What protocol is HTTP?"
     assert body["questions"][0]["citations"][0]["chunk_id"] == "doc1::0000"
     assert len(llm.calls) == 2
+
+
+def test_study_flashcards_citation_validation_and_limit() -> None:
+    """POST /study/flashcards enforces n<=20, validates citations, and drops invalid cards."""
+    store = _make_store()
+    sid = str(uuid.uuid4())
+    _seed_session_chunk(store, sid, chunk_id="doc1::0000")
+
+    cards_reply = json.dumps(
+        {
+            "cards": [
+                {
+                    "question": "What does HTTP stand for in these notes?",
+                    "answer": "A stateless request-response protocol used on the web.",
+                    "citations": ["doc1::0000"],
+                },
+                {
+                    "question": "Uncited card",
+                    "answer": "Should be dropped",
+                    "citations": ["bad::0001"],
+                },
+            ]
+        }
+    )
+    client = _make_client(store, _FakeStudyLLM([cards_reply]))
+    headers = {"X-Session-Id": sid}
+
+    over_limit = client.post("/study/flashcards", headers=headers, json={"n": 21})
+    assert over_limit.status_code == 422
+
+    resp = client.post("/study/flashcards", headers=headers, json={"n": 5})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["requested"] == 5
+    assert body["dropped"] == 1
+    assert len(body["cards"]) == 1
+    assert body["cards"][0]["id"]
+    assert body["cards"][0]["citations"][0]["chunk_id"] == "doc1::0000"

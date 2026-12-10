@@ -145,3 +145,27 @@ class StudyQuizResponse(BaseModel):
     dropped: int = 0
     requested: int
     difficulty: QuizDifficulty
+
+
+class StudyFlashcardsRequest(BaseModel):
+    """Request body for POST /study/flashcards."""
+
+    n: int = Field(default=10, ge=1, le=20)
+    doc_ids: list[str] | None = None
+
+
+class StudyFlashcard(BaseModel):
+    """A single citation-verified study flashcard."""
+
+    id: str
+    question: str
+    answer: str
+    citations: list[StudyCitationOut]
+
+
+class StudyFlashcardsResponse(BaseModel):
+    """Response payload for generated flashcards."""
+
+    cards: list[StudyFlashcard]
+    dropped: int = 0
+    requested: int

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Sequence
@@ -21,6 +22,8 @@ from rag_project.study_models import (
     StudyBankItem,
     StudyBankResponse,
     StudyCitationOut,
+    StudyFlashcard,
+    StudyFlashcardsResponse,
     StudyPointOut,
     StudyQuizQuestion,
     StudyQuizResponse,
@@ -565,3 +568,69 @@ def generate_study_quiz(
         requested=n,
         difficulty=difficulty,
     )
+
+
+class _RawFlashcardItem(BaseModel):
+    question: str
+    answer: str
+    citations: list[str] = Field(default_factory=list)
+
+
+class _RawFlashcardsPayload(BaseModel):
+    cards: list[_RawFlashcardItem] = Field(default_factory=list)
+
+
+def generate_study_flashcards(
+    n: int,
+    chunks: Sequence[Chunk],
+    llm: LLMClient,
+    *,
+    prompt: PromptConfig | None = None,
+) -> StudyFlashcardsResponse:
+    """Generate up to n flashcards strictly from notes and drop uncited cards."""
+    chunk_list = list(chunks)
+    if not chunk_list:
+        return StudyFlashcardsResponse(cards=[], dropped=0, requested=n)
+
+    by_id = {c.chunk_id: c for c in chunk_list}
+    allowed_ids = set(by_id.keys())
+    cfg = prompt or load_prompt("study_flashcards_v1")
+    raw_reply = llm.complete(
+        cfg.system,
+        cfg.user_template.format(n=n, context=format_context(chunk_list)),
+    )
+
+    try:
+        block = _extract_json_block(raw_reply)
+        raw_obj = json.loads(block)
+        parsed = (
+            _RawFlashcardsPayload.model_validate({"cards": raw_obj})
+            if isinstance(raw_obj, list)
+            else _RawFlashcardsPayload.model_validate(raw_obj)
+        )
+    except (ValueError, ValidationError):
+        return StudyFlashcardsResponse(cards=[], dropped=0, requested=n)
+
+    cards: list[StudyFlashcard] = []
+    dropped = 0
+    for item in parsed.cards[:n]:
+        q_text = item.question.strip()
+        a_text = item.answer.strip()
+        valid_cits = [
+            cid for cid in dict.fromkeys(item.citations) if cid in allowed_ids
+        ]
+        if not q_text or not a_text or not valid_cits:
+            dropped += 1
+            continue
+        card_key = f"{q_text}|{valid_cits[0]}".encode()
+        card_id = hashlib.sha256(card_key).hexdigest()[:12]
+        cards.append(
+            StudyFlashcard(
+                id=card_id,
+                question=q_text,
+                answer=a_text,
+                citations=[_to_citation_out(by_id[cid]) for cid in valid_cits],
+            )
+        )
+
+    return StudyFlashcardsResponse(cards=cards, dropped=dropped, requested=n)
