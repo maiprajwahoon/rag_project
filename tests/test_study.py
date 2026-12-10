@@ -350,3 +350,67 @@ def test_study_bank_coverage_and_batch_answering() -> None:
     assert len(answers) == 2
     assert answers[0]["status"] == "covered"
     assert answers[1]["status"] == "not_covered"
+
+
+def test_study_quiz_verifier_drops_invalid_items() -> None:
+    """POST /study/quiz drops unverified or invalidly cited MCQs and reports dropped."""
+    store = _make_store()
+    sid = str(uuid.uuid4())
+    _seed_session_chunk(
+        store,
+        sid,
+        chunk_id="doc1::0000",
+        text="HTTP is a stateless request-response protocol running over TCP.",
+    )
+
+    quiz_reply = json.dumps(
+        {
+            "questions": [
+                {
+                    "question": "What protocol is HTTP?",
+                    "options": ["Stateless", "Stateful", "Binary-only", "UDP-only"],
+                    "correct_index": 0,
+                    "explanation": "Notes define HTTP as stateless.",
+                    "citations": ["doc1::0000"],
+                },
+                {
+                    "question": "Unsupported hallucinated claim?",
+                    "options": ["Port 9999", "Port 80", "Port 443", "Port 21"],
+                    "correct_index": 0,
+                    "explanation": "Unsupported port claim.",
+                    "citations": ["doc1::0000"],
+                },
+                {
+                    "question": "Missing citation item?",
+                    "options": ["A", "B", "C", "D"],
+                    "correct_index": 1,
+                    "explanation": "No valid citation.",
+                    "citations": ["nonexistent::9999"],
+                },
+            ]
+        }
+    )
+    verify_reply = json.dumps(
+        {
+            "results": [
+                {"index": 0, "supported": True, "reason": "Directly stated."},
+                {"index": 1, "supported": False, "reason": "Not in excerpt."},
+            ]
+        }
+    )
+    llm = _FakeStudyLLM([quiz_reply, verify_reply])
+    client = _make_client(store, llm)
+
+    resp = client.post(
+        "/study/quiz",
+        headers={"X-Session-Id": sid},
+        json={"n": 3, "difficulty": "easy"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["requested"] == 3
+    assert body["dropped"] == 2
+    assert len(body["questions"]) == 1
+    assert body["questions"][0]["question"] == "What protocol is HTTP?"
+    assert body["questions"][0]["citations"][0]["chunk_id"] == "doc1::0000"
+    assert len(llm.calls) == 2

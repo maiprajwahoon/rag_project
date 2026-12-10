@@ -115,3 +115,33 @@ class StudyBankAnswerResponse(BaseModel):
     """Batch response containing exam answers for up to 5 questions."""
 
     answers: list[StudyAnswerResponse]
+
+
+QuizDifficulty = Literal["easy", "medium", "hard"]
+
+
+class StudyQuizRequest(BaseModel):
+    """Request body for POST /study/quiz."""
+
+    n: int = Field(default=5, ge=1, le=10)
+    difficulty: QuizDifficulty = "medium"
+    doc_ids: list[str] | None = None
+
+
+class StudyQuizQuestion(BaseModel):
+    """A single citation-verified multiple-choice question."""
+
+    question: str
+    options: list[str] = Field(min_length=4, max_length=4)
+    correct_index: int = Field(ge=0, le=3)
+    explanation: str
+    citations: list[StudyCitationOut]
+
+
+class StudyQuizResponse(BaseModel):
+    """Verified quiz payload including dropped count from verification."""
+
+    questions: list[StudyQuizQuestion]
+    dropped: int = 0
+    requested: int
+    difficulty: QuizDifficulty

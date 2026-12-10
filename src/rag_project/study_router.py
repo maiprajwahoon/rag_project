@@ -23,6 +23,7 @@ from rag_project.study import (
     LLMBudgetExceededError,
     assess_question_bank,
     generate_study_answer,
+    generate_study_quiz,
     parse_questions,
 )
 from rag_project.study_models import (
@@ -31,6 +32,8 @@ from rag_project.study_models import (
     StudyBankAnswerRequest,
     StudyBankAnswerResponse,
     StudyBankResponse,
+    StudyQuizRequest,
+    StudyQuizResponse,
 )
 from rag_project.tracing import span
 from rag_project.user_docs import (
@@ -127,6 +130,48 @@ def _extract_bank_file_sync(
         return extract_text(safe_name, data)
     except ExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _collect_study_chunks(
+    runtime: UserDocsRuntime,
+    session_id: str,
+    doc_ids: list[str] | None,
+    *,
+    limit: int = 24,
+) -> list[Chunk]:
+    session_chunks_fn = getattr(runtime.user_store, "session_chunks", None)
+    if callable(session_chunks_fn):
+        all_chunks = session_chunks_fn(session_id, doc_ids=doc_ids)
+        if not all_chunks:
+            return []
+        if len(all_chunks) <= limit:
+            return list(all_chunks)
+        # Round-robin across documents so multiple uploaded notes get fair coverage.
+        by_doc: dict[str, list[Chunk]] = {}
+        for chunk in all_chunks:
+            key = chunk.doc_id or chunk.source_path
+            by_doc.setdefault(key, []).append(chunk)
+        selected: list[Chunk] = []
+        idx = 0
+        doc_lists = list(by_doc.values())
+        while len(selected) < limit:
+            added = False
+            for group in doc_lists:
+                if idx < len(group):
+                    selected.append(group[idx])
+                    added = True
+                    if len(selected) >= limit:
+                        break
+            if not added:
+                break
+            idx += 1
+        return selected
+
+    vector = runtime.embedder.embed_query("key definitions concepts examples summary")
+    hits = runtime.user_store.search(
+        vector, limit, session_id=session_id, doc_ids=doc_ids
+    )
+    return [c for c, _ in hits]
 
 
 @router.post("/answer", response_model=StudyAnswerResponse)
@@ -315,3 +360,54 @@ def study_bank_answer(
     except Exception as exc:
         logger.error("study bank answer failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="batch answer generation failed") from exc
+
+
+@router.post("/quiz", response_model=StudyQuizResponse)
+def study_quiz(
+    request: StudyQuizRequest,
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+) -> StudyQuizResponse:
+    """Generate and citation-verify multiple-choice questions strictly from user notes."""
+    settings = get_settings()
+    _enforce_study_rate_limit(limiter, session_id, settings.study_rate_limit_per_min)
+
+    try:
+        with span(
+            "rag.study.quiz",
+            {
+                "session_id": session_id,
+                "requested": request.n,
+                "difficulty": request.difficulty,
+            },
+        ) as record:
+            _require_session_docs(runtime, session_id)
+            chunks = _collect_study_chunks(
+                runtime, session_id, request.doc_ids, limit=24
+            )
+            budget_llm = BudgetedLLM(runtime.llm, settings.study_max_llm_calls)
+            result = generate_study_quiz(
+                n=request.n,
+                difficulty=request.difficulty,
+                chunks=chunks,
+                llm=budget_llm,
+            )
+            record(
+                {
+                    "kept": len(result.questions),
+                    "dropped": result.dropped,
+                    "llm_calls": budget_llm.calls_used,
+                }
+            )
+            return result
+    except HTTPException:
+        raise
+    except LLMBudgetExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except ResponseHandlingException as exc:
+        logger.error("vector store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+    except Exception as exc:
+        logger.error("study quiz failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="quiz generation failed") from exc

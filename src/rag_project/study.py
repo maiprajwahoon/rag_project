@@ -14,6 +14,7 @@ from rag_project.generation.prompts import PromptConfig, load_prompt
 from rag_project.ingestion.models import Chunk
 from rag_project.study_models import (
     CoverageStatus,
+    QuizDifficulty,
     RawStudyAnswer,
     RawStudyPoint,
     StudyAnswerResponse,
@@ -21,6 +22,8 @@ from rag_project.study_models import (
     StudyBankResponse,
     StudyCitationOut,
     StudyPointOut,
+    StudyQuizQuestion,
+    StudyQuizResponse,
     StudySectionOut,
 )
 
@@ -415,4 +418,150 @@ def assess_question_bank(
         total_parsed=len(items),
         truncated=False,
         summary=summary,
+    )
+
+
+class _RawQuizItem(BaseModel):
+    question: str
+    options: list[str] = Field(default_factory=list)
+    correct_index: int
+    explanation: str = ""
+    citations: list[str] = Field(default_factory=list)
+
+
+class _RawQuizPayload(BaseModel):
+    questions: list[_RawQuizItem] = Field(default_factory=list)
+
+
+class _RawQuizVerifyItem(BaseModel):
+    index: int
+    supported: bool
+    reason: str = ""
+
+
+class _RawQuizVerifyPayload(BaseModel):
+    results: list[_RawQuizVerifyItem] = Field(default_factory=list)
+
+
+def generate_study_quiz(
+    n: int,
+    difficulty: QuizDifficulty,
+    chunks: Sequence[Chunk],
+    llm: LLMClient,
+    *,
+    quiz_prompt: PromptConfig | None = None,
+    verify_prompt: PromptConfig | None = None,
+) -> StudyQuizResponse:
+    """Generate n MCQs strictly from notes, then verify and drop unsupported items."""
+    chunk_list = list(chunks)
+    if not chunk_list:
+        return StudyQuizResponse(
+            questions=[], dropped=0, requested=n, difficulty=difficulty
+        )
+
+    by_id = {c.chunk_id: c for c in chunk_list}
+    allowed_ids = set(by_id.keys())
+    cfg = quiz_prompt or load_prompt("study_quiz_v1")
+    raw_reply = llm.complete(
+        cfg.system,
+        cfg.user_template.format(
+            difficulty=difficulty, n=n, context=format_context(chunk_list)
+        ),
+    )
+
+    try:
+        block = _extract_json_block(raw_reply)
+        raw_obj = json.loads(block)
+        parsed = (
+            _RawQuizPayload.model_validate({"questions": raw_obj})
+            if isinstance(raw_obj, list)
+            else _RawQuizPayload.model_validate(raw_obj)
+        )
+    except (ValueError, ValidationError):
+        return StudyQuizResponse(
+            questions=[], dropped=0, requested=n, difficulty=difficulty
+        )
+
+    candidates: list[tuple[int, _RawQuizItem, list[StudyCitationOut]]] = []
+    dropped = 0
+    for item in parsed.questions[:n]:
+        options = [opt.strip() for opt in item.options if opt.strip()]
+        valid_cits = [
+            cid for cid in dict.fromkeys(item.citations) if cid in allowed_ids
+        ]
+        if (
+            not item.question.strip()
+            or len(options) != 4
+            or len({o.lower() for o in options}) != 4
+            or not (0 <= item.correct_index <= 3)
+            or not item.explanation.strip()
+            or not valid_cits
+        ):
+            dropped += 1
+            continue
+        item.options = options
+        candidates.append(
+            (
+                len(candidates),
+                item,
+                [_to_citation_out(by_id[cid]) for cid in valid_cits],
+            )
+        )
+
+    if not candidates:
+        return StudyQuizResponse(
+            questions=[], dropped=dropped, requested=n, difficulty=difficulty
+        )
+
+    v_cfg = verify_prompt or load_prompt("study_quiz_verify_v1")
+    verify_blocks: list[str] = []
+    for idx, item, cits in candidates:
+        excerpts = "\n".join(
+            f"  - [{c.chunk_id}]: {c.text[:500].replace(chr(10), ' ')}" for c in cits
+        )
+        verify_blocks.append(
+            f"Index {idx}:\n"
+            f"  Question: {item.question.strip()}\n"
+            f"  Marked correct option: {item.options[item.correct_index]}\n"
+            f"  Explanation: {item.explanation.strip()}\n"
+            f"  Cited excerpts:\n{excerpts}"
+        )
+
+    verify_reply = llm.complete(
+        v_cfg.system,
+        v_cfg.user_template.format(items_block="\n\n".join(verify_blocks)),
+    )
+    supported_by_idx: dict[int, bool] = {}
+    try:
+        v_block = _extract_json_block(verify_reply)
+        v_obj = json.loads(v_block)
+        v_parsed = (
+            _RawQuizVerifyPayload.model_validate({"results": v_obj})
+            if isinstance(v_obj, list)
+            else _RawQuizVerifyPayload.model_validate(v_obj)
+        )
+        supported_by_idx = {r.index: r.supported for r in v_parsed.results}
+    except (ValueError, ValidationError):
+        supported_by_idx = {}
+
+    verified_questions: list[StudyQuizQuestion] = []
+    for idx, item, cits in candidates:
+        if supported_by_idx.get(idx) is True:
+            verified_questions.append(
+                StudyQuizQuestion(
+                    question=item.question.strip(),
+                    options=item.options,
+                    correct_index=item.correct_index,
+                    explanation=item.explanation.strip(),
+                    citations=cits,
+                )
+            )
+        else:
+            dropped += 1
+
+    return StudyQuizResponse(
+        questions=verified_questions,
+        dropped=dropped,
+        requested=n,
+        difficulty=difficulty,
     )
