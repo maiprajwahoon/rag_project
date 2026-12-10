@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     max_ocr_pages: int = 12
     """Maximum number of PDF pages per upload sent through multimodal OCR."""
 
+    study_rate_limit_per_min: int = 20
+    """Maximum Study API requests allowed per minute per session."""
+
+    study_max_llm_calls: int = 10
+    """Maximum LLM calls allowed within a single Study request."""
+
+    study_min_vector_score: float = 0.30
+    """Minimum cosine similarity score required before generating a Study answer."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

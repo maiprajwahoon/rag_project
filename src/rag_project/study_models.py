@@ -1,0 +1,80 @@
+"""Pydantic request and response models for Study Mode endpoints."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class StudyCitationOut(BaseModel):
+    """A source chunk cited in a study item."""
+
+    chunk_id: str
+    source_path: str
+    heading_path: str
+    text: str
+
+
+class StudyPointOut(BaseModel):
+    """A single exam answer point or example with verified citations."""
+
+    text: str
+    citations: list[StudyCitationOut]
+
+
+class StudySectionOut(BaseModel):
+    """A thematic section containing cited exam points."""
+
+    heading: str = ""
+    points: list[StudyPointOut] = Field(default_factory=list)
+
+
+class StudyAnswerRequest(BaseModel):
+    """Request body for POST /study/answer."""
+
+    question: str = Field(min_length=3, max_length=1000)
+    marks: Literal[3, 5, 10] = 5
+    doc_ids: list[str] | None = None
+
+
+class StudyAnswerResponse(BaseModel):
+    """Exam-sized structured answer or not_covered flag with explanation."""
+
+    question: str
+    marks: Literal[3, 5, 10]
+    status: Literal["covered", "not_covered"]
+    explanation: str = ""
+    definition: str = ""
+    intro: str = ""
+    sections: list[StudySectionOut] = Field(default_factory=list)
+    example: StudyPointOut | None = None
+    conclusion: str = ""
+    citations: list[StudyCitationOut] = Field(default_factory=list)
+    retrieval_scores: list[float] = Field(default_factory=list)
+
+
+class RawStudyPoint(BaseModel):
+    """Raw LLM output for a single point."""
+
+    text: str
+    citations: list[str] = Field(default_factory=list)
+
+
+class RawStudySection(BaseModel):
+    """Raw LLM output for a section."""
+
+    heading: str = ""
+    points: list[RawStudyPoint] = Field(default_factory=list)
+
+
+class RawStudyAnswer(BaseModel):
+    """Structured JSON expected from the study_v1 prompt."""
+
+    covered: bool = True
+    explanation: str = ""
+    definition: str = ""
+    intro: str = ""
+    sections: list[RawStudySection] = Field(default_factory=list)
+    example: RawStudyPoint | None = None
+    conclusion: str = ""

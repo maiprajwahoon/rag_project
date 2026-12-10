@@ -14,6 +14,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from rag_project.api_models import AskRequest, AskResponse, CitationOut
 from rag_project.config import get_settings
 from rag_project.rag import RagService
+from rag_project.study_router import router as study_router
 from rag_project.tracing import TracedLLM, flush, span
 from rag_project.user_docs import (
     SessionRateLimiter,
@@ -89,6 +90,7 @@ app.add_middleware(
 )
 
 app.include_router(user_docs_router)
+app.include_router(study_router)
 
 
 def get_service(request: Request) -> RagService:
