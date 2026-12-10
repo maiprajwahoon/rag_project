@@ -179,3 +179,33 @@ body {
   background: transparent;
   padding: 0;
 }
+
+/* Clean browser Save-as-PDF answer sheet stylesheet (no sidebar, footnotes shown) */
+@media print {
+  aside,
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body,
+  main {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .study-print-sheet {
+    border: 1px solid #d1d5db !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    break-inside: avoid-page;
+  }
+
+  .study-print-footnotes {
+    display: block !important;
+    color: #374151 !important;
+  }
+}

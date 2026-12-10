@@ -5,6 +5,13 @@ import type {
   ChatUiError,
   DocumentSummary,
   HealthResponse,
+  QuizDifficulty,
+  StudyAnswerResponse,
+  StudyBankAnswerResponse,
+  StudyBankResponse,
+  StudyFlashcardsResponse,
+  StudyMarks,
+  StudyQuizResponse,
   UploadResponse,
 } from "./types";
 
@@ -390,6 +397,113 @@ export async function sendChat(
   options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
 ): Promise<ChatResponse> {
   return requestJson<ChatResponse>("/chat", {
+    method: "POST",
+    sessionId,
+    body: payload,
+    signal: options?.signal,
+    baseUrl: options?.baseUrl,
+    fetcher: options?.fetcher,
+  });
+}
+
+export async function fetchStudyAnswer(
+  sessionId: string,
+  payload: { question: string; marks: StudyMarks; doc_ids?: string[] },
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<StudyAnswerResponse> {
+  return requestJson<StudyAnswerResponse>("/study/answer", {
+    method: "POST",
+    sessionId,
+    body: payload,
+    signal: options?.signal,
+    baseUrl: options?.baseUrl,
+    fetcher: options?.fetcher,
+  });
+}
+
+export async function analyzeQuestionBank(
+  sessionId: string,
+  payload: { text?: string; file?: File | null; doc_ids?: string[] },
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<StudyBankResponse> {
+  const fetcher = options?.fetcher ?? fetch;
+  const url = `${options?.baseUrl ?? getApiBaseUrl()}/study/bank`;
+  const formData = new FormData();
+  if (payload.text && payload.text.trim()) {
+    formData.append("text", payload.text.trim());
+  }
+  if (payload.doc_ids && payload.doc_ids.length > 0) {
+    formData.append("doc_ids", JSON.stringify(payload.doc_ids));
+  }
+  if (payload.file) {
+    formData.append("file", payload.file);
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: "POST",
+      headers: { "X-Session-Id": sessionId },
+      body: formData,
+      signal: options?.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    throw new ApiError({
+      status: 0,
+      detail: err instanceof Error ? err.message : "Network error",
+      kind: "network",
+      message: "Unable to reach the API server. Please check your connection and retry.",
+      retryable: true,
+    });
+  }
+
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    throw mapHttpError(response.status, detail, response.headers.get("Retry-After"));
+  }
+
+  return (await response.json()) as StudyBankResponse;
+}
+
+export async function generateBankAnswers(
+  sessionId: string,
+  payload: { questions: string[]; marks: StudyMarks; doc_ids?: string[] },
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<StudyBankAnswerResponse> {
+  return requestJson<StudyBankAnswerResponse>("/study/bank/answer", {
+    method: "POST",
+    sessionId,
+    body: payload,
+    signal: options?.signal,
+    baseUrl: options?.baseUrl,
+    fetcher: options?.fetcher,
+  });
+}
+
+export async function generateStudyQuiz(
+  sessionId: string,
+  payload: { n: number; difficulty: QuizDifficulty; doc_ids?: string[] },
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<StudyQuizResponse> {
+  return requestJson<StudyQuizResponse>("/study/quiz", {
+    method: "POST",
+    sessionId,
+    body: payload,
+    signal: options?.signal,
+    baseUrl: options?.baseUrl,
+    fetcher: options?.fetcher,
+  });
+}
+
+export async function generateStudyFlashcards(
+  sessionId: string,
+  payload: { n: number; doc_ids?: string[] },
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<StudyFlashcardsResponse> {
+  return requestJson<StudyFlashcardsResponse>("/study/flashcards", {
     method: "POST",
     sessionId,
     body: payload,

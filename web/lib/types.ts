@@ -1,6 +1,12 @@
 export type Workspace = "uploads" | "fastapi";
+export type SidebarWorkspace = Workspace | "study";
 export type SearchMode = "auto" | "standard" | "exhaustive";
 export type ThemePreference = "system" | "light" | "dark";
+export type StudyMarks = 3 | 5 | 10;
+export type StudyTab = "answer" | "bank" | "quiz" | "flashcards";
+export type CoverageStatus = "covered" | "partial" | "not_covered";
+export type QuizDifficulty = "easy" | "medium" | "hard";
+export type FlashcardRating = "again" | "good" | "easy";
 
 export interface UploadResponse {
   doc_id: string;
@@ -103,4 +109,84 @@ export interface UploadingFileItem {
   status: "uploading" | "done" | "error";
   note?: string;
   error?: string;
+}
+
+export interface StudyPoint {
+  text: string;
+  citations: Citation[];
+}
+
+export interface StudySection {
+  heading: string;
+  points: StudyPoint[];
+}
+
+export interface StudyAnswerResponse {
+  question: string;
+  marks: StudyMarks;
+  status: "covered" | "not_covered";
+  explanation: string;
+  definition: string;
+  intro: string;
+  sections: StudySection[];
+  example: StudyPoint | null;
+  conclusion: string;
+  citations: Citation[];
+  retrieval_scores: number[];
+}
+
+export interface StudyBankItem {
+  index: number;
+  question: string;
+  status: CoverageStatus;
+  top_score: number;
+  reason: string;
+  matched_sources: string[];
+}
+
+export interface StudyBankResponse {
+  items: StudyBankItem[];
+  total_parsed: number;
+  truncated: boolean;
+  summary: Record<CoverageStatus, number>;
+}
+
+export interface StudyBankAnswerResponse {
+  answers: StudyAnswerResponse[];
+}
+
+export interface StudyQuizQuestion {
+  question: string;
+  options: string[];
+  correct_index: number;
+  explanation: string;
+  citations: Citation[];
+}
+
+export interface StudyQuizResponse {
+  questions: StudyQuizQuestion[];
+  dropped: number;
+  requested: number;
+  difficulty: QuizDifficulty;
+}
+
+export interface StudyFlashcard {
+  id: string;
+  question: string;
+  answer: string;
+  citations: Citation[];
+}
+
+export interface StudyFlashcardsResponse {
+  cards: StudyFlashcard[];
+  dropped: number;
+  requested: number;
+}
+
+export interface FlashcardReviewState {
+  intervalIndex: number;
+  intervalDays: number;
+  dueAt: string;
+  lastRating: FlashcardRating;
+  reps: number;
 }
