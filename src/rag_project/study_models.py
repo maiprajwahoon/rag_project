@@ -78,3 +78,40 @@ class RawStudyAnswer(BaseModel):
     sections: list[RawStudySection] = Field(default_factory=list)
     example: RawStudyPoint | None = None
     conclusion: str = ""
+
+
+CoverageStatus = Literal["covered", "partial", "not_covered"]
+
+
+class StudyBankItem(BaseModel):
+    """Coverage assessment for one parsed question-bank item."""
+
+    index: int
+    question: str
+    status: CoverageStatus
+    top_score: float = 0.0
+    reason: str = ""
+    matched_sources: list[str] = Field(default_factory=list)
+
+
+class StudyBankResponse(BaseModel):
+    """Coverage report across parsed question-bank questions (max 40)."""
+
+    items: list[StudyBankItem]
+    total_parsed: int
+    truncated: bool = False
+    summary: dict[str, int] = Field(default_factory=dict)
+
+
+class StudyBankAnswerRequest(BaseModel):
+    """Batch answer generation request (capped at 5 questions per call)."""
+
+    questions: list[str] = Field(min_length=1, max_length=5)
+    marks: Literal[3, 5, 10] = 5
+    doc_ids: list[str] | None = None
+
+
+class StudyBankAnswerResponse(BaseModel):
+    """Batch response containing exam answers for up to 5 questions."""
+
+    answers: list[StudyAnswerResponse]

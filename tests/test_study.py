@@ -253,3 +253,100 @@ def test_study_answer_not_covered_and_citation_validation() -> None:
     assert r_retry.status_code == 200
     assert r_retry.json()["status"] == "covered"
     assert len(llm_retry.calls) == 2
+
+
+def test_parse_questions_numbered_lines_and_cap() -> None:
+    """parse_questions supports numbered and line-separated text and enforces cap 40."""
+    from rag_project.study import parse_questions
+
+    numbered = """
+    1. What is HTTP?
+    Explain its statelessness.
+    2) Explain REST methods.
+    Q3: What is TLS?
+    """
+    qs, truncated = parse_questions(numbered)
+    assert truncated is False
+    assert qs == [
+        "What is HTTP? Explain its statelessness.",
+        "Explain REST methods.",
+        "What is TLS?",
+    ]
+
+    many = "\n".join(f"{i}. Sample study question number {i}" for i in range(1, 55))
+    capped, was_truncated = parse_questions(many)
+    assert len(capped) == 40
+    assert was_truncated is True
+
+
+def test_study_bank_coverage_and_batch_answering() -> None:
+    """POST /study/bank parses paste/file (1 batched LLM call) and /bank/answer caps at 5."""
+    store = _make_store()
+    sid = str(uuid.uuid4())
+    _seed_session_chunk(store, sid, chunk_id="doc1::0000")
+
+    bank_reply = json.dumps(
+        {
+            "results": [
+                {"index": 0, "status": "covered", "reason": "Directly covered."},
+                {"index": 1, "status": "partial", "reason": "Mentioned briefly."},
+            ]
+        }
+    )
+    llm_bank = _FakeStudyLLM([bank_reply])
+    client_bank = _make_client(store, llm_bank)
+    headers = {"X-Session-Id": sid}
+
+    r_bank = client_bank.post(
+        "/study/bank",
+        headers=headers,
+        data={
+            "text": "1. Define HTTP protocol\n2. Explain HTTP caching",
+        },
+        files={
+            "file": ("bank.txt", b"3. Unrelated quantum entanglement question", "text/plain"),
+        },
+    )
+    assert r_bank.status_code == 200
+    body = r_bank.json()
+    assert body["total_parsed"] == 3
+    assert [item["status"] for item in body["items"]] == [
+        "covered",
+        "partial",
+        "not_covered",
+    ]
+    assert body["summary"] == {"covered": 1, "partial": 1, "not_covered": 1}
+    assert len(llm_bank.calls) == 1
+
+    # > 5 questions must return 422
+    too_many = client_bank.post(
+        "/study/bank/answer",
+        headers=headers,
+        json={"questions": [f"Question number {i}?" for i in range(6)], "marks": 3},
+    )
+    assert too_many.status_code == 422
+
+    # <= 5 questions batch succeeds
+    batch_llm = _FakeStudyLLM(
+        [
+            json.dumps(
+                {
+                    "covered": True,
+                    "definition": "HTTP is stateless.",
+                    "sections": [
+                        {"heading": "", "points": [{"text": "P1", "citations": ["doc1::0000"]}]}
+                    ],
+                }
+            ),
+        ]
+    )
+    r_batch = _make_client(store, batch_llm).post(
+        "/study/bank/answer",
+        headers=headers,
+        json={"questions": ["Define HTTP", "Unrelated physics"], "marks": 3},
+    )
+    assert r_batch.status_code == 200
+    answers = r_batch.json()["answers"]
+    assert len(answers) == 2
+    assert answers[0]["status"] == "covered"
+    assert answers[1]["status"] == "not_covered"

@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Sequence
 from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError
 
 from rag_project.generation.generator import LLMClient, format_context
 from rag_project.generation.prompts import PromptConfig, load_prompt
 from rag_project.ingestion.models import Chunk
 from rag_project.study_models import (
+    CoverageStatus,
     RawStudyAnswer,
     RawStudyPoint,
     StudyAnswerResponse,
+    StudyBankItem,
+    StudyBankResponse,
     StudyCitationOut,
     StudyPointOut,
     StudySectionOut,
@@ -212,4 +219,200 @@ def generate_study_answer(
         conclusion=parsed.conclusion.strip() if marks in (5, 10) else "",
         citations=list(cited_map.values()),
         retrieval_scores=retrieval_scores,
+    )
+
+
+MAX_BANK_QUESTIONS = 40
+MAX_BANK_BATCH_ANSWERS = 5
+
+_NUMBERED_PREFIX_RE = re.compile(
+    r"^\s*(?:Q\.?\s*\d+[\.):\-]|\(\d+\)|\d+[\.):])\s+", re.IGNORECASE
+)
+_BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*]|\u2022)\s+")
+
+
+class LLMBudgetExceededError(RuntimeError):
+    """Raised when a study operation exceeds the configured per-request LLM call cap."""
+
+
+class BudgetedLLM:
+    """Wrap an LLMClient and enforce a hard per-request call limit."""
+
+    def __init__(self, inner: LLMClient, max_calls: int) -> None:
+        self._inner = inner
+        self._max_calls = max(1, max_calls)
+        self.calls_used = 0
+
+    def complete(self, system: str, user: str) -> str:
+        """Forward completion while incrementing and enforcing the call cap."""
+        if self.calls_used >= self._max_calls:
+            raise LLMBudgetExceededError(
+                f"LLM call cap ({self._max_calls}) reached for this request."
+            )
+        self.calls_used += 1
+        return self._inner.complete(system, user)
+
+
+def parse_questions(
+    raw_text: str, max_questions: int = MAX_BANK_QUESTIONS
+) -> tuple[list[str], bool]:
+    """Parse numbered or line-separated questions from text, capped at max_questions.
+
+    Returns ``(questions, truncated)`` where ``truncated`` is True if more
+    than ``max_questions`` unique questions were found.
+    """
+    lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+    if not lines:
+        return [], False
+
+    numbered_count = sum(1 for line in lines if _NUMBERED_PREFIX_RE.match(line))
+    grouped: list[str] = []
+
+    if numbered_count >= 2:
+        current: list[str] = []
+        for line in lines:
+            if _NUMBERED_PREFIX_RE.match(line):
+                if current:
+                    grouped.append(" ".join(current))
+                cleaned = _NUMBERED_PREFIX_RE.sub("", line, count=1).strip()
+                current = [cleaned] if cleaned else []
+            elif current:
+                current.append(_BULLET_PREFIX_RE.sub("", line, count=1).strip())
+            else:
+                # Leading unnumbered line before numbered items start
+                cleaned = _BULLET_PREFIX_RE.sub("", line, count=1).strip()
+                if cleaned:
+                    grouped.append(cleaned)
+        if current:
+            grouped.append(" ".join(current))
+    else:
+        for line in lines:
+            cleaned = _NUMBERED_PREFIX_RE.sub("", line, count=1)
+            cleaned = _BULLET_PREFIX_RE.sub("", cleaned, count=1).strip()
+            if cleaned:
+                grouped.append(cleaned)
+
+    seen: set[str] = set()
+    unique: list[str] = []
+    for item in grouped:
+        normalized = re.sub(r"\s+", " ", item).strip()
+        if len(normalized) < 3:
+            continue
+        key = normalized.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(normalized)
+
+    truncated = len(unique) > max_questions
+    return unique[:max_questions], truncated
+
+
+class _RawBankCoverageEntry(BaseModel):
+    index: int
+    status: CoverageStatus
+    reason: str = ""
+
+
+class _RawBankCoverageResponse(BaseModel):
+    results: list[_RawBankCoverageEntry] = Field(default_factory=list)
+
+
+def _fallback_status(top_score: float, min_top_score: float) -> CoverageStatus:
+    if top_score < min_top_score:
+        return "not_covered"
+    if top_score >= min_top_score + 0.15:
+        return "covered"
+    return "partial"
+
+
+def assess_question_bank(
+    questions: Sequence[str],
+    retrieved_per_question: Sequence[tuple[list[Chunk], float]],
+    llm: LLMClient,
+    *,
+    min_top_score: float = 0.30,
+    prompt: PromptConfig | None = None,
+) -> StudyBankResponse:
+    """Assess question coverage using retrieval scores plus one batched verifier call."""
+    items: list[StudyBankItem] = []
+    candidates: list[tuple[int, str, list[Chunk], float]] = []
+
+    for idx, (question, (chunks, top_score)) in enumerate(
+        zip(questions, retrieved_per_question, strict=True)
+    ):
+        sources = list(dict.fromkeys(c.source_path for c in chunks if c.source_path))
+        if not chunks or top_score < min_top_score:
+            reason = (
+                "No relevant passages matched in your notes."
+                if not chunks
+                else f"Low retrieval support (score {top_score:.2f} < {min_top_score:.2f})."
+            )
+            items.append(
+                StudyBankItem(
+                    index=idx,
+                    question=question,
+                    status="not_covered",
+                    top_score=round(top_score, 4),
+                    reason=reason,
+                    matched_sources=sources,
+                )
+            )
+        else:
+            candidates.append((idx, question, chunks, top_score))
+            items.append(
+                StudyBankItem(
+                    index=idx,
+                    question=question,
+                    status=_fallback_status(top_score, min_top_score),
+                    top_score=round(top_score, 4),
+                    reason="Verified via retrieval support.",
+                    matched_sources=sources,
+                )
+            )
+
+    if candidates:
+        cfg = prompt or load_prompt("study_bank_coverage_v1")
+        blocks: list[str] = []
+        for idx, question, chunks, top_score in candidates:
+            excerpts = "\n".join(
+                f"  - [{c.chunk_id}] ({c.source_path}): {c.text[:350].replace(chr(10), ' ')}"
+                for c in chunks[:2]
+            )
+            blocks.append(
+                f"Index {idx} (top_score={top_score:.2f}): {question}\n{excerpts}"
+            )
+        raw_reply = llm.complete(
+            cfg.system, cfg.user_template.format(items_block="\n\n".join(blocks))
+        )
+        verdict_map: dict[int, _RawBankCoverageEntry] = {}
+        try:
+            block = _extract_json_block(raw_reply)
+            parsed_json = json.loads(block)
+            if isinstance(parsed_json, list):
+                parsed = _RawBankCoverageResponse.model_validate(
+                    {"results": parsed_json}
+                )
+            else:
+                parsed = _RawBankCoverageResponse.model_validate(parsed_json)
+            verdict_map = {entry.index: entry for entry in parsed.results}
+        except (ValueError, ValidationError):
+            verdict_map = {}
+
+        for item in items:
+            if item.index in verdict_map and item.top_score >= min_top_score:
+                entry = verdict_map[item.index]
+                item.status = entry.status
+                if entry.reason.strip():
+                    item.reason = entry.reason.strip()
+
+    summary = {"covered": 0, "partial": 0, "not_covered": 0}
+    for item in items:
+        summary[item.status] += 1
+
+    return StudyBankResponse(
+        items=items,
+        total_parsed=len(items),
+        truncated=False,
+        summary=summary,
     )
