@@ -65,13 +65,17 @@ export function useChat({
   }, [clearTimers]);
 
   const sendQuestion = useCallback(
-    async (rawQuestion: string, options?: { skipUserAppend?: boolean }) => {
+    async (
+      rawQuestion: string,
+      options?: { skipUserAppend?: boolean; workspaceOverride?: Workspace }
+    ) => {
       if (!sessionId || !activeConversation || isSending) return;
       const question = rawQuestion.trim();
       if (question.length < 3) return;
 
       const convId = activeConversation.id;
-      const workspace: Workspace = activeConversation.workspace;
+      const workspace: Workspace =
+        options?.workspaceOverride ?? activeConversation.workspace;
 
       const recentHistory: HistoryMessage[] = activeConversation.messages
         .filter((m) => !m.error && m.content.trim().length > 0)

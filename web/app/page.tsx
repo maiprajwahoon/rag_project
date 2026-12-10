@@ -12,11 +12,19 @@ import { useDocuments } from "@/hooks/useDocuments";
 import { useHealth } from "@/hooks/useHealth";
 import { useSession } from "@/hooks/useSession";
 import { useTheme } from "@/hooks/useTheme";
-import type { Citation, Workspace } from "@/lib/types";
+import type { Citation, SidebarWorkspace } from "@/lib/types";
 
 const CitationDrawer = dynamic(
   () =>
     import("@/components/CitationDrawer").then((mod) => mod.CitationDrawer),
+  { ssr: false }
+);
+
+const StudyWorkspace = dynamic(
+  () =>
+    import("@/components/study/StudyWorkspace").then(
+      (mod) => mod.StudyWorkspace
+    ),
   { ssr: false }
 );
 
@@ -68,18 +76,39 @@ export default function HomePage() {
   });
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [studyMode, setStudyMode] = useState(false);
   const [activeCitation, setActiveCitation] = useState<{
     citation: Citation;
     index: number;
     layoutId: string;
   } | null>(null);
 
+  const sidebarWorkspace: SidebarWorkspace = studyMode
+    ? "study"
+    : activeConversation?.workspace ?? "uploads";
+
   const handleChangeWorkspace = useCallback(
-    (workspace: Workspace) => {
+    (workspace: SidebarWorkspace) => {
+      if (workspace === "study") {
+        setStudyMode(true);
+        return;
+      }
+      setStudyMode(false);
       if (!activeConversation) return;
       setConversationWorkspace(activeConversation.id, workspace);
     },
     [activeConversation, setConversationWorkspace]
+  );
+
+  const handleAskAnyway = useCallback(
+    (question: string) => {
+      setStudyMode(false);
+      if (activeConversation && activeConversation.workspace !== "uploads") {
+        setConversationWorkspace(activeConversation.id, "uploads");
+      }
+      void sendQuestion(question, { workspaceOverride: "uploads" });
+    },
+    [activeConversation, setConversationWorkspace, sendQuestion]
   );
 
   const handleDeleteAllData = useCallback(async () => {
@@ -109,9 +138,15 @@ export default function HomePage() {
           onCloseMobile={() => setMobileSidebarOpen(false)}
           conversations={conversations}
           activeConversationId={activeConversation?.id ?? null}
-          workspace={activeConversation?.workspace ?? "uploads"}
-          onNewChat={() => createConversation()}
-          onSelectConversation={selectConversation}
+          workspace={sidebarWorkspace}
+          onNewChat={() => {
+            setStudyMode(false);
+            createConversation();
+          }}
+          onSelectConversation={(id) => {
+            setStudyMode(false);
+            selectConversation(id);
+          }}
           onRenameConversation={renameConversation}
           onDeleteConversation={deleteConversation}
           onChangeWorkspace={handleChangeWorkspace}
@@ -132,24 +167,37 @@ export default function HomePage() {
           onCycleTheme={cycleTheme}
         />
 
-        <ChatArea
-          conversation={activeConversation}
-          selectedDocCount={selectedDocIds.length}
-          searchMode={searchMode}
-          onChangeSearchMode={setSearchMode}
-          isSending={isSending}
-          thinkingPhase={thinkingPhase}
-          isColdStart={isColdStart}
-          animatedMessageId={animatedMessageId}
-          activeCitationLayoutId={activeCitation?.layoutId ?? null}
-          themePreference={themePreference}
-          onCycleTheme={cycleTheme}
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-          onUploadFiles={uploadFiles}
-          onSendQuestion={(q) => void sendQuestion(q)}
-          onRetryLast={retryLast}
-          onSelectCitation={handleSelectCitation}
-        />
+        {studyMode ? (
+          <StudyWorkspace
+            sessionId={sessionId}
+            hasDocuments={documents.length > 0}
+            selectedDocIds={selectedDocIds}
+            themePreference={themePreference}
+            onCycleTheme={cycleTheme}
+            onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+            onSelectCitation={handleSelectCitation}
+            onAskAnyway={handleAskAnyway}
+          />
+        ) : (
+          <ChatArea
+            conversation={activeConversation}
+            selectedDocCount={selectedDocIds.length}
+            searchMode={searchMode}
+            onChangeSearchMode={setSearchMode}
+            isSending={isSending}
+            thinkingPhase={thinkingPhase}
+            isColdStart={isColdStart}
+            animatedMessageId={animatedMessageId}
+            activeCitationLayoutId={activeCitation?.layoutId ?? null}
+            themePreference={themePreference}
+            onCycleTheme={cycleTheme}
+            onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+            onUploadFiles={uploadFiles}
+            onSendQuestion={(q) => void sendQuestion(q)}
+            onRetryLast={retryLast}
+            onSelectCitation={handleSelectCitation}
+          />
+        )}
 
         <CitationDrawer
           citation={activeCitation?.citation ?? null}

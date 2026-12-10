@@ -27,9 +27,9 @@ import {
 import type {
   Conversation,
   DocumentSummary,
+  SidebarWorkspace,
   ThemePreference,
   UploadingFileItem,
-  Workspace,
 } from "@/lib/types";
 
 import { DocumentsPanel } from "./DocumentsPanel";
@@ -41,12 +41,12 @@ interface SidebarProps {
   onCloseMobile: () => void;
   conversations: Conversation[];
   activeConversationId: string | null;
-  workspace: Workspace;
+  workspace: SidebarWorkspace;
   onNewChat: () => void;
   onSelectConversation: (id: string) => void;
   onRenameConversation: (id: string, title: string) => void;
   onDeleteConversation: (id: string) => void;
-  onChangeWorkspace: (workspace: Workspace) => void;
+  onChangeWorkspace: (workspace: SidebarWorkspace) => void;
   documents: DocumentSummary[];
   selectedDocIds: string[];
   uploads: UploadingFileItem[];
@@ -176,48 +176,39 @@ export function Sidebar({
         <div
           role="group"
           aria-label="Workspace selector"
-          className="grid grid-cols-2 gap-1 rounded-2xl border p-1"
+          className="grid grid-cols-3 gap-1 rounded-2xl border p-1"
           style={{
             backgroundColor: "var(--bg-elevated)",
             borderColor: "var(--border-hairline)",
           }}
         >
-          <motion.button
-            type="button"
-            whileTap={reduced ? undefined : PRESS_TAP}
-            onClick={() => onChangeWorkspace("uploads")}
-            aria-pressed={workspace === "uploads"}
-            className="min-h-[36px] rounded-xl px-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            style={
-              workspace === "uploads"
-                ? {
-                    backgroundColor: "var(--bg-surface-solid)",
-                    color: "var(--text-primary)",
-                    boxShadow: "var(--shadow-sm)",
-                  }
-                : { color: "var(--text-secondary)" }
-            }
-          >
-            My documents
-          </motion.button>
-          <motion.button
-            type="button"
-            whileTap={reduced ? undefined : PRESS_TAP}
-            onClick={() => onChangeWorkspace("fastapi")}
-            aria-pressed={workspace === "fastapi"}
-            className="min-h-[36px] rounded-xl px-2 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-            style={
-              workspace === "fastapi"
-                ? {
-                    backgroundColor: "var(--bg-surface-solid)",
-                    color: "var(--text-primary)",
-                    boxShadow: "var(--shadow-sm)",
-                  }
-                : { color: "var(--text-secondary)" }
-            }
-          >
-            FastAPI docs (demo)
-          </motion.button>
+          {(
+            [
+              { id: "uploads", label: "My docs" },
+              { id: "study", label: "Study" },
+              { id: "fastapi", label: "FastAPI" },
+            ] as const
+          ).map((item) => (
+            <motion.button
+              key={item.id}
+              type="button"
+              whileTap={reduced ? undefined : PRESS_TAP}
+              onClick={() => onChangeWorkspace(item.id)}
+              aria-pressed={workspace === item.id}
+              className="min-h-[36px] rounded-xl px-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              style={
+                workspace === item.id
+                  ? {
+                      backgroundColor: "var(--bg-surface-solid)",
+                      color: "var(--text-primary)",
+                      boxShadow: "var(--shadow-sm)",
+                    }
+                  : { color: "var(--text-secondary)" }
+              }
+            >
+              {item.label}
+            </motion.button>
+          ))}
         </div>
       </div>
 
@@ -334,7 +325,7 @@ export function Sidebar({
           </ul>
         </section>
 
-        {workspace === "uploads" ? (
+        {workspace === "uploads" || workspace === "study" ? (
           <DocumentsPanel
             documents={documents}
             selectedDocIds={selectedDocIds}
