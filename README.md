@@ -241,7 +241,7 @@ In the web UI, switch the sidebar workspace to **Study** to use **Answer**, **Qu
 <!-- BENCHMARK_START -->
 ## Benchmark
 
-- **Status**: Completed (40 questions, 140 uncached calls; cached resume ready)
+- **Status**: Completed (40 questions, 154 uncached calls)
 - **Date**: 2026-12-11
 - **Model**: `gemini-3.5-flash-lite`
 - **Commit**: `6c3d85f`
@@ -251,7 +251,7 @@ In the web UI, switch the sidebar workspace to **Study** to use **Answer**, **Qu
 | System | Answer correctness | Supported-quote rate | Refusal correctness | Hallucination rate | Avg latency | LLM calls / q |
 | --- | --- | --- | --- | --- | --- | --- |
 | DocChat (`POST /chat`) | 100.0% | 100.0% | 100.0% | 0.0% | 4984.3 ms | 1.37 |
-| Gemini baseline (full text) | 100.0% | 65.2% | 100.0% | 26.7% | 6831.9 ms | 1.0 |
+| Gemini baseline (full text) | 100.0% | 69.6% | 100.0% | 23.3% | 5730.1 ms | 1.0 |
 
 ## Dev Split (10 questions)
 

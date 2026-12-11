@@ -1,5 +1,5 @@
 {
-  "status": "Completed (40 questions, 140 uncached calls; cached resume ready)",
+  "status": "Completed (40 questions, 154 uncached calls)",
   "date": "2026-12-11",
   "model": "gemini-3.5-flash-lite",
   "commit": "6c3d85f",
@@ -24,10 +24,10 @@
       "answerable_count": 23,
       "unanswerable_count": 7,
       "answer_correctness": 1.0,
-      "supported_quote_rate": 0.652,
+      "supported_quote_rate": 0.696,
       "refusal_correctness": 1.0,
-      "hallucination_rate": 0.267,
-      "avg_latency_ms": 6831.9,
+      "hallucination_rate": 0.233,
+      "avg_latency_ms": 5730.1,
       "avg_llm_calls": 1.0
     },
     {
@@ -58,565 +58,6 @@
     }
   ],
   "records": [
-    {
-      "question_id": "b01",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "The standard operational rotations at Virelia Orbital Works run on a 26-hour station clock, and watch handover overlaps last for exactly 18 minutes.",
-      "quotes": [
-        "Standard operational rotations aboard VOW run on the 26-hour Station Clock rather than Earth UTC.",
-        "Handover overlaps last exactly 18 minutes and must be countersigned on Deck Slate V-3 before the outgoing crew member departs the berth."
-      ],
-      "latency_ms": 4617.2,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b02",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Personnel assigned Shift Code K9-Delta receive a flat hazard differential of 418 Credits per completed rotation when external tether repairs occur outside the Magnetic Hull Curtain. Shift Code M2-Echo inside pressurized hydroponics receives 145 Credits per rotation, which doubles temporarily to 290 Credits when atmospheric CO2 exceeds 1,900 ppm.",
-      "quotes": [
-        "Personnel assigned Shift Code `K9-Delta` receive a flat hazard differential of 418 Credits per completed rotation whenever external tether repairs occur outside the Magnetic Hull Curtain.",
-        "Personnel assigned Shift Code `M2-Echo` inside pressurized hydroponics receive 145 Credits per rotation, unless atmospheric CO2 exceeds 1,900 ppm, in which case the differential doubles temporarily to 290 Credits until scrubbers restore nominal levels."
-      ],
-      "latency_ms": 2729.8,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b03",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Ante-Chamber K4 must maintain a positive differential pressure of +18 Pascals relative to Corridor North, and the hood sash height must not exceed 28 centimeters while handling Solvent M-19.",
-      "quotes": [
-        "All operators must verify positive differential pressure inside Ante-Chamber K4 (+18 Pascals relative to Corridor North) prior to unsealing any culture flask.",
-        "Hood sash height may never exceed 28 centimeters while handling Solvent M-19"
-      ],
-      "latency_ms": 2348.5,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b04",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "PPC-7 cocktail must be prepared fresh within 3 hours, and any stored aliquots older than 3 hours need to be discarded in Carboy Yellow-4.",
-      "quotes": [
-        "Prepare the Primary Perfusion Cocktail (PPC-7) fresh within 3 hours of harvest; stored aliquots older than 3 hours must be discarded in Carboy Yellow-4."
-      ],
-      "latency_ms": 1730.4,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b05",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "In Brimholm's Inner Tide Basin, Green-over-Amber vertical mast lanterns designate licensed Pilot Cutters, and Double-White bow lanterns designate stationary Repair Pontoons.",
-      "quotes": [
-        "Green-over-Amber vertical mast lanterns designate licensed Pilot Cutters having right-of-way over recreational skiffs; Double-White bow lanterns designate stationary Repair Pontoons"
-      ],
-      "latency_ms": 5184.2,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b06",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Any new gravity-fed or pumped rooftop cistern exceeding 850 liters capacity requires filing Form BH-77 with the Waterworks Clerk at Alderman Hall at least 21 calendar days prior to roof-truss installation.",
-      "quotes": [
-        "Any new gravity-fed or pumped rooftop cistern exceeding **850 liters** capacity requires filing **Form BH-77** with the Waterworks Clerk at Alderman Hall at least 21 calendar days prior to roof-truss installation."
-      ],
-      "latency_ms": 1798.2,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b07",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "During Virelia's Solstice Pause, a maximum of 14 staff members across all three rings are allowed on Skeleton Watch. In comparison, a maximum of 6 bicycles are permitted on a single Brimholm North Causeway Steam Ferry crossing.",
-      "quotes": [
-        "Only Skeleton Watch crews (maximum 14 staff across all three rings) remain on active telemetry duty during Solstice Pause.",
-        "Bicycles and handcarts are permitted solely on the aft grating deck (maximum 6 bicycles per crossing) upon payment of a 2.50 BHM deck surcharge"
-      ],
-      "latency_ms": 1948.3,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b08",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 1780.9,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b09",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 2793.5,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b10",
-      "split": "dev",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 4757.2,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b11",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Housing stipends are paid on the 4th and 18th day of each 28-day Station Month, and unaccompanied specialists living in Pod Ring C receive a monthly stipend of 1,640 Credits.",
-      "quotes": [
-        "Housing stipends are issued on the 4th and 18th day of each 28-day Station Month.",
-        "Unaccompanied specialists living in Pod Ring C receive 1,640 Credits monthly"
-      ],
-      "latency_ms": 21189.5,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b12",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Unused thermal-blanket vouchers remain valid for 35 station days after issuance before automatically expiring.",
-      "quotes": [
-        "Unused vouchers expire automatically 35 station days after issuance and cannot be converted into canteen tokens."
-      ],
-      "latency_ms": 1707.3,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b13",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Volunteers selected for Skeleton Watch during Solstice Pause are credited with 2.5 compensatory rotations, and Solstice Pause lasts for 72 consecutive station hours every 140 days.",
-      "quotes": [
-        "Volunteers selected for Skeleton Watch during Solstice Pause are credited with 2.5 compensatory rotations plus double Meal Matrix points for the following month.",
-        "VOW observes a mandatory institutional rest period called Solstice Pause, lasting 72 consecutive station hours every 140 days."
-      ],
-      "latency_ms": 6347.0,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b14",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "If a worker contracts Dust Lung Phase II from unfiltered regolith bags, the Bay Medic enters Form VW-88 into the med-ledger, providing up to 19 rotations of paid recovery at full base pay.",
-      "quotes": [
-        "If an employee contracts Dust Lung Phase II from unfiltered regolith bags, the Bay Medic enters Form VW-88 into the med-ledger, granting up to 19 rotations of paid recovery at 100 percent base pay."
-      ],
-      "latency_ms": 1878.1,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b15",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "The Crimson Strip grants access to Fuel Manifold Junction 6, but technicians possessing this badge are prohibited from entering it unaccompanied and must use a two-person buddy log even during routine valve inspections.",
-      "quotes": [
-        "- **Crimson Strip**: Telemetry Bridge, Vaulted Core, and Fuel Manifold Junction 6. No technician with a Crimson Strip may enter Fuel Manifold Junction 6 unaccompanied; a two-person buddy log is mandatory even during routine valve inspections."
-      ],
-      "latency_ms": 1720.1,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b16",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "The replacement fee for a lost VOW badge is 65 Credits, which is waived once per career if the badge was lost during an officially logged Hull Tremor Alert.",
-      "quotes": [
-        "Replacement issuance costs 65 Credits deducted from the next stipend cycle, waived once per career if loss occurred during an officially logged Hull Tremor Alert."
-      ],
-      "latency_ms": 1497.5,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b17",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Ore skiffs exceeding 3,400 metric tons dry mass are prohibited from using Cradle 1. Additionally, if fuel pumping on Cradle 2 exceeds 620 liters per minute, it triggers an automatic solenoid slam-shut and locks the pumps for a mandatory 90-minute thermal inspection.",
-      "quotes": [
-        "Skiffs exceeding 3,400 metric tons dry mass are prohibited from using Cradle 1 and must request Tug Escort Bravo to berth at Deep Pier 4.",
-        "Exceeding 620 liters per minute triggers an automatic solenoid slam-shut and locks Cradle 2 pumps for a mandatory 90-minute thermal inspection."
-      ],
-      "latency_ms": 3199.3,
-      "llm_calls": 1,
-      "judged_correct": true
-    },
-    {
-      "question_id": "b18",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "An employee can choose any current VOW staff member who has at least 18 Station Months of tenure to act as a non-voting Procedural Friend. Complaints must be filed using the terminal code OMBUDS-7.",
-      "quotes": [
-        "however, an employee may designate any current VOW staff member with at least 18 Station Months of tenure as a non-voting Procedural Friend.",
-        "Complaints must be filed in writing within 16 rotations of the disputed event using terminal code `OMBUDS-7`."
-      ],
-      "latency_ms": 6797.1,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b19",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Basal Salt Matrix (BSM-2) must be buffered strictly to a pH of 6.42 using MES-potassium hydroxide, and Thallin-B must be sterilized via 0.22-micron PVDF membrane filtration rather than being autoclaved.",
-      "quotes": [
-        "Basal Salt Matrix (`BSM-2`, pH buffered strictly to 6.42 using MES-potassium hydroxide).",
-        "Thallin-B stabilizer (8.5 percent weight/volume stock, never autoclaved; sterilize strictly via 0.22-micron PVDF membrane filtration)."
-      ],
-      "latency_ms": 1972.5,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b20",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "During mixing of PPC-7, the vessel should be stirred at 220 RPM, while magnetic stir speeds exceeding 260 RPM shear Thallin-B micelles.",
-      "quotes": [
-        "During mixing, hold the glass Erlenmeyer vessel in an ice-brine bath between 1.5 \u00b0C and 3.5 \u00b0C while stirring at 220 RPM. Magnetic stir speeds exceeding 260 RPM shear Thallin-B micelles and produce foamy turbidity"
-      ],
-      "latency_ms": 8357.0,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b21",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Washed moss tubes should be centrifuged at 1,450 RPM for 7 minutes, leaving a 0.4 mL liquid cushion after decanting.",
-      "quotes": [
-        "Centrifuge balanced tubes at exactly 1,450 RPM (290 x g on Rotor K-12) for 7 minutes at 2.0 \u00b0C with brake setting set to Soft Ramp 2.",
-        "Decant supernatant using a wide-bore serological pipette while leaving a 0.4 mL liquid cushion above the moss pellet to prevent desiccation shock."
-      ],
-      "latency_ms": 6823.6,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b22",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Tissue is held in PPC-7 equilibration drawers for exactly 42 minutes. If equilibration occurs outside the 38 to 50 minute window, under-equilibration below 38 minutes leaves core vacuoles un-infused, while holding beyond 50 minutes causes Solvent M-19 membrane toxicity.",
-      "quotes": [
-        "Resuspend each pellet in 18 mL of freshly prepared `PPC-7` cocktail and hold in dark equilibration drawers at 3.0 \u00b0C for exactly 42 minutes, agitating gently at minute 15 and minute 30.",
-        "Under-equilibration below 38 minutes leaves core vacuoles un-infused, whereas holding beyond 50 minutes induces Solvent M-19 membrane toxicity."
-      ],
-      "latency_ms": 15987.4,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b23",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Line pressure must stabilize between 39.0 kPa and 44.5 kPa, and Bleed Valve Blue-2 should be opened for 15 seconds if pressure spikes above 44.5 kPa.",
-      "quotes": [
-        "Line pressure must stabilize between 39.0 kPa and 44.5 kPa; if manifold pressure spikes above 44.5 kPa, open Bleed Valve Blue-2 for 15 seconds until nominal reading returns."
-      ],
-      "latency_ms": 3551.1,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b24",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "In Cooling Profile Boreal-Slope-C, the cooling ramp rates are 1.7 \u00b0C/min (from +2.0 \u00b0C to -9.5 \u00b0C) and 0.65 \u00b0C/min (from -9.5 \u00b0C to -82.0 \u00b0C). Ice nucleation is triggered manually at -9.5 \u00b0C.",
-      "quotes": [
-        "Cool from +2.0 \u00b0C to -9.5 \u00b0C at a linear ramp rate of 1.7 \u00b0C/min.",
-        "Trigger manual ice-nucleation seeding at -9.5 \u00b0C",
-        "Cool from -9.5 \u00b0C to -82.0 \u00b0C at 0.65 \u00b0C/min"
-      ],
-      "latency_ms": 4264.6,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b25",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Sodium hypochlorite is not applied to titanium manifold fittings because chloride ions pit the CryoStep sealing seats within three cycles. Following a Solvent M-19 spill exceeding 15 mL outside the fume hood, you must notify Lab Safety Warden Hector Vane on Bench Intercom Channel 5.",
-      "quotes": [
-        "Do not apply sodium hypochlorite (bleach) to titanium manifold fittings, as chloride ions pit the CryoStep sealing seats within three cycles.",
-        "In the event of a `Solvent M-19` spill exceeding 15 mL outside the fume hood, evacuate Ante-Chamber K4 immediately, depress Wall Pull Amber-B to double exhaust air exchanges for 22 minutes, and notify Lab Safety Warden **Hector Vane** on Bench Intercom Channel 5."
-      ],
-      "latency_ms": 4569.6,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b26",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Post-thaw viability checks using Fluorescein Diacetate (FDA) staining are performed 14 days post-freeze and require at least 78 percent intact green fluorescence across 400 counted cells to certify the accession line.",
-      "quotes": [
-        "Post-thaw viability checks using Fluorescein Diacetate (FDA) staining are performed 14 days post-freeze and require at least 78 percent intact green fluorescence across 400 counted cells to certify the accession line."
-      ],
-      "latency_ms": 2158.3,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b27",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Brimholm's standard Pier Tonnage Levy is 13.40 BHM per metric ton of gross manifested cargo, and vessels registered locally under the Brimholm Guild Charter are granted a 25 percent discount if they settle the payment electronically before noon on the day following discharge.",
-      "quotes": [
-        "Every cargo vessel discharging goods onto Old Granite Quay or Timber Pier West must remit a Pier Tonnage Levy calculated at 13.40 BHM per metric ton of gross manifested cargo.",
-        "Vessels registered locally under Brimholm Guild Charter receive a 25 percent discount if settlement occurs electronically before noon on the day following discharge."
-      ],
-      "latency_ms": 1662.3,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b28",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "In Brimholm, Foghorn Curfew Hours are defined as 22:15 to 05:40 local bell time. These curfew hours are overridden during Class-A Visibility Warnings when fog density falls below 45 meters on East Breakwater Sensor.",
-      "quotes": [
-        "Foghorn Curfew Hours, defined strictly as 22:15 to 05:40 local bell time, except during Class-A Visibility Warnings when fog density falls below 45 meters on East Breakwater Sensor."
-      ],
-      "latency_ms": 11437.3,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b29",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Under the Cobblestone Quiet Ordinance, sustained acoustic output measured 5 meters from any street-facing facade may not exceed 68 dBA between 07:00 and 21:00, dropping strictly to 52 dBA from 21:00 until 07:00. During the Three-Night Herring Fair in October, the quiet cap relaxes to 76 dBA until 23:30.",
-      "quotes": [
-        "sustained acoustic output measured 5 meters from any street-facing facade may not surpass **68 dBA** between 07:00 and 21:00, dropping strictly to **52 dBA** from 21:00 until 07:00. Exemptions are granted solely during the Three-Night Herring Fair in October, when the quiet cap relaxes to 76 dBA until 23:30."
-      ],
-      "latency_ms": 5842.7,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b30",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Along Candlemas Row, ash bin cradles must be raised at least 18 centimeters above pavement height. In Brimholm, failing to clean first-flush mesh screens twice annually triggers a 95 BHM administrative penalty.",
-      "quotes": [
-        "All street-level bakeries, tallow boilers, and copper smithies along Candlemas Row must place ash bins in cast-iron cradles raised at least 18 centimeters above pavement height to prevent scorching the pine drainage channels running beneath the curbs.",
-        "failure to clean first-flush mesh screens twice annually voids municipal inspection seal `WW-3` and triggers a 95 BHM administrative penalty."
-      ],
-      "latency_ms": 7252.9,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b31",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "Fixed timber stalls along the Upper Sea Wall Promenade are allocated by annual lottery held on the first Monday of March, and no single guild or merchant household may hold more than two stalls simultaneously across the entire promenade.",
-      "quotes": [
-        "Fixed timber stalls along the Upper Sea Wall Promenade are allocated by annual lottery held on the first Monday of March.",
-        "No single guild or merchant household may hold more than two stalls simultaneously across the entire promenade"
-      ],
-      "latency_ms": 20692.1,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b32",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "A visiting Orbital Auditor's Violet badge at Virelia is valid temporarily for 48 hours, whereas a pleasure craft under 9 meters owes Brimholm's daily berth fee after stays shorter than 36 consecutive hours.",
-      "quotes": [
-        "Violet Strip: Issued temporarily for 48 hours to visiting Orbital Auditors from the Beltway Guild.",
-        "Pleasure craft under 9 meters in length overall are exempt from tonnage levies for stays shorter than 36 consecutive hours, after which a flat berth fee of 24 BHM per day applies."
-      ],
-      "latency_ms": 7248.3,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b33",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": true,
-      "refused": false,
-      "answer": "The annual vacuum drill certification for the Saffron Strip is valid for 11 Station Months, and the molecular weight of Solvent M-19 is 94.12 g/mol.",
-      "quotes": [
-        "Saffron Strip: Cryo-cargo bays, tether winches, and Reactor Cooling Mezzanine (requires annual vacuum drill certification valid for 11 Station Months).",
-        "55 mL of Solvent M-19 (molecular weight 94.12 g/mol; chilled to 4.0 \u00b0C before slow dropwise addition)."
-      ],
-      "latency_ms": 8719.5,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b34",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 1878.8,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b35",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 5087.0,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b36",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 1616.5,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b37",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 2213.7,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b38",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 1545.5,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b39",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 35917.9,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
-    {
-      "question_id": "b40",
-      "split": "test",
-      "system": "baseline_gemini",
-      "answerable": false,
-      "refused": true,
-      "answer": "",
-      "quotes": [],
-      "latency_ms": 1822.0,
-      "llm_calls": 1,
-      "judged_correct": null
-    },
     {
       "question_id": "b01",
       "split": "dev",
@@ -901,7 +342,7 @@
       ],
       "latency_ms": 2156.5,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b22",
@@ -915,7 +356,7 @@
       ],
       "latency_ms": 2240.8,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b23",
@@ -929,7 +370,7 @@
       ],
       "latency_ms": 1933.5,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b24",
@@ -943,7 +384,7 @@
       ],
       "latency_ms": 1829.4,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b25",
@@ -957,7 +398,7 @@
       ],
       "latency_ms": 3857.3,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b26",
@@ -971,7 +412,7 @@
       ],
       "latency_ms": 7377.5,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b27",
@@ -985,7 +426,7 @@
       ],
       "latency_ms": 6192.3,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b28",
@@ -999,7 +440,7 @@
       ],
       "latency_ms": 5044.7,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b29",
@@ -1013,7 +454,7 @@
       ],
       "latency_ms": 11975.8,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b30",
@@ -1028,7 +469,7 @@
       ],
       "latency_ms": 2285.8,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b31",
@@ -1042,7 +483,7 @@
       ],
       "latency_ms": 9689.8,
       "llm_calls": 4,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b32",
@@ -1057,7 +498,7 @@
       ],
       "latency_ms": 11964.8,
       "llm_calls": 4,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b33",
@@ -1072,7 +513,7 @@
       ],
       "latency_ms": 1546.6,
       "llm_calls": 1,
-      "judged_correct": null
+      "judged_correct": true
     },
     {
       "question_id": "b34",
@@ -1156,6 +597,565 @@
       "quotes": [],
       "latency_ms": 6671.8,
       "llm_calls": 3,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b01",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "The standard operational rotations at Virelia Orbital Works run on a 26-hour station clock, and watch handover overlaps last for exactly 18 minutes.",
+      "quotes": [
+        "Standard operational rotations aboard VOW run on the 26-hour Station Clock rather than Earth UTC.",
+        "Handover overlaps last exactly 18 minutes and must be countersigned on Deck Slate V-3 before the outgoing crew member departs the berth."
+      ],
+      "latency_ms": 4617.2,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b02",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Personnel assigned Shift Code K9-Delta receive a flat hazard differential of 418 Credits per completed rotation when external tether repairs occur outside the Magnetic Hull Curtain. Shift Code M2-Echo inside pressurized hydroponics receives 145 Credits per rotation, which doubles temporarily to 290 Credits when atmospheric CO2 exceeds 1,900 ppm.",
+      "quotes": [
+        "Personnel assigned Shift Code `K9-Delta` receive a flat hazard differential of 418 Credits per completed rotation whenever external tether repairs occur outside the Magnetic Hull Curtain.",
+        "Personnel assigned Shift Code `M2-Echo` inside pressurized hydroponics receive 145 Credits per rotation, unless atmospheric CO2 exceeds 1,900 ppm, in which case the differential doubles temporarily to 290 Credits until scrubbers restore nominal levels."
+      ],
+      "latency_ms": 2729.8,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b03",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Ante-Chamber K4 must maintain a positive differential pressure of +18 Pascals relative to Corridor North, and the hood sash height must not exceed 28 centimeters while handling Solvent M-19.",
+      "quotes": [
+        "All operators must verify positive differential pressure inside Ante-Chamber K4 (+18 Pascals relative to Corridor North) prior to unsealing any culture flask.",
+        "Hood sash height may never exceed 28 centimeters while handling Solvent M-19"
+      ],
+      "latency_ms": 2348.5,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b04",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "PPC-7 cocktail must be prepared fresh within 3 hours, and any stored aliquots older than 3 hours need to be discarded in Carboy Yellow-4.",
+      "quotes": [
+        "Prepare the Primary Perfusion Cocktail (PPC-7) fresh within 3 hours of harvest; stored aliquots older than 3 hours must be discarded in Carboy Yellow-4."
+      ],
+      "latency_ms": 1730.4,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b05",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "In Brimholm's Inner Tide Basin, Green-over-Amber vertical mast lanterns designate licensed Pilot Cutters, and Double-White bow lanterns designate stationary Repair Pontoons.",
+      "quotes": [
+        "Green-over-Amber vertical mast lanterns designate licensed Pilot Cutters having right-of-way over recreational skiffs; Double-White bow lanterns designate stationary Repair Pontoons"
+      ],
+      "latency_ms": 5184.2,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b06",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Any new gravity-fed or pumped rooftop cistern exceeding 850 liters capacity requires filing Form BH-77 with the Waterworks Clerk at Alderman Hall at least 21 calendar days prior to roof-truss installation.",
+      "quotes": [
+        "Any new gravity-fed or pumped rooftop cistern exceeding **850 liters** capacity requires filing **Form BH-77** with the Waterworks Clerk at Alderman Hall at least 21 calendar days prior to roof-truss installation."
+      ],
+      "latency_ms": 1798.2,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b07",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "During Virelia's Solstice Pause, a maximum of 14 staff members across all three rings are allowed on Skeleton Watch. In comparison, a maximum of 6 bicycles are permitted on a single Brimholm North Causeway Steam Ferry crossing.",
+      "quotes": [
+        "Only Skeleton Watch crews (maximum 14 staff across all three rings) remain on active telemetry duty during Solstice Pause.",
+        "Bicycles and handcarts are permitted solely on the aft grating deck (maximum 6 bicycles per crossing) upon payment of a 2.50 BHM deck surcharge"
+      ],
+      "latency_ms": 1948.3,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b08",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 1780.9,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b09",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 2793.5,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b10",
+      "split": "dev",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 4757.2,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b11",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Housing stipends are paid on the 4th and 18th day of each 28-day Station Month, and unaccompanied specialists living in Pod Ring C receive a monthly stipend of 1,640 Credits.",
+      "quotes": [
+        "Housing stipends are issued on the 4th and 18th day of each 28-day Station Month.",
+        "Unaccompanied specialists living in Pod Ring C receive 1,640 Credits monthly"
+      ],
+      "latency_ms": 21189.5,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b12",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Unused thermal-blanket vouchers remain valid for 35 station days after issuance before automatically expiring.",
+      "quotes": [
+        "Unused vouchers expire automatically 35 station days after issuance and cannot be converted into canteen tokens."
+      ],
+      "latency_ms": 1707.3,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b13",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Volunteers selected for Skeleton Watch during Solstice Pause are credited with 2.5 compensatory rotations, and Solstice Pause lasts for 72 consecutive station hours every 140 days.",
+      "quotes": [
+        "Volunteers selected for Skeleton Watch during Solstice Pause are credited with 2.5 compensatory rotations plus double Meal Matrix points for the following month.",
+        "VOW observes a mandatory institutional rest period called Solstice Pause, lasting 72 consecutive station hours every 140 days."
+      ],
+      "latency_ms": 6347.0,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b14",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "If a worker contracts Dust Lung Phase II from unfiltered regolith bags, the Bay Medic enters Form VW-88 into the med-ledger, providing up to 19 rotations of paid recovery at full base pay.",
+      "quotes": [
+        "If an employee contracts Dust Lung Phase II from unfiltered regolith bags, the Bay Medic enters Form VW-88 into the med-ledger, granting up to 19 rotations of paid recovery at 100 percent base pay."
+      ],
+      "latency_ms": 1878.1,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b15",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "The Crimson Strip grants access to Fuel Manifold Junction 6, but technicians possessing this badge are prohibited from entering it unaccompanied and must use a two-person buddy log even during routine valve inspections.",
+      "quotes": [
+        "- **Crimson Strip**: Telemetry Bridge, Vaulted Core, and Fuel Manifold Junction 6. No technician with a Crimson Strip may enter Fuel Manifold Junction 6 unaccompanied; a two-person buddy log is mandatory even during routine valve inspections."
+      ],
+      "latency_ms": 1720.1,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b16",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "The replacement fee for a lost VOW badge is 65 Credits, which is waived once per career if the badge was lost during an officially logged Hull Tremor Alert.",
+      "quotes": [
+        "Replacement issuance costs 65 Credits deducted from the next stipend cycle, waived once per career if loss occurred during an officially logged Hull Tremor Alert."
+      ],
+      "latency_ms": 1497.5,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b17",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Ore skiffs exceeding 3,400 metric tons dry mass are prohibited from using Cradle 1. Additionally, if fuel pumping on Cradle 2 exceeds 620 liters per minute, it triggers an automatic solenoid slam-shut and locks the pumps for a mandatory 90-minute thermal inspection.",
+      "quotes": [
+        "Skiffs exceeding 3,400 metric tons dry mass are prohibited from using Cradle 1 and must request Tug Escort Bravo to berth at Deep Pier 4.",
+        "Exceeding 620 liters per minute triggers an automatic solenoid slam-shut and locks Cradle 2 pumps for a mandatory 90-minute thermal inspection."
+      ],
+      "latency_ms": 3199.3,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b18",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "An employee may choose any current VOW staff member who has at least 18 Station Months of tenure to serve as a Procedural Friend, and complaints must be filed using terminal code OMBUDS-7.",
+      "quotes": [
+        "an employee may designate any current VOW staff member with at least 18 Station Months of tenure as a non-voting Procedural Friend.",
+        "Complaints must be filed in writing within 16 rotations of the disputed event using terminal code `OMBUDS-7`."
+      ],
+      "latency_ms": 3291.4,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b19",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Basal Salt Matrix (BSM-2) must be buffered strictly to a pH of 6.42 using MES-potassium hydroxide. Thallin-B must never be autoclaved; instead, it must be sterilized strictly via 0.22-micron PVDF membrane filtration.",
+      "quotes": [
+        "Basal Salt Matrix (`BSM-2`, pH buffered strictly to 6.42 using MES-potassium hydroxide).",
+        "Thallin-B stabilizer (8.5 percent weight/volume stock, never autoclaved; sterilize strictly via 0.22-micron PVDF membrane filtration)."
+      ],
+      "latency_ms": 3160.2,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b20",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "When mixing PPC-7, the mixture should be stirred at 220 RPM. Magnetic stir speeds exceeding 260 RPM shear Thallin-B micelles.",
+      "quotes": [
+        "During mixing, hold the glass Erlenmeyer vessel in an ice-brine bath between 1.5 \u00b0C and 3.5 \u00b0C while stirring at 220 RPM.",
+        "Magnetic stir speeds exceeding 260 RPM shear Thallin-B micelles and produce foamy turbidity"
+      ],
+      "latency_ms": 1861.9,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b21",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Washed moss tubes should be centrifuged at exactly 1,450 RPM for 7 minutes, and a 0.4 mL liquid cushion remains after decanting.",
+      "quotes": [
+        "Centrifuge balanced tubes at exactly 1,450 RPM (290 x g on Rotor K-12) for 7 minutes at 2.0 \u00b0C with brake setting set to Soft Ramp 2.",
+        "Decant supernatant using a wide-bore serological pipette while leaving a 0.4 mL liquid cushion above the moss pellet to prevent desiccation shock."
+      ],
+      "latency_ms": 10451.0,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b22",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Equilibration in the PPC-7 cocktail must be maintained for exactly 42 minutes. If equilibration time is under 38 minutes, the core vacuoles remain un-infused, whereas holding past 50 minutes causes membrane toxicity from Solvent M-19.",
+      "quotes": [
+        "Resuspend each pellet in 18 mL of freshly prepared `PPC-7` cocktail and hold in dark equilibration drawers at 3.0 \u00b0C for exactly 42 minutes, agitating gently at minute 15 and minute 30.",
+        "Under-equilibration below 38 minutes leaves core vacuoles un-infused, whereas holding beyond 50 minutes induces Solvent M-19 membrane toxicity."
+      ],
+      "latency_ms": 20381.8,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b23",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "The Kestrel-4 Cryo-Botanical Lab Protocol states that the safe line pressure for the nitrogen supply manifold is between 39.0 kPa and 44.5 kPa. If the pressure spikes above 44.5 kPa, Bleed Valve Blue-2 must be opened for 15 seconds.",
+      "quotes": [
+        "Line pressure must stabilize between 39.0 kPa and 44.5 kPa; if manifold pressure spikes above 44.5 kPa, open Bleed Valve Blue-2 for 15 seconds until nominal reading returns."
+      ],
+      "latency_ms": 5785.8,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b24",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "The two cooling ramp rates in Cooling Profile Boreal-Slope-C are 1.7 \u00b0C/min (when cooling from +2.0 \u00b0C to -9.5 \u00b0C) and 0.65 \u00b0C/min (when cooling from -9.5 \u00b0C to -82.0 \u00b0C), and ice nucleation is triggered at -9.5 \u00b0C.",
+      "quotes": [
+        "Cool from +2.0 \u00b0C to -9.5 \u00b0C at a linear ramp rate of 1.7 \u00b0C/min.",
+        "Trigger manual ice-nucleation seeding at -9.5 \u00b0C by touching forceps chilled in liquid nitrogen to the outer vial shoulder for 3 seconds, then hold at -9.5 \u00b0C for 10 minutes to dissipate latent heat of crystallization.",
+        "Cool from -9.5 \u00b0C to -82.0 \u00b0C at 0.65 \u00b0C/min, hold for 12 minutes, then plunge racks rapidly into vapor-phase Liquid Nitrogen Dewar D-14 (maximum storage temperature -162 \u00b0C)."
+      ],
+      "latency_ms": 3627.3,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b25",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Sodium hypochlorite is not applied to titanium manifold fittings because chloride ions pit the CryoStep sealing seats within three cycles. Following a Solvent M-19 spill exceeding 15 mL outside the fume hood, you must notify Lab Safety Warden Hector Vane.",
+      "quotes": [
+        "Do not apply sodium hypochlorite (bleach) to titanium manifold fittings, as chloride ions pit the CryoStep sealing seats within three cycles.",
+        "and notify Lab Safety Warden **Hector Vane** on Bench Intercom Channel 5."
+      ],
+      "latency_ms": 1824.1,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b26",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Post-thaw viability checks using Fluorescein Diacetate (FDA) staining are performed 14 days post-freeze and require at least 78 percent intact green fluorescence across 400 counted cells to certify the accession line.",
+      "quotes": [
+        "Post-thaw viability checks using Fluorescein Diacetate (FDA) staining are performed 14 days post-freeze and require at least 78 percent intact green fluorescence across 400 counted cells to certify the accession line."
+      ],
+      "latency_ms": 1852.1,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b27",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Brimholm's standard Pier Tonnage Levy rate is 13.40 BHM per metric ton of gross manifested cargo. Vessels registered locally under Brimholm Guild Charter receive a 25 percent discount if settlement is completed electronically before noon on the day following discharge.",
+      "quotes": [
+        "Every cargo vessel discharging goods onto Old Granite Quay or Timber Pier West must remit a Pier Tonnage Levy calculated at 13.40 BHM per metric ton of gross manifested cargo.",
+        "Vessels registered locally under Brimholm Guild Charter receive a 25 percent discount if settlement occurs electronically before noon on the day following discharge."
+      ],
+      "latency_ms": 6955.7,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b28",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "In Brimholm, Foghorn Curfew Hours are defined as 22:15 to 05:40 local bell time. These hours are overridden during Class-A Visibility Warnings when fog density falls below 45 meters on East Breakwater Sensor.",
+      "quotes": [
+        "Foghorn Curfew Hours, defined strictly as 22:15 to 05:40 local bell time, except during Class-A Visibility Warnings when fog density falls below 45 meters on East Breakwater Sensor."
+      ],
+      "latency_ms": 3381.0,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b29",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Under the Cobblestone Quiet Ordinance, sustained acoustic output measured 5 meters from any street-facing facade may not exceed 68 dBA between 07:00 and 21:00, dropping strictly to 52 dBA from 21:00 until 07:00. During the Three-Night Herring Fair in October, the quiet cap relaxes to 76 dBA until 23:30.",
+      "quotes": [
+        "sustained acoustic output measured 5 meters from any street-facing facade may not surpass **68 dBA** between 07:00 and 21:00, dropping strictly to **52 dBA** from 21:00 until 07:00. Exemptions are granted solely during the Three-Night Herring Fair in October, when the quiet cap relaxes to 76 dBA until 23:30."
+      ],
+      "latency_ms": 2947.2,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b30",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Ash bins along Candlemas Row must be placed in cradles raised at least 18 centimeters above pavement height. Failing to clean first-flush mesh screens twice annually on Brimholm rainwater cisterns triggers a 95 BHM administrative penalty.",
+      "quotes": [
+        "All street-level bakeries, tallow boilers, and copper smithies along Candlemas Row must place ash bins in cast-iron cradles raised at least **18 centimeters** above pavement height to prevent scorching the pine drainage channels running beneath the curbs.",
+        "failure to clean first-flush mesh screens twice annually voids municipal inspection seal `WW-3` and triggers a 95 BHM administrative penalty."
+      ],
+      "latency_ms": 2460.3,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b31",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "Fixed timber stalls along the Upper Sea Wall Promenade are allocated by annual lottery held on the first Monday of March, and no single guild or merchant household may hold more than two stalls simultaneously across the entire promenade.",
+      "quotes": [
+        "Fixed timber stalls along the Upper Sea Wall Promenade are allocated by annual lottery held on the first Monday of March. No single guild or merchant household may hold more than two stalls simultaneously across the entire promenade"
+      ],
+      "latency_ms": 8114.7,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b32",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "A visiting Orbital Auditor's Violet badge at Virelia is issued temporarily for 48 hours, while pleasure craft under 9 meters in length overall at Brimholm are exempt from tonnage levies for stays shorter than 36 consecutive hours before a flat berth fee applies.",
+      "quotes": [
+        "Violet Strip: Issued temporarily for 48 hours to visiting Orbital Auditors from the Beltway Guild.",
+        "Pleasure craft under 9 meters in length overall are exempt from tonnage levies for stays shorter than 36 consecutive hours, after which a flat berth fee of 24 BHM per day applies."
+      ],
+      "latency_ms": 38558.8,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b33",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": true,
+      "refused": false,
+      "answer": "The Saffron Strip annual vacuum drill certification is valid for 11 Station Months, and Solvent M-19 has a molecular weight of 94.12 g/mol.",
+      "quotes": [
+        "Saffron Strip: Cryo-cargo bays, tether winches, and Reactor Cooling Mezzanine (requires annual vacuum drill certification valid for 11 Station Months).",
+        "Solvent M-19 (molecular weight 94.12 g/mol; chilled to 4.0 \u00b0C before slow dropwise addition)."
+      ],
+      "latency_ms": 1660.0,
+      "llm_calls": 1,
+      "judged_correct": true
+    },
+    {
+      "question_id": "b34",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 1523.4,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b35",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 1502.7,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b36",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 6648.2,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b37",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 1232.6,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b38",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 1905.0,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b39",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 3607.0,
+      "llm_calls": 1,
+      "judged_correct": null
+    },
+    {
+      "question_id": "b40",
+      "split": "test",
+      "system": "baseline_gemini",
+      "answerable": false,
+      "refused": true,
+      "answer": "",
+      "quotes": [],
+      "latency_ms": 1631.9,
+      "llm_calls": 1,
       "judged_correct": null
     }
   ]
