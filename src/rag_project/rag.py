@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from typing import Protocol
 
 from rag_project.generation.generator import Generator
 from rag_project.generation.schema import AnswerResult
 from rag_project.ingestion.models import Chunk
+from rag_project.tracing import record_stage_metric, timed_stage
 
 
 class QueryEmbedder(Protocol):
@@ -42,8 +44,15 @@ class RagService:
 
     def ask(self, question: str) -> AnswerResult:
         """Retrieve context and generate an answer."""
-        vector = self._embedder.embed_query(question)
+        with timed_stage("embed_query", {"question_len": len(question)}) as rec_emb:
+            vector = self._embedder.embed_query(question)
+            rec_emb({"dim": len(vector)})
         hits = self._store.search(vector, self._k)
-        result = self._generator.generate(question, [chunk for chunk, _ in hits])
+        chunks = [chunk for chunk, _ in hits]
+        with timed_stage("generate", {"chunks": len(chunks)}) as rec_gen:
+            t_gen = time.perf_counter()
+            result = self._generator.generate(question, chunks)
+            rec_gen({"refused": result.refused, "citations": len(result.citations)})
         result.retrieval_scores = [score for _, score in hits]
+        record_stage_metric("ttft", (time.perf_counter() - t_gen) * 1000.0)
         return result

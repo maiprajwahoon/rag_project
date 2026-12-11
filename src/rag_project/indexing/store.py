@@ -24,6 +24,7 @@ from rag_project.config import get_settings
 from rag_project.ingestion.models import Chunk
 from rag_project.retrieval.bm25 import BM25Index
 from rag_project.retrieval.fusion import reciprocal_rank_fusion
+from rag_project.tracing import timed_stage
 
 _QUESTION_SHORTHAND_RE = re.compile(r"\bq\.?\s*(\d+)\b", re.IGNORECASE)
 _OVERVIEW_QUERY_RE = re.compile(
@@ -163,13 +164,15 @@ class QdrantStore:
         if doc_ids is not None and not doc_ids:
             return []
         query_filter = _build_filter(session_id=session_id, doc_ids=doc_ids)
-        results = self._client.query_points(
-            collection_name=self._collection_name,
-            query=query_vector,
-            query_filter=query_filter,
-            limit=k,
-            with_payload=True,
-        )
+        with timed_stage("vector_search", {"k": k}) as rec_vec:
+            results = self._client.query_points(
+                collection_name=self._collection_name,
+                query=query_vector,
+                query_filter=query_filter,
+                limit=k,
+                with_payload=True,
+            )
+            rec_vec({"hits": len(results.points)})
         return [
             (_payload_to_chunk(hit.payload or {}), hit.score) for hit in results.points
         ]
@@ -363,15 +366,19 @@ class ScopedSearcher:
             return vector_hits[:k]
 
         expanded = _expand_query_for_bm25(self._query_text)
-        keyword_hits = BM25Index(all_chunks).search(expanded, k=candidate_k)
+        with timed_stage("bm25_search", {"chunks": len(all_chunks)}) as rec_bm25:
+            keyword_hits = BM25Index(all_chunks).search(expanded, k=candidate_k)
+            rec_bm25({"hits": len(keyword_hits)})
         by_id = {c.chunk_id: c for c in all_chunks}
 
-        fused_ids = reciprocal_rank_fusion(
-            [
-                [c.chunk_id for c, _ in vector_hits],
-                [c.chunk_id for c, _ in keyword_hits],
-            ]
-        )
+        with timed_stage("fusion") as rec_fuse:
+            fused_ids = reciprocal_rank_fusion(
+                [
+                    [c.chunk_id for c, _ in vector_hits],
+                    [c.chunk_id for c, _ in keyword_hits],
+                ]
+            )
+            rec_fuse({"fused": len(fused_ids)})
         merged: list[tuple[Chunk, float]] = [
             (by_id[cid], score) for cid, score in fused_ids if cid in by_id
         ]

@@ -40,7 +40,7 @@ from rag_project.ingestion.extract import (
 )
 from rag_project.ingestion.models import Chunk, Document
 from rag_project.rag import ChunkSearcher, RagService
-from rag_project.tracing import span
+from rag_project.tracing import span, timed_stage
 
 logger = logging.getLogger(__name__)
 
@@ -214,8 +214,8 @@ def _rewrite_question(
         f"Conversation history:\n{formatted_history}\n\n"
         f"Follow-up question: {question}\n\nStandalone question:"
     )
-    with span(
-        "rag.rewrite", {"question": question, "history_len": len(history)}
+    with timed_stage(
+        "rewrite", {"question": question, "history_len": len(history)}
     ) as record:
         rewritten = llm.complete(_REWRITE_SYSTEM, user_prompt).strip()
         record(rewritten)
@@ -520,7 +520,9 @@ def chat(
                 result.search_mode = "vector"
 
             if not result.refused and result.citations:
-                report = compute_groundedness(result.answer, result.citations)
+                with timed_stage("verify", {"citations": len(result.citations)}) as rec_v:
+                    report = compute_groundedness(result.answer, result.citations)
+                    rec_v({"score": report.score})
                 result.groundedness_score = report.score
                 citation_scores = report.citation_scores
             else:

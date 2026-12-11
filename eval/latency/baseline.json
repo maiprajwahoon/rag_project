@@ -1,0 +1,44 @@
+{
+  "label": "baseline",
+  "model": "gemini-3.5-flash-lite",
+  "date": "2026-12-11",
+  "commit": "653f960",
+  "stages": {
+    "embed_query": {
+      "p50_ms": 48.6,
+      "p95_ms": 545.5
+    },
+    "vector_search": {
+      "p50_ms": 17.4,
+      "p95_ms": 75.5
+    },
+    "bm25_search": {
+      "p50_ms": 4.4,
+      "p95_ms": 10.7
+    },
+    "fusion": {
+      "p50_ms": 0.1,
+      "p95_ms": 0.1
+    },
+    "rewrite": {
+      "p50_ms": 0.0,
+      "p95_ms": 5840.4
+    },
+    "generate": {
+      "p50_ms": 1652.5,
+      "p95_ms": 11894.4
+    },
+    "ttft": {
+      "p50_ms": 1653.2,
+      "p95_ms": 11894.5
+    },
+    "verify": {
+      "p50_ms": 0.3,
+      "p95_ms": 1.9
+    },
+    "total": {
+      "p50_ms": 3940.5,
+      "p95_ms": 16043.3
+    }
+  }
+}

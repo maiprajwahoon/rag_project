@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
+from threading import Lock
 from typing import Any, Protocol
 
 from dotenv import load_dotenv
@@ -12,6 +15,71 @@ from dotenv import load_dotenv
 load_dotenv()
 
 Record = Callable[[Any], None]
+
+
+class _StageBucket:
+    """Thread-safe stage timing and metric collector for one request."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self.timings_ms: dict[str, float] = {}
+        self.metadata: dict[str, Any] = {}
+
+    def add_timing(self, name: str, elapsed_ms: float) -> None:
+        with self._lock:
+            self.timings_ms[name] = self.timings_ms.get(name, 0.0) + elapsed_ms
+
+    def set_metric(self, name: str, value: float) -> None:
+        with self._lock:
+            self.timings_ms[name] = value
+
+    def set_meta(self, name: str, value: Any) -> None:
+        with self._lock:
+            self.metadata[name] = value
+
+
+_ACTIVE_BUCKET: ContextVar[_StageBucket | None] = ContextVar(
+    "rag_stage_bucket", default=None
+)
+
+
+@contextmanager
+def capture_stage_timings() -> Iterator[_StageBucket]:
+    """Capture per-stage durations (ms) inside the current execution context."""
+    bucket = _StageBucket()
+    token = _ACTIVE_BUCKET.set(bucket)
+    try:
+        yield bucket
+    finally:
+        _ACTIVE_BUCKET.reset(token)
+
+
+def record_stage_metric(name: str, value: float) -> None:
+    """Record a numeric latency metric (such as ttft) if a collector is active."""
+    bucket = _ACTIVE_BUCKET.get()
+    if bucket is not None:
+        bucket.set_metric(name, value)
+
+
+def record_stage_meta(name: str, value: Any) -> None:
+    """Attach metadata (such as cache_hit) if a stage collector is active."""
+    bucket = _ACTIVE_BUCKET.get()
+    if bucket is not None:
+        bucket.set_meta(name, value)
+
+
+@contextmanager
+def timed_stage(name: str, input_data: Any = None) -> Iterator[Record]:
+    """Open a Langfuse span for *name* and record elapsed ms when capturing."""
+    start = time.perf_counter()
+    with span(name, input_data) as record:
+        try:
+            yield record
+        finally:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            bucket = _ACTIVE_BUCKET.get()
+            if bucket is not None:
+                bucket.add_timing(name, elapsed_ms)
 
 
 def _ignore(_: Any) -> None:
