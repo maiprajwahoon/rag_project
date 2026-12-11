@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -15,6 +15,8 @@ class GoldenItem(BaseModel):
     question: str
     pages: list[str] = Field(default_factory=list)
     answerable: bool
+    split: Literal["dev", "test"] | None = None
+    category: str | None = None
 
     @model_validator(mode="after")
     def _pages_match_answerable(self) -> Self:
