@@ -96,8 +96,9 @@ def _make_client(store: QdrantStore, llm: _FakeStudyLLM) -> TestClient:
         uploads_generator=gen,
         fastapi_generator=gen,
     )
+    limiter = SessionRateLimiter()
     app.dependency_overrides[get_user_docs_runtime] = lambda: runtime
-    app.dependency_overrides[get_rate_limiter] = SessionRateLimiter
+    app.dependency_overrides[get_rate_limiter] = lambda: limiter
     return TestClient(app)
 
 
@@ -414,6 +415,51 @@ def test_study_quiz_verifier_drops_invalid_items() -> None:
     assert body["questions"][0]["question"] == "What protocol is HTTP?"
     assert body["questions"][0]["citations"][0]["chunk_id"] == "doc1::0000"
     assert len(llm.calls) == 2
+
+
+def test_study_rate_limit_and_llm_budget_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Study endpoints enforce STUDY_RATE_LIMIT_PER_MIN and BudgetedLLM caps."""
+    from rag_project.study import BudgetedLLM, LLMBudgetExceededError
+
+    monkeypatch.setenv("STUDY_RATE_LIMIT_PER_MIN", "1")
+    config_module.get_settings.cache_clear()
+
+    store = _make_store()
+    sid = str(uuid.uuid4())
+    _seed_session_chunk(store, sid, chunk_id="doc1::0000")
+    client = _make_client(
+        store,
+        _FakeStudyLLM(
+            [
+                json.dumps(
+                    {
+                        "covered": True,
+                        "definition": "HTTP",
+                        "sections": [
+                            {"heading": "", "points": [{"text": "P1", "citations": ["doc1::0000"]}]}
+                        ],
+                    }
+                )
+            ]
+        ),
+    )
+    headers = {"X-Session-Id": sid}
+    assert (
+        client.post(
+            "/study/answer", headers=headers, json={"question": "Define HTTP", "marks": 3}
+        ).status_code
+        == 200
+    )
+    limited = client.post(
+        "/study/answer", headers=headers, json={"question": "Define HTTP", "marks": 3}
+    )
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers
+
+    budget = BudgetedLLM(_FakeStudyLLM(["a", "b"]), max_calls=1)
+    assert budget.complete("s", "u") == "a"
+    with pytest.raises(LLMBudgetExceededError):
+        budget.complete("s", "u")
 
 
 def test_study_flashcards_citation_validation_and_limit() -> None:

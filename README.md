@@ -220,6 +220,24 @@ uv run pytest -q
 uv run python scripts/ci_gate.py     # needs Qdrant and an index
 ```
 
+## Study assistant
+
+Session-scoped study tools built for uploaded lecture notes, slides, and question banks:
+
+- `POST /study/answer` — Generates marks-sized (`3`, `5`, or `10` marks) exam answers strictly from your uploaded documents with per-point citation validation, returning `status: "not_covered"` with `"Not covered in your notes."` whenever retrieval support or note coverage is insufficient.
+- `POST /study/bank` — Accepts pasted text or an uploaded file (`.pdf`, `.docx`, `.txt`, `.md`), parses up to 40 numbered or line-separated questions, and returns a coverage report (`covered`, `partial`, `not_covered`) using retrieval scores plus a single batched verifier call.
+- `POST /study/bank/answer` — Generates cited exam answers in batches of at most 5 questions per request so the UI can track progress within LLM call caps.
+- `POST /study/quiz` — Generates up to 10 multiple-choice questions (`easy`, `medium`, `hard`) and runs a verifier pass checking every answer option and explanation against its cited chunk, dropping unsupported items and reporting `dropped`.
+- `POST /study/flashcards` — Generates up to 20 citation-verified Q/A flashcards with browser `localStorage` spaced repetition (`1`, `3`, `7`, `14` days via `again`, `good`, `easy`).
+
+Environment variables in `.env` (see `.env.example`):
+
+- `STUDY_RATE_LIMIT_PER_MIN` (default `20`) — per-session sliding-window limit across `/study/*` routes.
+- `STUDY_MAX_LLM_CALLS` (default `10`) — hard cap on LLM completions per Study request.
+- `STUDY_MIN_VECTOR_SCORE` (default `0.30`) — minimum top cosine score required before invoking exam answer generation.
+
+In the web UI, switch the sidebar workspace to **Study** to use **Answer**, **Question bank** (including **"What my notes don't cover"** with one-click **Ask anyway** into chat), **Quiz**, and **Flashcards**, and export answers as Markdown (`.md`) or Save as PDF via browser print.
+
 ## Project layout
 
 ```
