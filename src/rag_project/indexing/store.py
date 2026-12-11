@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from threading import Lock
 from typing import Any, Protocol
 
 from qdrant_client import QdrantClient
@@ -22,11 +23,12 @@ from qdrant_client.models import (
     VectorParams,
 )
 
+from rag_project.cache import SessionBM25Cache
 from rag_project.config import get_settings
 from rag_project.ingestion.models import Chunk
 from rag_project.retrieval.bm25 import BM25Index
 from rag_project.retrieval.fusion import reciprocal_rank_fusion
-from rag_project.tracing import timed_stage
+from rag_project.tracing import record_stage_meta, timed_stage
 
 _QUESTION_SHORTHAND_RE = re.compile(r"\bq\.?\s*(\d+)\b", re.IGNORECASE)
 _OVERVIEW_QUERY_RE = re.compile(
@@ -83,6 +85,21 @@ def _build_filter(
     return Filter(must=list(conditions))
 
 
+_CLIENT_POOL_LOCK = Lock()
+_CLIENT_POOL: dict[tuple[str, str], QdrantClient] = {}
+
+
+def _get_shared_qdrant_client(url: str, api_key: str) -> QdrantClient:
+    """Reuse persistent HTTP QdrantClient instances per (url, api_key) pair."""
+    key = (url.rstrip("/"), api_key)
+    with _CLIENT_POOL_LOCK:
+        client = _CLIENT_POOL.get(key)
+        if client is None:
+            client = QdrantClient(url=url, api_key=api_key) if api_key else QdrantClient(url=url)
+            _CLIENT_POOL[key] = client
+        return client
+
+
 class QdrantStore:
     """Wraps a Qdrant collection for chunk storage and retrieval.
 
@@ -92,18 +109,23 @@ class QdrantStore:
     """
 
     def __init__(self, collection_name: str = "fastapi_docs") -> None:
-        """Initialise the store with a Qdrant client and collection name."""
+        """Initialise the store with a pooled Qdrant client and collection name."""
         settings = get_settings()
         self._collection_name = collection_name
+        self._bm25_cache = SessionBM25Cache()
         api_key = (
             settings.qdrant_api_key.get_secret_value()
             if settings.qdrant_api_key is not None
             else ""
         )
-        if api_key:
-            self._client = QdrantClient(url=settings.qdrant_url, api_key=api_key)
-        else:
-            self._client = QdrantClient(url=settings.qdrant_url)
+        self._client = _get_shared_qdrant_client(settings.qdrant_url, api_key)
+
+    def _get_bm25_cache(self) -> SessionBM25Cache:
+        cache = getattr(self, "_bm25_cache", None)
+        if cache is None:
+            cache = SessionBM25Cache()
+            self._bm25_cache = cache
+        return cache
 
     def ensure_collection(self, vector_size: int = 384) -> None:
         """Create the collection if missing and ensure keyword payload indexes."""
@@ -154,6 +176,9 @@ class QdrantStore:
         for start in range(0, len(points), _UPSERT_BATCH_SIZE):
             batch = points[start : start + _UPSERT_BATCH_SIZE]
             self._client.upsert(collection_name=self._collection_name, points=batch)
+
+        if extra_payload and extra_payload.get("session_id"):
+            self._get_bm25_cache().invalidate(str(extra_payload["session_id"]))
 
     def search(
         self,
@@ -238,6 +263,7 @@ class QdrantStore:
                 )
             ),
         )
+        self._get_bm25_cache().invalidate(session_id)
 
     def delete_session(self, session_id: str) -> None:
         """Delete all points belonging to ``session_id``."""
@@ -255,6 +281,7 @@ class QdrantStore:
                 )
             ),
         )
+        self._get_bm25_cache().invalidate(session_id)
 
     def all_chunks(self) -> list[Chunk]:
         """Load every stored chunk, sorted by chunk_id for determinism."""
@@ -333,11 +360,15 @@ class ScopedSearcher:
         session_id: str,
         doc_ids: list[str] | None = None,
         query_text: str | None = None,
+        bm25_cache: SessionBM25Cache | None = None,
     ) -> None:
         self._store = store
         self._session_id = session_id
         self._doc_ids = doc_ids
         self._query_text = query_text
+        self._bm25_cache: SessionBM25Cache | None = (
+            bm25_cache or getattr(store, "_bm25_cache", None)
+        )
 
     def search(
         self, query_vector: list[float], k: int, /
@@ -372,26 +403,43 @@ class ScopedSearcher:
                 doc_ids=self._doc_ids,
             )
 
-        def _run_bm25() -> tuple[list[Chunk], list[tuple[Chunk, float]]]:
-            chunks: list[Chunk] = list(session_chunks_fn(self._session_id, self._doc_ids))
-            if not chunks:
-                return [], []
+        def _run_bm25() -> tuple[list[Chunk], dict[str, Chunk], list[tuple[Chunk, float]]]:
             expanded = _expand_query_for_bm25(self._query_text or "")
-            with timed_stage("bm25_search", {"chunks": len(chunks)}) as rec_bm25:
-                kw_hits = BM25Index(chunks).search(expanded, k=candidate_k)
-                rec_bm25({"hits": len(kw_hits)})
-            return chunks, kw_hits
+            cached = (
+                self._bm25_cache.get(self._session_id, self._doc_ids)
+                if self._bm25_cache is not None
+                else None
+            )
+            if cached is not None:
+                chunks, bm25_index, cached_by_id = cached
+                record_stage_meta("bm25_cache_hit", True)
+                with timed_stage("bm25_search", {"chunks": len(chunks), "cache_hit": True}) as rec_bm25:
+                    kw_hits = bm25_index.search(expanded, k=candidate_k)
+                    rec_bm25({"hits": len(kw_hits), "cache_hit": True})
+                return chunks, cached_by_id, kw_hits
+
+            record_stage_meta("bm25_cache_hit", False)
+            chunks = list(session_chunks_fn(self._session_id, self._doc_ids))
+            if not chunks:
+                return [], {}, []
+            with timed_stage("bm25_search", {"chunks": len(chunks), "cache_hit": False}) as rec_bm25:
+                bm25_index = BM25Index(chunks)
+                if self._bm25_cache is not None:
+                    self._bm25_cache.set(
+                        self._session_id, self._doc_ids, chunks, bm25_index
+                    )
+                kw_hits = bm25_index.search(expanded, k=candidate_k)
+                rec_bm25({"hits": len(kw_hits), "cache_hit": False})
+            return chunks, {c.chunk_id: c for c in chunks}, kw_hits
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             fut_vec = pool.submit(ctx_vec.run, _run_vector)
             fut_bm25 = pool.submit(ctx_bm25.run, _run_bm25)
             vector_hits = fut_vec.result()
-            all_chunks, keyword_hits = fut_bm25.result()
+            all_chunks, by_id, keyword_hits = fut_bm25.result()
 
         if not all_chunks:
             return vector_hits[:k]
-
-        by_id = {c.chunk_id: c for c in all_chunks}
 
         with timed_stage("fusion") as rec_fuse:
             fused_ids = reciprocal_rank_fusion(

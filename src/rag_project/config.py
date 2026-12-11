@@ -73,6 +73,12 @@ class Settings(BaseSettings):
     rewrite_max_words: int = 12
     """Word-count ceiling for heuristic follow-up question rewriting."""
 
+    answer_cache_ttl_seconds: int = 300
+    """TTL in seconds for exact-answer caching (0 disables answer caching)."""
+
+    query_embed_cache_size: int = 256
+    """Maximum number of normalized query vectors kept in the LRU cache."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

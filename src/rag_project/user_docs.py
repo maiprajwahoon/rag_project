@@ -9,7 +9,7 @@ import re
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import Lock
 from typing import Annotated, Any, Protocol
@@ -26,6 +26,12 @@ from rag_project.api_models import (
     ChatResponse,
     DocumentSummary,
     UploadResponse,
+)
+from rag_project.cache import (
+    ExactAnswerCache,
+    QueryEmbeddingCache,
+    SessionBM25Cache,
+    fingerprint_session_docs,
 )
 from rag_project.config import get_settings
 from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
@@ -47,7 +53,12 @@ from rag_project.ingestion.extract import (
 from rag_project.ingestion.models import Chunk, Document
 from rag_project.rag import ChunkSearcher, RagService
 from rag_project.streaming import format_sse, stream_rag_events
-from rag_project.tracing import record_stage_metric, span, timed_stage
+from rag_project.tracing import (
+    record_stage_meta,
+    record_stage_metric,
+    span,
+    timed_stage,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +138,35 @@ class UserDocsRuntime:
     uploads_generator: Generator
     fastapi_generator: Generator
     fast_llm: LLMClient | None = None
+    bm25_cache: SessionBM25Cache = field(default_factory=SessionBM25Cache)
+    embed_cache: QueryEmbeddingCache | None = None
+    answer_cache: ExactAnswerCache | None = None
+
+    def __post_init__(self) -> None:
+        settings = get_settings()
+        if self.embed_cache is None:
+            self.embed_cache = QueryEmbeddingCache(
+                max_size=settings.query_embed_cache_size
+            )
+        if self.answer_cache is None:
+            self.answer_cache = ExactAnswerCache(
+                ttl_seconds=settings.answer_cache_ttl_seconds
+            )
+
+
+class _CachedQueryEmbedder:
+    """QueryEmbedder adapter backed by QueryEmbeddingCache."""
+
+    def __init__(self, runtime: UserDocsRuntime) -> None:
+        self._runtime = runtime
+
+    def embed_query(self, text: str, /) -> list[float]:
+        cache = self._runtime.embed_cache
+        if cache is None:
+            return self._runtime.embedder.embed_query(text)
+        vec, hit = cache.get_or_embed(text, self._runtime.embedder.embed_query)
+        record_stage_meta("embed_cache_hit", hit)
+        return vec
 
 
 def _fast_llm(runtime: UserDocsRuntime) -> LLMClient:
@@ -433,6 +473,7 @@ def upload_document(
                 runtime.user_store.delete_document(
                     session_id, str(replacing_doc["doc_id"])
                 )
+            runtime.bm25_cache.invalidate(session_id)
             record({"doc_id": doc_id, "chunks": len(chunks)})
     except HTTPException:
         raise
@@ -474,6 +515,7 @@ def delete_session_document(
     """Delete one document belonging to the caller's session."""
     try:
         runtime.user_store.delete_document(session_id, doc_id)
+        runtime.bm25_cache.invalidate(session_id)
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
@@ -488,6 +530,7 @@ def delete_entire_session(
     """Delete all uploaded documents belonging to the caller's session."""
     try:
         runtime.user_store.delete_session(session_id)
+        runtime.bm25_cache.invalidate(session_id)
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
@@ -521,17 +564,52 @@ def chat(
                 "question": request.question,
             },
         ) as record:
+            docs_fp = "fastapi"
             if request.workspace == "uploads":
                 docs = runtime.user_store.list_documents(session_id)
                 if not docs:
                     raise HTTPException(status_code=409, detail="no_documents")
+                docs_fp = fingerprint_session_docs(docs)
 
             max_rw = get_settings().rewrite_max_words
+            rewritten_used = needs_rewrite(
+                request.question, request.history, max_words=max_rw
+            )
             standalone_question = (
                 _rewrite_question(_fast_llm(runtime), request.question, request.history)
-                if needs_rewrite(request.question, request.history, max_words=max_rw)
+                if rewritten_used
                 else request.question
             )
+
+            settings = get_settings()
+            prompt_ver = (
+                runtime.uploads_generator._prompt.version
+                if request.workspace == "uploads"
+                else runtime.fastapi_generator._prompt.version
+            )
+            model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
+            ans_cache_key = (
+                ExactAnswerCache.build_key(
+                    docs_fingerprint=docs_fp,
+                    question=standalone_question,
+                    workspace=request.workspace,
+                    doc_ids=request.doc_ids if request.workspace == "uploads" else None,
+                    model=model_id,
+                    prompt_version=prompt_ver,
+                    mode=request.mode,
+                )
+                if not request.history or not rewritten_used
+                else None
+            )
+            if ans_cache_key is not None and runtime.answer_cache is not None:
+                cached_resp = runtime.answer_cache.get(ans_cache_key)
+                if isinstance(cached_resp, ChatResponse):
+                    record_stage_meta("answer_cache_hit", True)
+                    record({"cache_hit": True, "answer": cached_resp.answer})
+                    return cached_resp
+
+            record_stage_meta("answer_cache_hit", False)
+            query_embedder = _CachedQueryEmbedder(runtime)
 
             if request.workspace == "uploads":
                 use_exhaustive = request.mode == "exhaustive" or (
@@ -562,9 +640,10 @@ def chat(
                             session_id=session_id,
                             doc_ids=request.doc_ids,
                             query_text=standalone_question,
+                            bm25_cache=runtime.bm25_cache,
                         )
                         service = RagService(
-                            runtime.embedder,
+                            query_embedder,
                             searcher,
                             runtime.uploads_generator,
                             k=_UPLOADS_TOP_K,
@@ -579,9 +658,10 @@ def chat(
                         session_id=session_id,
                         doc_ids=request.doc_ids,
                         query_text=standalone_question,
+                        bm25_cache=runtime.bm25_cache,
                     )
                     service = RagService(
-                        runtime.embedder,
+                        query_embedder,
                         searcher,
                         runtime.uploads_generator,
                         k=_UPLOADS_TOP_K,
@@ -590,7 +670,7 @@ def chat(
                     result.search_mode = "hybrid"
             else:
                 service = RagService(
-                    runtime.embedder,
+                    query_embedder,
                     runtime.fastapi_store,
                     runtime.fastapi_generator,
                 )
@@ -616,7 +696,7 @@ def chat(
         logger.error("answer generation failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="answer generation failed") from exc
 
-    return ChatResponse(
+    response = ChatResponse(
         answer=result.answer,
         refused=result.refused,
         refusal_reason=result.refusal_reason,
@@ -635,6 +715,9 @@ def chat(
         groundedness_score=result.groundedness_score,
         search_mode=result.search_mode,
     )
+    if ans_cache_key is not None and runtime.answer_cache is not None:
+        runtime.answer_cache.set(ans_cache_key, response)
+    return response
 
 
 @router.post("/chat/stream")
@@ -655,6 +738,7 @@ def chat_stream(
             headers={"Retry-After": str(retry_after)},
         )
 
+    docs_fp = "fastapi"
     if request.workspace == "uploads":
         try:
             docs = runtime.user_store.list_documents(session_id)
@@ -665,6 +749,7 @@ def chat_stream(
             ) from exc
         if not docs:
             raise HTTPException(status_code=409, detail="no_documents")
+        docs_fp = fingerprint_session_docs(docs)
 
     def _event_iterator() -> Iterator[str]:
         try:
@@ -676,8 +761,12 @@ def chat_stream(
                     "question": request.question,
                 },
             ) as record:
-                max_rw = get_settings().rewrite_max_words
-                if needs_rewrite(request.question, request.history, max_words=max_rw):
+                settings = get_settings()
+                max_rw = settings.rewrite_max_words
+                rewritten_used = needs_rewrite(
+                    request.question, request.history, max_words=max_rw
+                )
+                if rewritten_used:
                     yield format_sse(
                         "status",
                         {"stage": "rewriting", "message": "Understanding question..."},
@@ -688,16 +777,42 @@ def chat_stream(
                 else:
                     standalone_question = request.question
 
+                model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
+                stream_key = (
+                    ExactAnswerCache.build_key(
+                        docs_fingerprint=docs_fp,
+                        question=standalone_question,
+                        workspace=request.workspace,
+                        doc_ids=request.doc_ids if request.workspace == "uploads" else None,
+                        model=model_id,
+                        prompt_version="uploads_stream_v1",
+                        mode="stream",
+                    )
+                    if not request.history or not rewritten_used
+                    else None
+                )
+                if stream_key is not None and runtime.answer_cache is not None:
+                    cached_frames = runtime.answer_cache.get(stream_key)
+                    if isinstance(cached_frames, list):
+                        record_stage_meta("answer_cache_hit", True)
+                        record_stage_metric("ttft", 0.1)
+                        record({"cache_hit": True, "events": len(cached_frames)})
+                        for frame in cached_frames:
+                            yield str(frame)
+                        return
+
+                record_stage_meta("answer_cache_hit", False)
                 yield format_sse(
                     "status",
                     {"stage": "searching", "message": "Searching your documents..."},
                 )
+                query_embedder = _CachedQueryEmbedder(runtime)
 
                 if request.workspace == "uploads":
                     with timed_stage(
                         "embed_query", {"question_len": len(standalone_question)}
                     ) as rec_emb:
-                        vector = runtime.embedder.embed_query(standalone_question)
+                        vector = query_embedder.embed_query(standalone_question)
                         rec_emb({"dim": len(vector)})
 
                     searcher = ScopedSearcher(
@@ -705,6 +820,7 @@ def chat_stream(
                         session_id=session_id,
                         doc_ids=request.doc_ids,
                         query_text=standalone_question,
+                        bm25_cache=runtime.bm25_cache,
                     )
                     hits = searcher.search(vector, _UPLOADS_TOP_K)
                     chunks = [c for c, _ in hits]
@@ -716,7 +832,7 @@ def chat_stream(
                     with timed_stage(
                         "embed_query", {"question_len": len(standalone_question)}
                     ) as rec_emb:
-                        vector = runtime.embedder.embed_query(standalone_question)
+                        vector = query_embedder.embed_query(standalone_question)
                         rec_emb({"dim": len(vector)})
                     with timed_stage("vector_search", {"k": 5}) as rec_vec:
                         hits = runtime.fastapi_store.search(vector, 5)
@@ -739,7 +855,9 @@ def chat_stream(
                 ):
                     collected_out.append(frame)
                     yield frame
-                record({"events": len(collected_out)})
+                if stream_key is not None and runtime.answer_cache is not None and collected_out:
+                    runtime.answer_cache.set(stream_key, collected_out)
+                record({"cache_hit": False, "events": len(collected_out)})
         except ResponseHandlingException as exc:
             logger.error("vector store unavailable: %s", type(exc).__name__)
             yield format_sse(
