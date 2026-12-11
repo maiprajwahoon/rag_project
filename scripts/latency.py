@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fastapi import HTTPException
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from rag_project.api_models import ChatMessage, ChatRequest
@@ -210,7 +211,174 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="Optional path to save raw JSON summary metrics.",
     )
+    parser.add_argument(
+        "--compare-models",
+        nargs="+",
+        default=None,
+        help="Benchmark multiple candidate Gemini models on the 30 fixed questions.",
+    )
+    parser.add_argument(
+        "--models-out",
+        default="eval/latency/models.md",
+        help="Output markdown path for --compare-models comparison table.",
+    )
+    parser.add_argument(
+        "--thinking-budget",
+        type=int,
+        default=0,
+        help="Thinking token budget passed to GeminiClient during benchmarking.",
+    )
+    parser.add_argument(
+        "--max-output-tokens",
+        type=int,
+        default=1024,
+        help="Max output tokens passed to GeminiClient during benchmarking.",
+    )
+    parser.add_argument(
+        "--pace-seconds",
+        type=float,
+        default=4.2,
+        help="Delay between calls in --compare-models (excluded from measured latency) to respect 15 RPM.",
+    )
     return parser.parse_args()
+
+
+_MODELS_CACHE_PATH = Path("eval/cache/models_bench.json")
+
+
+def _load_models_cache() -> dict[str, dict[str, object]]:
+    if not _MODELS_CACHE_PATH.exists():
+        return {}
+    return json.loads(_MODELS_CACHE_PATH.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+
+def _save_models_cache(cache: dict[str, dict[str, object]]) -> None:
+    _MODELS_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _MODELS_CACHE_PATH.write_text(json.dumps(cache, indent=2), encoding="utf-8")
+
+
+def _benchmark_single_model(
+    model_name: str,
+    cases: list[LatencyCase],
+    user_store: QdrantStore,
+    embedder: Embedder,
+    session_id: str,
+    limiter: SessionRateLimiter,
+    thinking_budget: int | None,
+    max_output_tokens: int | None,
+    pace_seconds: float,
+) -> dict[str, float | str]:
+    llm = GeminiClient(
+        model=model_name,
+        thinking_budget=thinking_budget,
+        max_output_tokens=max_output_tokens,
+    )
+    runtime = UserDocsRuntime(
+        embedder=embedder,
+        user_store=user_store,
+        fastapi_store=user_store,
+        llm=llm,
+        uploads_generator=Generator(
+            llm, prompt=load_prompt("uploads_v2"), refusal_text=UPLOADS_REFUSAL_TEXT
+        ),
+        fastapi_generator=Generator(llm),
+        fast_llm=llm,
+    )
+    cache = _load_models_cache()
+    totals: list[float] = []
+    gen_times: list[float] = []
+    valid_citations = 0
+    answered = 0
+    support_scores: list[float] = []
+    unanswerable_ids = {f"b{i}" for i in range(34, 41)}
+    unans_total = 0
+    unans_refused = 0
+
+    for idx, case in enumerate(cases, start=1):
+        cache_key = f"{model_name}::{case.id}"
+        if cache_key in cache:
+            rec = cache[cache_key]
+            dt_ms = float(str(rec["dt_ms"]))
+            gen_ms = float(str(rec["gen_ms"]))
+            refused = bool(rec["refused"])
+            valid_cit = bool(rec["valid_cit"])
+            support = rec["support"]
+            print(f"[{model_name} {idx}/{len(cases)}] {case.id}: cached ({dt_ms:.0f}ms)")
+        else:
+            try:
+                with capture_stage_timings() as bucket:
+                    t0 = time.perf_counter()
+                    res = chat(
+                        ChatRequest(
+                            question=case.question,
+                            workspace="uploads",
+                            history=case.history,
+                            mode="auto",
+                        ),
+                        session_id=session_id,
+                        runtime=runtime,
+                        limiter=limiter,
+                    )
+                    dt_ms = (time.perf_counter() - t0) * 1000.0
+            except HTTPException as exc:
+                print(f"[{model_name} {idx}/{len(cases)}] {case.id}: ERROR {exc.status_code} ({exc.detail})")
+                return {
+                    "model": model_name,
+                    "p50_ms": "n/a",
+                    "p95_ms": "n/a",
+                    "gen_p50_ms": "n/a",
+                    "citation_validity": f"err@{idx}/{len(cases)} ({exc.detail})",
+                    "avg_support_score": "n/a",
+                    "unans_refusal": "n/a",
+                }
+            gen_ms = bucket.timings_ms.get("generate", 0.0)
+            refused = res.refused
+            valid_cit = bool(
+                res.citations and all(c.chunk_id and c.text for c in res.citations)
+            )
+            support = res.groundedness_score
+            cache[cache_key] = {
+                "dt_ms": round(dt_ms, 1),
+                "gen_ms": round(gen_ms, 1),
+                "refused": refused,
+                "valid_cit": valid_cit,
+                "support": support,
+            }
+            _save_models_cache(cache)
+            print(
+                f"[{model_name} {idx}/{len(cases)}] {case.id}: "
+                f"{dt_ms:.0f}ms refused={refused} support={support}"
+            )
+            if pace_seconds > 0 and idx < len(cases):
+                # Extra pause after exhaustive/multi-call turns so we stay under 15 RPM
+                extra = pace_seconds * 2.0 if res.search_mode == "exhaustive" else pace_seconds
+                time.sleep(extra)
+
+        totals.append(dt_ms)
+        gen_times.append(gen_ms)
+        if case.id in unanswerable_ids:
+            unans_total += 1
+            if refused:
+                unans_refused += 1
+        if not refused:
+            answered += 1
+            if valid_cit:
+                valid_citations += 1
+            if isinstance(support, (int, float)):
+                support_scores.append(float(support))
+
+    cit_rate = (valid_citations / answered * 100.0) if answered else 0.0
+    avg_support = sum(support_scores) / len(support_scores) if support_scores else 0.0
+    ref_rate = (unans_refused / unans_total * 100.0) if unans_total else 0.0
+    return {
+        "model": model_name,
+        "p50_ms": round(percentile(totals, 50.0), 1),
+        "p95_ms": round(percentile(totals, 95.0), 1),
+        "gen_p50_ms": round(percentile(gen_times, 50.0), 1),
+        "citation_validity": f"{cit_rate:.1f}%",
+        "avg_support_score": f"{avg_support:.3f}",
+        "unans_refusal": f"{ref_rate:.1f}%",
+    }
 
 
 def main() -> int:
@@ -226,7 +394,64 @@ def main() -> int:
     session_id = str(uuid.uuid4())
     user_store = QdrantStore(collection_name=f"latency_{uuid.uuid4().hex[:8]}")
     embedder = Embedder()
-    llm = GeminiClient(model=args.model)
+    limiter = _UnlimitedRateLimiter()
+    cases = build_fixed_cases()
+
+    if args.compare_models:
+        rows: list[dict[str, float | str]] = []
+        try:
+            print(f"[setup] Indexing 3 docs into temp session {session_id[:8]}...")
+            _index_docs(user_store, embedder, session_id)
+            for model_name in args.compare_models:
+                rows.append(
+                    _benchmark_single_model(
+                        model_name,
+                        cases,
+                        user_store,
+                        embedder,
+                        session_id,
+                        limiter,
+                        args.thinking_budget,
+                        args.max_output_tokens,
+                        args.pace_seconds,
+                    )
+                )
+        finally:
+            try:
+                user_store.delete_session(session_id)
+                user_store._client.delete_collection(user_store._collection_name)
+            except (ResponseHandlingException, OSError) as exc:
+                print(f"[cleanup] warning: {exc}")
+
+        date_str = datetime.now(UTC).strftime("%Y-%m-%d")
+        commit_hash = _git_commit_short()
+        lines = [
+            "# Gemini Model Tiering Benchmark (30 fixed questions)",
+            "",
+            f"- **Date**: {date_str}",
+            f"- **Commit**: `{commit_hash}`",
+            f"- **Config**: `thinking_budget={args.thinking_budget}`, `max_output_tokens={args.max_output_tokens}`",
+            "",
+            "| Model | Total p50 (ms) | Total p95 (ms) | Generate p50 (ms) | Citation validity | Avg support score | Unanswerable refusal |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for r in rows:
+            lines.append(
+                f"| `{r['model']}` | {r['p50_ms']} | {r['p95_ms']} | {r['gen_p50_ms']} "
+                f"| {r['citation_validity']} | {r['avg_support_score']} | {r['unans_refusal']} |"
+            )
+        lines.append("")
+        models_path = Path(args.models_out)
+        models_path.parent.mkdir(parents=True, exist_ok=True)
+        models_path.write_text("\n".join(lines), encoding="utf-8")
+        print(f"Wrote {models_path}")
+        return 0
+
+    llm = GeminiClient(
+        model=args.model,
+        thinking_budget=args.thinking_budget,
+        max_output_tokens=args.max_output_tokens,
+    )
     runtime = UserDocsRuntime(
         embedder=embedder,
         user_store=user_store,
@@ -236,9 +461,8 @@ def main() -> int:
             llm, prompt=load_prompt("uploads_v2"), refusal_text=UPLOADS_REFUSAL_TEXT
         ),
         fastapi_generator=Generator(llm),
+        fast_llm=llm,
     )
-    limiter = _UnlimitedRateLimiter()
-    cases = build_fixed_cases()
     samples: list[dict[str, float]] = []
 
     try:

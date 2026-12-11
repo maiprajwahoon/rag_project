@@ -279,7 +279,8 @@ async def study_bank(
                 top_score = max((score for _, score in raw_hits), default=0.0)
                 retrieved.append(([c for c, _ in raw_hits], top_score))
 
-            budget_llm = BudgetedLLM(runtime.llm, settings.study_max_llm_calls)
+            fast = runtime.fast_llm or runtime.llm
+            budget_llm = BudgetedLLM(fast, settings.study_max_llm_calls)
             report = assess_question_bank(
                 questions,
                 retrieved,
@@ -390,11 +391,15 @@ def study_quiz(
                 runtime, session_id, request.doc_ids, limit=24
             )
             budget_llm = BudgetedLLM(runtime.llm, settings.study_max_llm_calls)
+            verify_budget_llm = BudgetedLLM(
+                runtime.fast_llm or runtime.llm, settings.study_max_llm_calls
+            )
             result = generate_study_quiz(
                 n=request.n,
                 difficulty=request.difficulty,
                 chunks=chunks,
                 llm=budget_llm,
+                verify_llm=verify_budget_llm,
             )
             record(
                 {
@@ -436,7 +441,8 @@ def study_flashcards(
             chunks = _collect_study_chunks(
                 runtime, session_id, request.doc_ids, limit=30
             )
-            budget_llm = BudgetedLLM(runtime.llm, settings.study_max_llm_calls)
+            fast = runtime.fast_llm or runtime.llm
+            budget_llm = BudgetedLLM(fast, settings.study_max_llm_calls)
             result = generate_study_flashcards(
                 n=request.n,
                 chunks=chunks,

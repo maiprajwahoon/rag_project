@@ -58,6 +58,18 @@ class Settings(BaseSettings):
     study_min_vector_score: float = 0.30
     """Minimum cosine similarity score required before generating a Study answer."""
 
+    llm_model_answer: str = "gemini-3.5-flash-lite"
+    """Primary Gemini model for grounded answer generation."""
+
+    llm_model_fast: str = "gemini-3.5-flash-lite"
+    """Fast/lightweight Gemini model for rewriting, verification, and self-tests."""
+
+    llm_thinking_budget: int = 0
+    """Reasoning token budget where supported (0 disables thinking for lower latency)."""
+
+    llm_max_output_tokens: int = 1024
+    """Maximum output tokens requested per generation call."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

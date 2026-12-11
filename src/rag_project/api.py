@@ -37,12 +37,25 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
 
     settings = get_settings()
     embedder = Embedder()
-    llm = TracedLLM(GeminiClient())
+    answer_llm = TracedLLM(
+        GeminiClient(
+            model=settings.llm_model_answer,
+            thinking_budget=settings.llm_thinking_budget,
+            max_output_tokens=settings.llm_max_output_tokens,
+        )
+    )
+    fast_llm = TracedLLM(
+        GeminiClient(
+            model=settings.llm_model_fast,
+            thinking_budget=settings.llm_thinking_budget,
+            max_output_tokens=min(settings.llm_max_output_tokens, 512),
+        )
+    )
     fastapi_store = QdrantStore()
     user_store = QdrantStore(collection_name=settings.user_collection)
-    fastapi_generator = Generator(llm)
+    fastapi_generator = Generator(answer_llm)
     uploads_generator = Generator(
-        llm,
+        answer_llm,
         prompt=load_prompt("uploads_v2"),
         refusal_text=UPLOADS_REFUSAL_TEXT,
     )
@@ -51,9 +64,10 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
         embedder=embedder,
         user_store=user_store,
         fastapi_store=fastapi_store,
-        llm=llm,
+        llm=answer_llm,
         uploads_generator=uploads_generator,
         fastapi_generator=fastapi_generator,
+        fast_llm=fast_llm,
     )
     return service, user_docs_runtime
 

@@ -40,7 +40,7 @@ from rag_project.ingestion.extract import (
 )
 from rag_project.ingestion.models import Chunk, Document
 from rag_project.rag import ChunkSearcher, RagService
-from rag_project.tracing import span, timed_stage
+from rag_project.tracing import record_stage_metric, span, timed_stage
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +119,11 @@ class UserDocsRuntime:
     llm: LLMClient
     uploads_generator: Generator
     fastapi_generator: Generator
+    fast_llm: LLMClient | None = None
+
+
+def _fast_llm(runtime: UserDocsRuntime) -> LLMClient:
+    return runtime.fast_llm or runtime.llm
 
 
 class SessionRateLimiter:
@@ -455,7 +460,7 @@ def chat(
                     raise HTTPException(status_code=409, detail="no_documents")
 
             standalone_question = (
-                _rewrite_question(runtime.llm, request.question, request.history)
+                _rewrite_question(_fast_llm(runtime), request.question, request.history)
                 if request.history
                 else request.question
             )
@@ -472,12 +477,17 @@ def chat(
                         session_id, request.doc_ids
                     )
                     if len(all_chunks) > _UPLOADS_TOP_K:
-                        result = exhaustive_answer(
-                            standalone_question,
-                            all_chunks,
-                            runtime.llm,
-                            runtime.uploads_generator,
-                        )
+                        with timed_stage("generate", {"exhaustive": len(all_chunks)}):
+                            t_ex = time.perf_counter()
+                            result = exhaustive_answer(
+                                standalone_question,
+                                all_chunks,
+                                _fast_llm(runtime),
+                                runtime.uploads_generator,
+                            )
+                            record_stage_metric(
+                                "ttft", (time.perf_counter() - t_ex) * 1000.0
+                            )
                     else:
                         searcher: ChunkSearcher = ScopedSearcher(
                             runtime.user_store,

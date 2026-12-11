@@ -452,6 +452,7 @@ def generate_study_quiz(
     chunks: Sequence[Chunk],
     llm: LLMClient,
     *,
+    verify_llm: LLMClient | None = None,
     quiz_prompt: PromptConfig | None = None,
     verify_prompt: PromptConfig | None = None,
 ) -> StudyQuizResponse:
@@ -530,7 +531,8 @@ def generate_study_quiz(
             f"  Cited excerpts:\n{excerpts}"
         )
 
-    verify_reply = llm.complete(
+    verifier = verify_llm or llm
+    verify_reply = verifier.complete(
         v_cfg.system,
         v_cfg.user_template.format(items_block="\n\n".join(verify_blocks)),
     )
