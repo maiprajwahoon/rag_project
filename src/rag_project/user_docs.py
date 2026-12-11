@@ -55,6 +55,7 @@ from rag_project.generation.generator import (
 from rag_project.generation.verifier import compute_groundedness
 from rag_project.indexing.store import ScopedSearcher
 from rag_project.ingestion.chunker import chunk_documents
+from rag_project.ingestion.contextual import build_contextual_texts
 from rag_project.ingestion.extract import (
     SUPPORTED_EXTENSIONS,
     ExtractionError,
@@ -63,6 +64,11 @@ from rag_project.ingestion.extract import (
 )
 from rag_project.ingestion.models import Chunk, Document
 from rag_project.rag import ChunkSearcher, RagService
+from rag_project.retrieval.techniques import (
+    LazyReranker,
+    decompose_question,
+    fuse_subquery_results,
+)
 from rag_project.streaming import format_sse, stream_rag_events
 from rag_project.tracing import (
     record_stage_meta,
@@ -221,6 +227,7 @@ class UserDocsRuntime:
     embed_cache: QueryEmbeddingCache | None = None
     answer_cache: ExactAnswerCache | None = None
     indexing_tracker: IndexingTracker = field(default_factory=IndexingTracker)
+    reranker: LazyReranker = field(default_factory=LazyReranker)
 
     def __post_init__(self) -> None:
         settings = get_settings()
@@ -502,7 +509,12 @@ def _run_index_pipeline(
             raise ExtractionError("Document produced no usable text chunks.")
         _mark("processing", 65, chunks=len(chunks))
 
-        vectors = runtime.embedder.embed_documents([c.text for c in chunks])
+        texts_to_embed = (
+            build_contextual_texts(chunks)
+            if settings.enable_contextual_prefix
+            else [c.text for c in chunks]
+        )
+        vectors = runtime.embedder.embed_documents(texts_to_embed)
         _mark("processing", 85, chunks=len(chunks))
 
         extra_payload: dict[str, object] = {
@@ -839,6 +851,56 @@ def delete_entire_session(
     return {"status": "deleted", "session_id": session_id}
 
 
+def _build_uploads_searcher(
+    runtime: UserDocsRuntime,
+    *,
+    session_id: str,
+    doc_ids: list[str] | None,
+    question: str,
+) -> ChunkSearcher:
+    """Construct ScopedSearcher wired with active Settings quality flags."""
+    settings = get_settings()
+    base = ScopedSearcher(
+        runtime.user_store,
+        session_id=session_id,
+        doc_ids=doc_ids,
+        query_text=question,
+        bm25_cache=runtime.bm25_cache,
+        reranker=runtime.reranker if settings.enable_reranker else None,
+        enable_mmr=settings.enable_mmr,
+        enable_parent_child=settings.enable_parent_child,
+        contextual_prefix=settings.enable_contextual_prefix,
+    )
+    if not settings.enable_query_decomposition:
+        return base
+
+    sub_queries = decompose_question(question, _fast_llm(runtime))
+    if len(sub_queries) <= 1:
+        return base
+
+    class _DecomposedSearcher:
+        def search(self, _primary_vector: list[float], k: int, /) -> list[tuple[Chunk, float]]:
+            embedder = _CachedQueryEmbedder(runtime)
+            hit_lists: list[list[tuple[Chunk, float]]] = []
+            for sq in sub_queries:
+                sq_searcher = ScopedSearcher(
+                    runtime.user_store,
+                    session_id=session_id,
+                    doc_ids=doc_ids,
+                    query_text=sq,
+                    bm25_cache=runtime.bm25_cache,
+                    reranker=runtime.reranker if settings.enable_reranker else None,
+                    enable_mmr=settings.enable_mmr,
+                    enable_parent_child=settings.enable_parent_child,
+                    contextual_prefix=settings.enable_contextual_prefix,
+                )
+                sq_vec = embedder.embed_query(sq)
+                hit_lists.append(sq_searcher.search(sq_vec, k))
+            return fuse_subquery_results(hit_lists, k=k)
+
+    return _DecomposedSearcher()
+
+
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     request: ChatRequest,
@@ -937,12 +999,11 @@ def chat(
                                 "ttft", (time.perf_counter() - t_ex) * 1000.0
                             )
                     else:
-                        searcher: ChunkSearcher = ScopedSearcher(
-                            runtime.user_store,
+                        searcher: ChunkSearcher = _build_uploads_searcher(
+                            runtime,
                             session_id=session_id,
                             doc_ids=request.doc_ids,
-                            query_text=standalone_question,
-                            bm25_cache=runtime.bm25_cache,
+                            question=standalone_question,
                         )
                         service = RagService(
                             query_embedder,
@@ -955,12 +1016,11 @@ def chat(
                             "exhaustive" if request.mode == "exhaustive" else "hybrid"
                         )
                 else:
-                    searcher = ScopedSearcher(
-                        runtime.user_store,
+                    searcher = _build_uploads_searcher(
+                        runtime,
                         session_id=session_id,
                         doc_ids=request.doc_ids,
-                        query_text=standalone_question,
-                        bm25_cache=runtime.bm25_cache,
+                        question=standalone_question,
                     )
                     service = RagService(
                         query_embedder,
@@ -1117,14 +1177,13 @@ def chat_stream(
                         vector = query_embedder.embed_query(standalone_question)
                         rec_emb({"dim": len(vector)})
 
-                    searcher = ScopedSearcher(
-                        runtime.user_store,
+                    stream_searcher = _build_uploads_searcher(
+                        runtime,
                         session_id=session_id,
                         doc_ids=request.doc_ids,
-                        query_text=standalone_question,
-                        bm25_cache=runtime.bm25_cache,
+                        question=standalone_question,
                     )
-                    hits = searcher.search(vector, _UPLOADS_TOP_K)
+                    hits = stream_searcher.search(vector, _UPLOADS_TOP_K)
                     chunks = [c for c, _ in hits]
                     scores = [s for _, s in hits]
                     fallback_gen = runtime.uploads_generator

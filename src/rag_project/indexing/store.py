@@ -28,6 +28,7 @@ from rag_project.config import get_settings
 from rag_project.ingestion.models import Chunk
 from rag_project.retrieval.bm25 import BM25Index
 from rag_project.retrieval.fusion import reciprocal_rank_fusion
+from rag_project.retrieval.techniques import expand_parent_child, mmr_diversify
 from rag_project.tracing import record_stage_meta, timed_stage
 
 _QUESTION_SHORTHAND_RE = re.compile(r"\bq\.?\s*(\d+)\b", re.IGNORECASE)
@@ -353,6 +354,16 @@ def _expand_query_for_bm25(query: str) -> str:
     )
 
 
+class _ScopedReranker(Protocol):
+    """Minimal reranker interface required by ScopedSearcher."""
+
+    def rerank(
+        self, query: str, chunks: Sequence[Chunk], top_k: int = 5
+    ) -> list[tuple[Chunk, float]]:
+        """Rerank candidate chunks for a query."""
+        ...
+
+
 class ScopedSearcher:
     """ChunkSearcher adapter that scopes searches to a session and optional doc IDs."""
 
@@ -363,6 +374,11 @@ class ScopedSearcher:
         doc_ids: list[str] | None = None,
         query_text: str | None = None,
         bm25_cache: SessionBM25Cache | None = None,
+        *,
+        reranker: _ScopedReranker | None = None,
+        enable_mmr: bool = False,
+        enable_parent_child: bool = False,
+        contextual_prefix: bool | None = None,
     ) -> None:
         self._store = store
         self._session_id = session_id
@@ -371,6 +387,10 @@ class ScopedSearcher:
         self._bm25_cache: SessionBM25Cache | None = (
             bm25_cache or getattr(store, "_bm25_cache", None)
         )
+        self._reranker = reranker
+        self._enable_mmr = enable_mmr
+        self._enable_parent_child = enable_parent_child
+        self._contextual_prefix = contextual_prefix
 
     def search(
         self, query_vector: list[float], k: int, /
@@ -384,7 +404,12 @@ class ScopedSearcher:
                 doc_ids=self._doc_ids,
             )
 
-        candidate_k = max(k * 2, 15)
+        candidate_k = max(k * 2, 20 if (self._reranker or self._enable_mmr) else 15)
+        use_ctx = (
+            get_settings().enable_contextual_prefix
+            if self._contextual_prefix is None
+            else self._contextual_prefix
+        )
         session_chunks_fn = getattr(self._store, "session_chunks", None)
         if not callable(session_chunks_fn):
             return self._store.search(
@@ -425,7 +450,7 @@ class ScopedSearcher:
             if not chunks:
                 return [], {}, []
             with timed_stage("bm25_search", {"chunks": len(chunks), "cache_hit": False}) as rec_bm25:
-                bm25_index = BM25Index(chunks)
+                bm25_index = BM25Index(chunks, use_contextual_prefix=use_ctx)
                 if self._bm25_cache is not None:
                     self._bm25_cache.set(
                         self._session_id, self._doc_ids, chunks, bm25_index
@@ -463,6 +488,21 @@ class ScopedSearcher:
                 if chunk.chunk_id not in seen:
                     prioritized.append((chunk, score))
                     seen.add(chunk.chunk_id)
-            return prioritized[:k]
+            merged = prioritized
+
+        if self._reranker is not None:
+            rerank_k = candidate_k if self._enable_mmr else k
+            with timed_stage("rerank", {"candidates": min(len(merged), candidate_k)}):
+                merged = self._reranker.rerank(
+                    self._query_text,
+                    [c for c, _ in merged[:candidate_k]],
+                    rerank_k,
+                )
+
+        if self._enable_mmr:
+            merged = mmr_diversify(merged, k=k)
+
+        if self._enable_parent_child:
+            merged = expand_parent_child(merged, all_chunks, k=k)
 
         return merged[:k]

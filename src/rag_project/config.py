@@ -88,6 +88,21 @@ class Settings(BaseSettings):
     bg_index_threshold_bytes: int = 262_144
     """Byte threshold above which uploads are indexed in a background task."""
 
+    enable_contextual_prefix: bool = False
+    """Prepend document/section/context lines when indexing chunks."""
+
+    enable_reranker: bool = False
+    """Lazily enable cross-encoder reranking during retrieval."""
+
+    enable_parent_child: bool = False
+    """Expand retrieved chunks with immediate neighbor chunks from the same doc."""
+
+    enable_query_decomposition: bool = False
+    """Decompose flagged multi-hop questions into sub-queries before retrieval."""
+
+    enable_mmr: bool = False
+    """Apply Maximal Marginal Relevance diversification to retrieved chunks."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
