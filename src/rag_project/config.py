@@ -70,6 +70,9 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = 1024
     """Maximum output tokens requested per generation call."""
 
+    rewrite_max_words: int = 12
+    """Word-count ceiling for heuristic follow-up question rewriting."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

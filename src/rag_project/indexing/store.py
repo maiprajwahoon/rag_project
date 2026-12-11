@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Any, Protocol
 
 from qdrant_client import QdrantClient
@@ -350,25 +352,45 @@ class ScopedSearcher:
             )
 
         candidate_k = max(k * 2, 15)
-        vector_hits = self._store.search(
-            query_vector,
-            candidate_k,
-            session_id=self._session_id,
-            doc_ids=self._doc_ids,
-        )
-
         session_chunks_fn = getattr(self._store, "session_chunks", None)
         if not callable(session_chunks_fn):
-            return vector_hits[:k]
+            return self._store.search(
+                query_vector,
+                candidate_k,
+                session_id=self._session_id,
+                doc_ids=self._doc_ids,
+            )[:k]
 
-        all_chunks: list[Chunk] = session_chunks_fn(self._session_id, self._doc_ids)
+        ctx_vec = copy_context()
+        ctx_bm25 = copy_context()
+
+        def _run_vector() -> list[tuple[Chunk, float]]:
+            return self._store.search(
+                query_vector,
+                candidate_k,
+                session_id=self._session_id,
+                doc_ids=self._doc_ids,
+            )
+
+        def _run_bm25() -> tuple[list[Chunk], list[tuple[Chunk, float]]]:
+            chunks: list[Chunk] = list(session_chunks_fn(self._session_id, self._doc_ids))
+            if not chunks:
+                return [], []
+            expanded = _expand_query_for_bm25(self._query_text or "")
+            with timed_stage("bm25_search", {"chunks": len(chunks)}) as rec_bm25:
+                kw_hits = BM25Index(chunks).search(expanded, k=candidate_k)
+                rec_bm25({"hits": len(kw_hits)})
+            return chunks, kw_hits
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_vec = pool.submit(ctx_vec.run, _run_vector)
+            fut_bm25 = pool.submit(ctx_bm25.run, _run_bm25)
+            vector_hits = fut_vec.result()
+            all_chunks, keyword_hits = fut_bm25.result()
+
         if not all_chunks:
             return vector_hits[:k]
 
-        expanded = _expand_query_for_bm25(self._query_text)
-        with timed_stage("bm25_search", {"chunks": len(all_chunks)}) as rec_bm25:
-            keyword_hits = BM25Index(all_chunks).search(expanded, k=candidate_k)
-            rec_bm25({"hits": len(keyword_hits)})
         by_id = {c.chunk_id: c for c in all_chunks}
 
         with timed_stage("fusion") as rec_fuse:

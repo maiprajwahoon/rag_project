@@ -213,6 +213,66 @@ def _extract_title(markdown_text: str, fallback: str) -> str:
     return fallback
 
 
+_FOLLOWUP_PRONOUNS = frozenset(
+    {
+        "it",
+        "its",
+        "they",
+        "them",
+        "their",
+        "theirs",
+        "he",
+        "she",
+        "his",
+        "her",
+        "this",
+        "that",
+        "these",
+        "those",
+        "there",
+        "same",
+        "former",
+        "latter",
+        "above",
+        "both",
+        "either",
+        "ones",
+    }
+)
+_CONTINUATION_PREFIXES = ("what about", "how about", "and ")
+_ELLIPTICAL_SHORT = frozenset(
+    {"why?", "when?", "where?", "explain more", "tell me more", "more details"}
+)
+_MID_ENTITY_RE = re.compile(r"\b[A-Z][a-z0-9]{2,}\b|\b[A-Z]{2,}[-\dA-Za-z]*\b")
+
+
+def needs_rewrite(
+    question: str,
+    history: Sequence[ChatMessage],
+    *,
+    max_words: int = 12,
+) -> bool:
+    """Return True iff history exists and the question looks like a follow-up."""
+    if not history:
+        return False
+    stripped = question.strip()
+    if not stripped:
+        return False
+    lower = stripped.lower()
+    if any(lower.startswith(prefix) for prefix in _CONTINUATION_PREFIXES):
+        return True
+    words = re.findall(r"[a-zA-Z0-9'-]+", stripped)
+    if len(words) > max_words:
+        return False
+    tokens = [w.lower() for w in words]
+    tail_text = stripped[len(words[0]) :] if words else stripped
+    has_named_entity = bool(_MID_ENTITY_RE.search(tail_text))
+    has_pronoun = any(t in _FOLLOWUP_PRONOUNS for t in tokens)
+    if has_named_entity and not has_pronoun:
+        return False
+    return has_pronoun or len(words) <= 4 or lower in _ELLIPTICAL_SHORT
+
+
 def _rewrite_question(
     llm: LLMClient,
     question: str,
@@ -466,9 +526,10 @@ def chat(
                 if not docs:
                     raise HTTPException(status_code=409, detail="no_documents")
 
+            max_rw = get_settings().rewrite_max_words
             standalone_question = (
                 _rewrite_question(_fast_llm(runtime), request.question, request.history)
-                if request.history
+                if needs_rewrite(request.question, request.history, max_words=max_rw)
                 else request.question
             )
 
@@ -615,7 +676,8 @@ def chat_stream(
                     "question": request.question,
                 },
             ) as record:
-                if request.history:
+                max_rw = get_settings().rewrite_max_words
+                if needs_rewrite(request.question, request.history, max_words=max_rw):
                     yield format_sse(
                         "status",
                         {"stage": "rewriting", "message": "Understanding question..."},
