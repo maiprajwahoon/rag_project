@@ -9,7 +9,7 @@ from rag_project.ingestion.models import Chunk
 from rag_project.rag import ChunkSearcher, QueryEmbedder
 from rag_project.retrieval.fusion import reciprocal_rank_fusion
 
-Mode = Literal["vector", "hybrid", "hybrid_rerank"]
+Mode = Literal["vector", "bm25", "hybrid", "hybrid_rerank"]
 
 
 class KeywordSearcher(Protocol):
@@ -57,6 +57,8 @@ class HybridRetriever:
         """Return the top-k (chunk, score) pairs for the chosen mode."""
         if mode == "hybrid_rerank" and self._reranker is None:
             raise ValueError("hybrid_rerank mode needs a reranker")
+        if mode == "bm25":
+            return self._keyword.search(query, self._k)
         vector = self._embedder.embed_query(query)
         width = self._k if mode == "vector" else self._candidate_k
         vector_hits = self._store.search(vector, width)

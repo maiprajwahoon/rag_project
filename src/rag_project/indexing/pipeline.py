@@ -5,6 +5,7 @@ from pathlib import Path
 from rag_project.indexing.embedder import Embedder
 from rag_project.indexing.store import QdrantStore
 from rag_project.ingestion.chunker import chunk_documents
+from rag_project.ingestion.contextual import ChunkContextCache, build_contextual_texts
 from rag_project.ingestion.loader import load_documents
 
 _VECTOR_SIZE = 384
@@ -14,6 +15,10 @@ def build_index(
     docs_root: Path,
     docs_src_root: Path | None = None,
     collection_name: str = "fastapi_docs",
+    *,
+    contextual_prefix: bool = False,
+    embedder: Embedder | None = None,
+    context_cache_path: Path | None = None,
 ) -> None:
     """Load, chunk, embed, and upsert all documents under *docs_root*.
 
@@ -21,26 +26,27 @@ def build_index(
     upserts are idempotent because point IDs are deterministic UUID5 values
     derived from each chunk's stable ``chunk_id``.
 
-    Steps:
-        1. Load ``*.md`` documents from *docs_root* (skipping excluded files).
-        2. Split each document into token-bounded chunks.
-        3. Embed chunks in batches using ``BAAI/bge-small-en-v1.5``.
-        4. Ensure the target collection exists.
-        5. Upsert all chunk–vector pairs.
-
     Args:
         docs_root: Root directory containing the markdown documentation files.
         docs_src_root: Optional path to the ``docs_src`` directory used to
             resolve ``{* ... *}`` include directives during loading.
         collection_name: Qdrant collection to write into (default
             ``"fastapi_docs"``).
+        contextual_prefix: When True, prepend document title, heading path, and
+            context sentence to text before embedding.
+        embedder: Optional preloaded Embedder instance to avoid reloading.
+        context_cache_path: Optional cache file for LLM context sentences.
     """
     docs = load_documents(docs_root, docs_src_root=docs_src_root)
     chunks = chunk_documents(docs)
 
-    embedder = Embedder()
-    texts = [c.text for c in chunks]
-    vectors = embedder.embed_documents(texts)
+    active_embedder = embedder or Embedder()
+    if contextual_prefix:
+        cache = ChunkContextCache(context_cache_path) if context_cache_path else None
+        texts = build_contextual_texts(chunks, cache=cache)
+    else:
+        texts = [c.text for c in chunks]
+    vectors = active_embedder.embed_documents(texts)
 
     store = QdrantStore(collection_name=collection_name)
     store.ensure_collection(vector_size=_VECTOR_SIZE)
@@ -48,7 +54,7 @@ def build_index(
 
     print(
         f"Indexed {len(docs)} documents, {len(chunks)} chunks "
-        f"-> collection '{collection_name}'."
+        f"(contextual={contextual_prefix}) -> collection '{collection_name}'."
     )
 
 
