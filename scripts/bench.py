@@ -150,7 +150,12 @@ def _parse_args() -> argparse.Namespace:
 def main() -> int:
     """Run (or resume) the DocChat vs baseline benchmark and write reports."""
     args = _parse_args()
-    settings = get_settings()
+    if args.qdrant_url:
+        os.environ["QDRANT_URL"] = args.qdrant_url
+        if "localhost" in args.qdrant_url or "127.0.0.1" in args.qdrant_url:
+            os.environ["QDRANT_API_KEY"] = ""
+        get_settings.cache_clear()
+    get_settings()
     docs = load_bench_docs(_BENCH_DIR / "docs")
     questions: list[BenchQuestion] = load_bench_questions(_BENCH_DIR / "questions.jsonl")
     corpus_prompt = build_corpus_prompt(docs)
@@ -197,12 +202,8 @@ def main() -> int:
     )
     gen_counter = CountingLLM(gen_cached)
 
-    qdrant_url = args.qdrant_url or settings.qdrant_url
     session_id = str(uuid.uuid4())
-    user_store = QdrantStore(
-        url=qdrant_url,
-        collection_name=f"bench_{uuid.uuid4().hex[:8]}",
-    )
+    user_store = QdrantStore(collection_name=f"bench_{uuid.uuid4().hex[:8]}")
     embedder = Embedder()
     fastapi_generator = Generator(gen_counter)
     uploads_generator = Generator(
