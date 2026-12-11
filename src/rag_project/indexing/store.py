@@ -285,6 +285,8 @@ class QdrantStore:
 
     def all_chunks(self) -> list[Chunk]:
         """Load every stored chunk, sorted by chunk_id for determinism."""
+        if not self._client.collection_exists(self._collection_name):
+            return []
         chunks: list[Chunk] = []
         offset: Any = None
         while True:

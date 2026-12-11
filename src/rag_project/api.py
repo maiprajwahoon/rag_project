@@ -14,6 +14,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from rag_project.api_models import AskRequest, AskResponse, CitationOut
 from rag_project.config import get_settings
 from rag_project.rag import RagService
+from rag_project.retrieval.bm25 import BM25Index
 from rag_project.study_router import router as study_router
 from rag_project.tracing import TracedLLM, flush, span
 from rag_project.user_docs import (
@@ -78,10 +79,40 @@ def build_service() -> RagService:
     return service
 
 
+def warmup_runtime(runtime: UserDocsRuntime) -> dict[str, object]:
+    """Warm up the embedding path and prebuild the demo workspace BM25 index."""
+    embedded = False
+    demo_chunks = 0
+    try:
+        if runtime.embed_cache is not None:
+            runtime.embed_cache.get_or_embed(
+                "warmup query", runtime.embedder.embed_query
+            )
+        else:
+            runtime.embedder.embed_query("warmup query")
+        embedded = True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Startup embedder warmup skipped: %s", type(exc).__name__)
+
+    try:
+        all_chunks_fn = getattr(runtime.fastapi_store, "all_chunks", None)
+        if callable(all_chunks_fn):
+            chunks = list(all_chunks_fn())
+            if chunks:
+                bm25_index = BM25Index(chunks)
+                runtime.bm25_cache.set("__demo_fastapi__", None, chunks, bm25_index)
+                demo_chunks = len(chunks)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Startup demo BM25 warmup skipped: %s", type(exc).__name__)
+
+    return {"embedded": embedded, "demo_chunks": demo_chunks}
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Load models once at startup and keep services on app.state."""
+    """Load models once at startup, run warmup, and keep services on app.state."""
     service, user_docs_runtime = build_runtime()
+    warmup_runtime(user_docs_runtime)
     app.state.service = service
     app.state.user_docs_runtime = user_docs_runtime
     app.state.rate_limiter = SessionRateLimiter()
