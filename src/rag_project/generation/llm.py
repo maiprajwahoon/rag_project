@@ -36,11 +36,17 @@ class GeminiClient:
         model: str = DEFAULT_MODEL,
         max_attempts: int = 4,
         base_delay: float = 5.0,
+        temperature: float | None = None,
     ) -> None:
         key = get_settings().llm_api_key.get_secret_value()
         if not key:
             raise ValueError("LLM_API_KEY is empty. Set it in .env")
-        self._llm = ChatGoogleGenerativeAI(model=model, google_api_key=SecretStr(key))
+        self.model = model
+        self.temperature = temperature
+        kwargs: dict[str, Any] = {"model": model, "google_api_key": SecretStr(key)}
+        if temperature is not None:
+            kwargs["temperature"] = temperature
+        self._llm = ChatGoogleGenerativeAI(**kwargs)
         self._max_attempts = max_attempts
         self._base_delay = base_delay
 

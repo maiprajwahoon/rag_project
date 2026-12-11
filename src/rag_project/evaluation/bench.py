@@ -1,0 +1,476 @@
+"""Head-to-head benchmark: DocChat RAG vs long-context Gemini baseline."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError
+
+from rag_project.generation.generator import LLMClient
+from rag_project.generation.prompts import PromptConfig, load_prompt
+
+BenchSystem = Literal["docchat", "baseline_gemini"]
+BenchSplit = Literal["dev", "test"]
+
+_H1_RE = re.compile(r"^#\s+(.+)$", re.MULTILINE)
+
+
+class BenchCallBudgetExceeded(RuntimeError):
+    """Raised when uncached LLM completions reach MAX_BENCH_CALLS."""
+
+
+class SharedCallBudget:
+    """Shared counter enforcing a cap on real (uncached) LLM API calls."""
+
+    def __init__(self, max_calls: int) -> None:
+        self.max_calls = max(0, max_calls)
+        self.real_calls = 0
+
+    def acquire(self) -> None:
+        """Consume one API call slot or raise BenchCallBudgetExceeded."""
+        if self.real_calls >= self.max_calls:
+            raise BenchCallBudgetExceeded(
+                f"Reached MAX_BENCH_CALLS ({self.max_calls}) real LLM calls."
+            )
+        self.real_calls += 1
+
+
+class BudgetedInnerLLM:
+    """Wrap a raw LLMClient so cache misses inside CachedLLM respect SharedCallBudget."""
+
+    def __init__(self, inner: LLMClient, budget: SharedCallBudget) -> None:
+        self._inner = inner
+        self._budget = budget
+
+    def complete(self, system: str, user: str) -> str:
+        """Charge the shared budget before invoking the underlying model."""
+        self._budget.acquire()
+        return self._inner.complete(system, user)
+
+
+class CountingLLM:
+    """Track per-question LLM invocations (including cache hits)."""
+
+    def __init__(self, inner: LLMClient) -> None:
+        self._inner = inner
+        self.calls = 0
+
+    def reset(self) -> None:
+        """Reset counter before running the next benchmark item."""
+        self.calls = 0
+
+    def complete(self, system: str, user: str) -> str:
+        """Count and delegate completion to inner LLM."""
+        self.calls += 1
+        return self._inner.complete(system, user)
+
+
+class BenchQuestion(BaseModel):
+    """One question in eval/bench/questions.jsonl."""
+
+    id: str
+    split: BenchSplit
+    answerable: bool
+    question: str
+    gold_answer: str = ""
+    gold_doc: str = ""
+    gold_quotes: list[str] = Field(default_factory=list)
+
+
+class BenchRunRecord(BaseModel):
+    """Recorded output and timing for one (system, question) pair."""
+
+    question_id: str
+    split: BenchSplit
+    system: BenchSystem
+    answerable: bool
+    refused: bool
+    answer: str
+    quotes: list[str] = Field(default_factory=list)
+    latency_ms: float = 0.0
+    llm_calls: int = 0
+    judged_correct: bool | None = None
+
+
+class SplitMetrics(BaseModel):
+    """Aggregated benchmark metrics for one system on one split."""
+
+    system: BenchSystem
+    split: BenchSplit
+    total_questions: int
+    answerable_count: int
+    unanswerable_count: int
+    answer_correctness: float | None = None
+    supported_quote_rate: float | None = None
+    refusal_correctness: float | None = None
+    hallucination_rate: float | None = None
+    avg_latency_ms: float | None = None
+    avg_llm_calls: float | None = None
+
+
+class _RawBaselineReply(BaseModel):
+    refused: bool = False
+    answer: str = ""
+    quotes: list[str] = Field(default_factory=list)
+
+
+class _RawJudgeReply(BaseModel):
+    correct: bool
+    reason: str = ""
+
+
+def normalize_ws(text: str) -> str:
+    """Collapse internal whitespace for exact-modulo-wrapping quote matching."""
+    return " ".join(text.split())
+
+
+def load_bench_docs(docs_dir: Path) -> dict[str, str]:
+    """Load markdown benchmark documents keyed by filename in deterministic order."""
+    return {
+        path.name: path.read_text(encoding="utf-8")
+        for path in sorted(docs_dir.glob("*.md"))
+    }
+
+
+def extract_doc_title(filename: str, text: str) -> str:
+    """Extract first markdown H1 heading or fallback to stem."""
+    match = _H1_RE.search(text)
+    if match:
+        return match.group(1).strip()
+    return Path(filename).stem
+
+
+def build_corpus_prompt(docs: dict[str, str]) -> str:
+    """Concatenate all reference documents cleanly for the long-context baseline."""
+    blocks = [
+        f"=== Document: {name} ===\n{content.strip()}"
+        for name, content in docs.items()
+    ]
+    return "\n\n".join(blocks)
+
+
+def load_bench_questions(path: Path) -> list[BenchQuestion]:
+    """Load and validate questions from eval/bench/questions.jsonl."""
+    items: list[BenchQuestion] = []
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if line:
+            items.append(BenchQuestion.model_validate_json(line))
+    return items
+
+
+def _extract_json_object(raw: str) -> str:
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("no JSON object found in reply")
+    return raw[start : end + 1]
+
+
+def run_baseline_question(
+    question: str,
+    full_corpus_prompt: str,
+    llm: LLMClient,
+    *,
+    prompt: PromptConfig | None = None,
+) -> tuple[bool, str, list[str]]:
+    """Run the long-context Gemini baseline on one question."""
+    cfg = prompt or load_prompt("bench_baseline_v1")
+    user_msg = cfg.user_template.format(
+        documents=full_corpus_prompt,
+        question=question,
+    )
+    raw_reply = llm.complete(cfg.system, user_msg)
+    try:
+        parsed = _RawBaselineReply.model_validate_json(_extract_json_object(raw_reply))
+    except (ValueError, ValidationError):
+        return True, "", []
+    quotes = [q.strip() for q in parsed.quotes if q.strip()]
+    if parsed.refused:
+        return True, "", []
+    return False, parsed.answer.strip(), quotes
+
+
+def judge_bench_answer(
+    item: BenchQuestion,
+    candidate_answer: str,
+    judge_llm: LLMClient,
+    *,
+    prompt: PromptConfig | None = None,
+) -> bool:
+    """Ask the LLM judge (temperature 0) whether candidate_answer matches gold_answer."""
+    if not item.answerable or not candidate_answer.strip():
+        return False
+    cfg = prompt or load_prompt("bench_judge_v1")
+    user_msg = cfg.user_template.format(
+        question=item.question,
+        gold_answer=item.gold_answer,
+        candidate_answer=candidate_answer,
+    )
+    raw_reply = judge_llm.complete(cfg.system, user_msg)
+    try:
+        parsed = _RawJudgeReply.model_validate_json(_extract_json_object(raw_reply))
+        return bool(parsed.correct)
+    except (ValueError, ValidationError):
+        return False
+
+
+def is_quote_supported(
+    item: BenchQuestion,
+    system: BenchSystem,
+    refused: bool,
+    quotes: Sequence[str],
+    corpus_norm: str,
+) -> bool:
+    """Programmatically check quote support for an answerable question.
+
+    For DocChat, cited chunk/quote texts concatenated must contain every gold quote.
+    For baseline_gemini, non-empty quotes must all appear verbatim in the corpus.
+    """
+    if not item.answerable or refused:
+        return False
+    clean_quotes = [q.strip() for q in quotes if q.strip()]
+    if not clean_quotes:
+        return False
+    if system == "docchat":
+        cited_blob = " ".join(normalize_ws(q) for q in clean_quotes)
+        if not item.gold_quotes:
+            return all(normalize_ws(q) in corpus_norm for q in clean_quotes)
+        return all(normalize_ws(gq) in cited_blob for gq in item.gold_quotes)
+    return all(normalize_ws(q) in corpus_norm for q in clean_quotes)
+
+
+def is_refusal_correct(item: BenchQuestion, refused: bool) -> bool | None:
+    """Return True/False on unanswerable questions, or None on answerable ones."""
+    if item.answerable:
+        return None
+    return bool(refused)
+
+
+def is_hallucination(
+    item: BenchQuestion,
+    refused: bool,
+    quotes: Sequence[str],
+    corpus_norm: str,
+) -> bool:
+    """Return True if a system answered an unanswerable question or cited non-verbatim quotes."""
+    if not item.answerable:
+        return not refused
+    if refused:
+        return False
+    clean_quotes = [q.strip() for q in quotes if q.strip()]
+    if not clean_quotes:
+        return True
+    return any(normalize_ws(q) not in corpus_norm for q in clean_quotes)
+
+
+def evaluate_split(
+    items: Sequence[BenchQuestion],
+    records: Sequence[BenchRunRecord],
+    corpus_norm: str,
+    system: BenchSystem,
+    split: BenchSplit,
+) -> SplitMetrics:
+    """Compute all benchmark metrics for one system on one split."""
+    split_items = [i for i in items if i.split == split]
+    by_id = {r.question_id: r for r in records if r.system == system and r.split == split}
+
+    answerable_items = [i for i in split_items if i.answerable]
+    unanswerable_items = [i for i in split_items if not i.answerable]
+
+    judged_scores: list[bool] = []
+    supported_flags: list[bool] = []
+    refusal_flags: list[bool] = []
+    hallucination_flags: list[bool] = []
+    latencies: list[float] = []
+    llm_call_counts: list[int] = []
+
+    for item in split_items:
+        rec = by_id.get(item.id)
+        if rec is None:
+            continue
+        latencies.append(rec.latency_ms)
+        llm_call_counts.append(rec.llm_calls)
+        hallucination_flags.append(
+            is_hallucination(item, rec.refused, rec.quotes, corpus_norm)
+        )
+        if item.answerable:
+            supported_flags.append(
+                is_quote_supported(item, system, rec.refused, rec.quotes, corpus_norm)
+            )
+            if rec.refused:
+                judged_scores.append(False)
+            elif rec.judged_correct is not None:
+                judged_scores.append(rec.judged_correct)
+        else:
+            ref_ok = is_refusal_correct(item, rec.refused)
+            if ref_ok is not None:
+                refusal_flags.append(ref_ok)
+
+    def _mean_bool(vals: list[bool]) -> float | None:
+        return round(sum(1 for v in vals if v) / len(vals), 3) if vals else None
+
+    return SplitMetrics(
+        system=system,
+        split=split,
+        total_questions=len(split_items),
+        answerable_count=len(answerable_items),
+        unanswerable_count=len(unanswerable_items),
+        answer_correctness=_mean_bool(judged_scores),
+        supported_quote_rate=_mean_bool(supported_flags),
+        refusal_correctness=_mean_bool(refusal_flags),
+        hallucination_rate=_mean_bool(hallucination_flags),
+        avg_latency_ms=(
+            round(sum(latencies) / len(latencies), 1) if latencies else None
+        ),
+        avg_llm_calls=(
+            round(sum(llm_call_counts) / len(llm_call_counts), 2)
+            if llm_call_counts
+            else None
+        ),
+    )
+
+
+def _fmt_pct(val: float | None) -> str:
+    return f"{val * 100:.1f}%" if val is not None else "n/a"
+
+
+def _fmt_num(val: float | None, suffix: str = "") -> str:
+    return f"{val}{suffix}" if val is not None else "n/a"
+
+
+def format_results_markdown(
+    metrics: Sequence[SplitMetrics],
+    *,
+    date_str: str,
+    model_name: str,
+    commit_hash: str,
+    judge_prompt: PromptConfig,
+    status_note: str,
+) -> str:
+    """Render eval/bench/results.md with split tables, judge prompt, and limitations."""
+    lines: list[str] = [
+        "# Benchmark: DocChat vs. Long-Context Gemini Baseline",
+        "",
+        f"- **Status**: {status_note}",
+        f"- **Date**: {date_str}",
+        f"- **Model**: `{model_name}`",
+        f"- **Commit**: `{commit_hash}`",
+        "",
+    ]
+
+    for split in ("test", "dev"):
+        split_rows = [m for m in metrics if m.split == split]
+        label = "Test Split (30 questions)" if split == "test" else "Dev Split (10 questions)"
+        lines.extend(
+            [
+                f"## {label}",
+                "",
+                "| System | Answer correctness | Supported-quote rate | Refusal correctness | Hallucination rate | Avg latency | LLM calls / q |",
+                "| --- | --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for m in split_rows:
+            sys_name = "DocChat (`POST /chat`)" if m.system == "docchat" else "Gemini baseline (full text)"
+            lines.append(
+                f"| {sys_name} "
+                f"| {_fmt_pct(m.answer_correctness)} "
+                f"| {_fmt_pct(m.supported_quote_rate)} "
+                f"| {_fmt_pct(m.refusal_correctness)} "
+                f"| {_fmt_pct(m.hallucination_rate)} "
+                f"| {_fmt_num(m.avg_latency_ms, ' ms')} "
+                f"| {_fmt_num(m.avg_llm_calls)} |"
+            )
+        lines.append("")
+
+    lines.extend(
+        [
+            "## Limitations",
+            "",
+            "- Small evaluation set (40 questions: 10 `dev`, 30 `test`; 30 answerable, 10 unanswerable).",
+            "- Answer correctness uses an LLM judge from the same Gemini model family (`temperature=0`, `configs/prompts/bench_judge_v1.toml`).",
+            "- Documents are invented fictional scenarios (to rule out pretraining leakage) rather than noisy real-world PDFs.",
+            "- Compares against one long-context baseline configuration at matching generation settings.",
+            "- Results can change across Gemini model versions and retrieval/prompt updates.",
+            "",
+            f"## Judge Prompt (`{judge_prompt.version}`)",
+            "",
+            "```text",
+            judge_prompt.system.strip(),
+            "",
+            judge_prompt.user_template.strip(),
+            "```",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+BENCH_START_MARKER = "<!-- BENCHMARK_START -->"
+BENCH_END_MARKER = "<!-- BENCHMARK_END -->"
+
+
+def update_readme_benchmark(readme_path: Path, benchmark_md: str) -> None:
+    """Update README.md with a ## Benchmark section generated from results.md."""
+    body = benchmark_md.strip()
+    # Demote top-level H1 from results.md into ## Benchmark cleanly
+    lines = body.splitlines()
+    if lines and lines[0].startswith("# "):
+        lines[0] = "## Benchmark"
+    section_text = f"{BENCH_START_MARKER}\n" + "\n".join(lines) + f"\n{BENCH_END_MARKER}"
+
+    current = readme_path.read_text(encoding="utf-8")
+    if BENCH_START_MARKER in current and BENCH_END_MARKER in current:
+        pattern = re.compile(
+            re.escape(BENCH_START_MARKER) + r".*?" + re.escape(BENCH_END_MARKER),
+            re.DOTALL,
+        )
+        updated = pattern.sub(section_text, current, count=1)
+    elif "## Project layout" in current:
+        updated = current.replace(
+            "## Project layout", f"{section_text}\n\n## Project layout", 1
+        )
+    else:
+        updated = current.rstrip() + f"\n\n{section_text}\n"
+    readme_path.write_text(updated, encoding="utf-8")
+
+
+def save_bench_outputs(
+    out_dir: Path,
+    *,
+    records: Sequence[BenchRunRecord],
+    metrics: Sequence[SplitMetrics],
+    date_str: str,
+    model_name: str,
+    commit_hash: str,
+    judge_prompt: PromptConfig,
+    status_note: str,
+) -> Path:
+    """Write eval/bench/results.json and eval/bench/results.md."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "status": status_note,
+        "date": date_str,
+        "model": model_name,
+        "commit": commit_hash,
+        "metrics": [m.model_dump() for m in metrics],
+        "records": [r.model_dump() for r in records],
+    }
+    (out_dir / "results.json").write_text(
+        json.dumps(payload, indent=2), encoding="utf-8"
+    )
+    md = format_results_markdown(
+        metrics,
+        date_str=date_str,
+        model_name=model_name,
+        commit_hash=commit_hash,
+        judge_prompt=judge_prompt,
+        status_note=status_note,
+    )
+    md_path = out_dir / "results.md"
+    md_path.write_text(md, encoding="utf-8")
+    return md_path
