@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import math
 import os
@@ -31,7 +32,7 @@ from rag_project.indexing.store import QdrantStore
 from rag_project.ingestion.chunker import chunk_documents
 from rag_project.ingestion.models import Document
 from rag_project.tracing import capture_stage_timings
-from rag_project.user_docs import SessionRateLimiter, UserDocsRuntime, chat
+from rag_project.user_docs import SessionRateLimiter, UserDocsRuntime, chat, chat_stream
 
 STAGES = (
     "embed_query",
@@ -170,8 +171,9 @@ def format_latency_report(
     model_name: str,
     commit_hash: str,
     date_str: str,
+    before_json: Path | None = None,
 ) -> str:
-    """Format per-stage and total p50/p95 report as markdown."""
+    """Format per-stage and total p50/p95 report (and optional comparison) as markdown."""
     lines = [
         f"# Latency Report ({label})",
         "",
@@ -183,15 +185,44 @@ def format_latency_report(
         "| Stage | Non-zero runs | p50 (ms) | p95 (ms) | p50 (s) | p95 (s) |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
+    after_stats: dict[str, tuple[float, float]] = {}
     for stage in STAGES:
         all_vals = [s.get(stage, 0.0) for s in samples]
         nonzero = [v for v in all_vals if v > 0.0]
         p50 = percentile(all_vals, 50.0)
         p95 = percentile(all_vals, 95.0)
+        after_stats[stage] = (p50, p95)
         lines.append(
             f"| `{stage}` | {len(nonzero)}/{len(samples)} "
             f"| {p50:.1f} | {p95:.1f} | {p50 / 1000.0:.3f} | {p95 / 1000.0:.3f} |"
         )
+    if before_json is not None and before_json.exists():
+        baseline = json.loads(before_json.read_text(encoding="utf-8"))
+        base_stages = baseline.get("stages", {})
+        lines.extend(
+            [
+                "",
+                "## Before vs After Comparison",
+                "",
+                "| Stage | Baseline p50 | After p50 | Baseline p95 | After p95 | p50 Change |",
+                "| --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for stage in STAGES:
+            b_p50 = float(base_stages.get(stage, {}).get("p50_ms", 0.0))
+            b_p95 = float(base_stages.get(stage, {}).get("p95_ms", 0.0))
+            a_p50, a_p95 = after_stats[stage]
+            if b_p50 > 0:
+                delta_pct = ((a_p50 - b_p50) / b_p50) * 100.0
+                delta_str = f"{delta_pct:+.1f}%"
+            else:
+                delta_str = "n/a"
+            lines.append(
+                f"| `{stage}` | {b_p50:.1f} ms ({b_p50/1000:.2f} s) "
+                f"| {a_p50:.1f} ms ({a_p50/1000:.2f} s) "
+                f"| {b_p95:.1f} ms ({b_p95/1000:.2f} s) "
+                f"| {a_p95:.1f} ms ({a_p95/1000:.2f} s) | {delta_str} |"
+            )
     lines.append("")
     return "\n".join(lines)
 
@@ -238,7 +269,17 @@ def _parse_args() -> argparse.Namespace:
         "--pace-seconds",
         type=float,
         default=4.2,
-        help="Delay between calls in --compare-models (excluded from measured latency) to respect 15 RPM.",
+        help="Delay between calls (excluded from measured latency) to respect 15 RPM.",
+    )
+    parser.add_argument(
+        "--stream",
+        action="store_true",
+        help="Measure POST /chat/stream SSE end-to-end TTFT and completion latency.",
+    )
+    parser.add_argument(
+        "--compare-before",
+        default=None,
+        help="Optional baseline JSON path to render a Before vs After table.",
     )
     return parser.parse_args()
 
@@ -381,6 +422,25 @@ def _benchmark_single_model(
     }
 
 
+async def _consume_stream_timing(
+    resp: object, t0: float
+) -> tuple[float | None, bool]:
+    first_visible_ms: float | None = None
+    refused = False
+    body_iter = resp.body_iterator  # type: ignore[attr-defined]
+    async for raw_chunk in body_iter:
+        chunk_str = (
+            raw_chunk.decode("utf-8") if isinstance(raw_chunk, bytes) else str(raw_chunk)
+        )
+        if first_visible_ms is None and (
+            "event: token\n" in chunk_str or "event: replace\n" in chunk_str
+        ):
+            first_visible_ms = (time.perf_counter() - t0) * 1000.0
+        if "event: done\n" in chunk_str and '"refused": true' in chunk_str:
+            refused = True
+    return first_visible_ms, refused
+
+
 def main() -> int:
     """Run 30 fixed questions in-process and write p50/p95 stage timings."""
     args = _parse_args()
@@ -468,29 +528,54 @@ def main() -> int:
     try:
         print(f"[setup] Indexing 3 docs into temp session {session_id[:8]}...")
         _index_docs(user_store, embedder, session_id)
+        embedder.embed_query("warmup query")
         for idx, case in enumerate(cases, start=1):
             with capture_stage_timings() as bucket:
                 t0 = time.perf_counter()
-                res = chat(
-                    ChatRequest(
-                        question=case.question,
-                        workspace="uploads",
-                        history=case.history,
-                        mode="auto",
-                    ),
-                    session_id=session_id,
-                    runtime=runtime,
-                    limiter=limiter,
-                )
-                total_ms = (time.perf_counter() - t0) * 1000.0
-                bucket.set_metric("total", total_ms)
+                refused = False
+                if args.stream:
+                    resp = chat_stream(
+                        ChatRequest(
+                            question=case.question,
+                            workspace="uploads",
+                            history=case.history,
+                            mode="auto",
+                        ),
+                        session_id=session_id,
+                        runtime=runtime,
+                        limiter=limiter,
+                    )
+                    first_visible_ms, refused = asyncio.run(
+                        _consume_stream_timing(resp, t0)
+                    )
+                    total_ms = (time.perf_counter() - t0) * 1000.0
+                    if first_visible_ms is not None:
+                        bucket.set_metric("ttft", first_visible_ms)
+                    bucket.set_metric("total", total_ms)
+                else:
+                    res = chat(
+                        ChatRequest(
+                            question=case.question,
+                            workspace="uploads",
+                            history=case.history,
+                            mode="auto",
+                        ),
+                        session_id=session_id,
+                        runtime=runtime,
+                        limiter=limiter,
+                    )
+                    refused = res.refused
+                    total_ms = (time.perf_counter() - t0) * 1000.0
+                    bucket.set_metric("total", total_ms)
             samples.append(dict(bucket.timings_ms))
             print(
                 f"[{idx}/{len(cases)}] {case.id}: total={total_ms:.0f}ms "
                 f"(gen={bucket.timings_ms.get('generate', 0.0):.0f}ms, "
                 f"ttft={bucket.timings_ms.get('ttft', 0.0):.0f}ms, "
-                f"refused={res.refused})"
+                f"refused={refused})"
             )
+            if args.pace_seconds > 0 and idx < len(cases):
+                time.sleep(args.pace_seconds)
     finally:
         try:
             user_store.delete_session(session_id)
@@ -506,6 +591,7 @@ def main() -> int:
         model_name=args.model,
         commit_hash=commit_hash,
         date_str=date_str,
+        before_json=Path(args.compare_before) if args.compare_before else None,
     )
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
