@@ -8,12 +8,15 @@ export type CoverageStatus = "covered" | "partial" | "not_covered";
 export type QuizDifficulty = "easy" | "medium" | "hard";
 export type FlashcardRating = "again" | "good" | "easy";
 
+export type DocumentIndexingStatus = "processing" | "ready" | "failed";
+
 export interface UploadResponse {
   doc_id: string;
   filename: string;
   chunks: number;
   deduplicated?: boolean;
   replaced?: boolean;
+  status?: DocumentIndexingStatus;
 }
 
 export interface DocumentSummary {
@@ -22,6 +25,18 @@ export interface DocumentSummary {
   chunks: number;
   uploaded_at: string;
   content_hash?: string | null;
+  status?: DocumentIndexingStatus;
+  progress?: number;
+  error?: string | null;
+}
+
+export interface IndexingStatusResponse {
+  doc_id: string;
+  filename: string;
+  status: DocumentIndexingStatus;
+  progress: number;
+  chunks: number;
+  error: string | null;
 }
 
 export interface HistoryMessage {

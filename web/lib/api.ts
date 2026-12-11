@@ -7,6 +7,7 @@ import type {
   ClaimVerification,
   DocumentSummary,
   HealthResponse,
+  IndexingStatusResponse,
   QuizDifficulty,
   StudyAnswerResponse,
   StudyBankAnswerResponse,
@@ -320,6 +321,22 @@ export async function listDocuments(
     baseUrl: options?.baseUrl,
     fetcher: options?.fetcher,
   });
+}
+
+export async function getDocumentStatus(
+  sessionId: string,
+  docId: string,
+  options?: { baseUrl?: string; fetcher?: typeof fetch }
+): Promise<IndexingStatusResponse> {
+  return requestJson<IndexingStatusResponse>(
+    `/documents/${encodeURIComponent(docId)}/status`,
+    {
+      method: "GET",
+      sessionId,
+      baseUrl: options?.baseUrl,
+      fetcher: options?.fetcher,
+    }
+  );
 }
 
 export async function uploadDocument(

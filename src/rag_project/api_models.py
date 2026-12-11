@@ -32,6 +32,9 @@ class AskResponse(BaseModel):
     citations: list[CitationOut]
 
 
+DocumentIndexingStatus = Literal["processing", "ready", "failed"]
+
+
 class UploadResponse(BaseModel):
     """Metadata returned after uploading and indexing a user document."""
 
@@ -40,6 +43,7 @@ class UploadResponse(BaseModel):
     chunks: int
     deduplicated: bool = False
     replaced: bool = False
+    status: DocumentIndexingStatus = "ready"
 
 
 class DocumentSummary(BaseModel):
@@ -50,6 +54,20 @@ class DocumentSummary(BaseModel):
     chunks: int
     uploaded_at: str
     content_hash: str | None = None
+    status: DocumentIndexingStatus = "ready"
+    progress: int = 100
+    error: str | None = None
+
+
+class IndexingStatusResponse(BaseModel):
+    """Progress and indexing status for a background or stored document."""
+
+    doc_id: str
+    filename: str
+    status: DocumentIndexingStatus
+    progress: int = Field(ge=0, le=100)
+    chunks: int = 0
+    error: str | None = None
 
 
 class ChatMessage(BaseModel):

@@ -79,6 +79,15 @@ class Settings(BaseSettings):
     query_embed_cache_size: int = 256
     """Maximum number of normalized query vectors kept in the LRU cache."""
 
+    extract_workers: int = 4
+    """Maximum worker threads for parallel PDF page extraction and OCR."""
+
+    embed_batch_size: int = 64
+    """Batch size used when embedding uploaded document chunks."""
+
+    bg_index_threshold_bytes: int = 262_144
+    """Byte threshold above which uploads are indexed in a background task."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

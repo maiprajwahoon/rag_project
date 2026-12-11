@@ -6,6 +6,7 @@ import {
   ApiError,
   deleteDocument,
   deleteSession,
+  getDocumentStatus,
   listDocuments,
   uploadDocument,
 } from "@/lib/api";
@@ -69,6 +70,51 @@ export function useDocuments(sessionId: string | null) {
     };
   }, [sessionId]);
 
+  useEffect(() => {
+    if (!sessionId) return;
+    const processingDocs = documents.filter(
+      (doc) => (doc.status ?? "ready") === "processing"
+    );
+    if (processingDocs.length === 0) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      for (const doc of processingDocs) {
+        if (cancelled) return;
+        try {
+          const status = await getDocumentStatus(sessionId, doc.doc_id);
+          if (cancelled) return;
+          setDocuments((prev) =>
+            prev.map((item) =>
+              item.doc_id === doc.doc_id
+                ? {
+                    ...item,
+                    status: status.status,
+                    progress: status.progress,
+                    chunks: status.chunks || item.chunks,
+                    error: status.error,
+                  }
+                : item
+            )
+          );
+          if (status.status === "ready") {
+            void refresh();
+          }
+        } catch {
+          // Keep existing progress state on transient poll failures
+        }
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 750);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [sessionId, documents, refresh]);
+
   const toggleDocSelection = useCallback((docId: string) => {
     setSelectedDocIds((prev) =>
       prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
@@ -112,20 +158,46 @@ export function useDocuments(sessionId: string | null) {
             },
           });
 
-          const note = result.deduplicated
-            ? "Already indexed"
-            : result.replaced
-              ? "Updated"
-              : "Indexed";
+          const isProcessing = result.status === "processing";
+          const note = isProcessing
+            ? "Indexing in background..."
+            : result.deduplicated
+              ? "Already indexed"
+              : result.replaced
+                ? "Updated"
+                : "Indexed";
 
           setUploads((prev) =>
             prev.map((item) =>
               item.id === uploadId
-                ? { ...item, progress: 100, status: "done", note }
+                ? {
+                    ...item,
+                    progress: 100,
+                    status: "done",
+                    note,
+                  }
                 : item
             )
           );
-          await refresh();
+
+          if (isProcessing) {
+            setDocuments((prev) => {
+              const filtered = prev.filter((d) => d.doc_id !== result.doc_id);
+              return [
+                ...filtered,
+                {
+                  doc_id: result.doc_id,
+                  filename: result.filename,
+                  chunks: result.chunks,
+                  uploaded_at: new Date().toISOString(),
+                  status: "processing",
+                  progress: 15,
+                },
+              ];
+            });
+          } else {
+            await refresh();
+          }
         } catch (err) {
           const message =
             err instanceof ApiError

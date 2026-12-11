@@ -4,7 +4,7 @@ from sentence_transformers import SentenceTransformer
 
 _BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 _MODEL_NAME = "BAAI/bge-small-en-v1.5"
-_BATCH_SIZE = 32
+_BATCH_SIZE = 64
 
 
 class Embedder:
@@ -18,11 +18,14 @@ class Embedder:
     Qdrant with cosine similarity.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, batch_size: int = _BATCH_SIZE) -> None:
         """Load the BAAI/bge-small-en-v1.5 model from cache (or download once)."""
         self._model: SentenceTransformer = SentenceTransformer(_MODEL_NAME)
+        self._batch_size = max(1, batch_size)
 
-    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+    def embed_documents(
+        self, texts: list[str], *, batch_size: int | None = None
+    ) -> list[list[float]]:
         """Embed a list of passage texts in batches.
 
         No BGE instruction prefix is prepended — raw passage text is encoded
@@ -30,13 +33,17 @@ class Embedder:
 
         Args:
             texts: List of passage strings to embed.
+            batch_size: Optional override for encoding batch size.
 
         Returns:
             List of embedding vectors, one per input text.
         """
+        effective_batch = (
+            max(1, batch_size) if batch_size is not None else self._batch_size
+        )
         vectors = self._model.encode(
             texts,
-            batch_size=_BATCH_SIZE,
+            batch_size=effective_batch,
             normalize_embeddings=True,
             show_progress_bar=False,
         )

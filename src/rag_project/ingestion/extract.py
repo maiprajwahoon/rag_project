@@ -5,14 +5,25 @@ from __future__ import annotations
 import io
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 import docx
 import pymupdf  # type: ignore[import-untyped]
 
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".txt", ".md"})
 logger = logging.getLogger(__name__)
+_DEFAULT_EXTRACT_WORKERS = 4
 
 VisionExtractor = Callable[[bytes, int], str]
+
+
+@dataclass(slots=True)
+class _ExtractedPage:
+    page_num: int
+    cleaned: str
+    needs_ocr: bool
+    png_bytes: bytes | None = None
 
 
 class ExtractionError(Exception):
@@ -40,12 +51,60 @@ def _page_needs_ocr(raw_text: str, has_visuals: bool) -> bool:
     return non_ws < 40 and has_visuals
 
 
+def _read_page(page: object, page_num: int, capture_pixmap: bool) -> _ExtractedPage:
+    """Extract raw text and optional OCR PNG bytes from a single PyMuPDF page."""
+    try:
+        raw_text = str(page.get_text("text", sort=True) or "")  # type: ignore[attr-defined]
+    except Exception as exc:
+        raise ExtractionError(
+            f"Failed to extract text from PDF page {page_num}: {exc}"
+        ) from exc
+
+    has_visuals = bool(page.get_images() or page.get_drawings())  # type: ignore[attr-defined]
+    cleaned = _clean_text(raw_text)
+    needs_ocr = capture_pixmap and _page_needs_ocr(raw_text, has_visuals)
+    png_bytes: bytes | None = None
+    if needs_ocr:
+        try:
+            pixmap = page.get_pixmap(dpi=150)  # type: ignore[attr-defined]
+            png_bytes = bytes(pixmap.tobytes("png"))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Pixmap render failed on page %d: %s", page_num, type(exc).__name__
+            )
+            needs_ocr = False
+    return _ExtractedPage(
+        page_num=page_num,
+        cleaned=cleaned,
+        needs_ocr=needs_ocr,
+        png_bytes=png_bytes,
+    )
+
+
+def _extract_pdf_range(
+    data: bytes,
+    start_idx: int,
+    end_idx: int,
+    capture_pixmap: bool,
+) -> list[_ExtractedPage]:
+    """Open an in-memory PDF stream on a worker thread and extract a page slice."""
+    sub_doc = pymupdf.open(stream=data, filetype="pdf")
+    try:
+        return [
+            _read_page(sub_doc[idx], idx + 1, capture_pixmap)
+            for idx in range(start_idx, end_idx)
+        ]
+    finally:
+        sub_doc.close()
+
+
 def _extract_pdf(
     data: bytes,
     vision_extractor: VisionExtractor | None = None,
     max_ocr_pages: int = 12,
+    workers: int = _DEFAULT_EXTRACT_WORKERS,
 ) -> str:
-    """Extract layout-ordered text per page, with optional multimodal OCR fallback."""
+    """Extract layout-ordered text per page in parallel, with bounded OCR pool."""
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except Exception as exc:
@@ -55,43 +114,94 @@ def _extract_pdf(
         if doc.is_encrypted:
             raise ExtractionError("PDF is password-protected and cannot be read.")
 
-        pages: list[str] = []
-        ocr_used = 0
+        total_pages = len(doc)
+        if total_pages == 0:
+            raise ExtractionError(
+                "PDF contains no extractable text; it may be scanned or image-only."
+            )
 
-        for page_num in range(1, len(doc) + 1):
-            page = doc[page_num - 1]
+        pool_size = max(1, workers)
+        capture_pixmap = vision_extractor is not None and max_ocr_pages > 0
+        extracted_pages: list[_ExtractedPage] = []
+
+        if total_pages > 4 and pool_size > 1:
+            batch_workers = min(pool_size, total_pages)
+            step = (total_pages + batch_workers - 1) // batch_workers
+            ranges = [
+                (i, min(i + step, total_pages))
+                for i in range(0, total_pages, step)
+            ]
             try:
-                raw_text = str(page.get_text("text", sort=True) or "")
-            except Exception as exc:
-                raise ExtractionError(
-                    f"Failed to extract text from PDF page {page_num}: {exc}"
-                ) from exc
+                with ThreadPoolExecutor(max_workers=batch_workers) as pool:
+                    futures = [
+                        pool.submit(_extract_pdf_range, data, start, end, capture_pixmap)
+                        for start, end in ranges
+                    ]
+                    for future in futures:
+                        extracted_pages.extend(future.result())
+            except ExtractionError:
+                raise
+            except Exception:  # noqa: BLE001  # Fallback for single-open mocked docs
+                extracted_pages = []
 
-            has_visuals = bool(page.get_images() or page.get_drawings())
-            cleaned = _clean_text(raw_text)
+        if not extracted_pages:
+            extracted_pages = [
+                _read_page(doc[idx], idx + 1, capture_pixmap)
+                for idx in range(total_pages)
+            ]
 
-            if (
-                vision_extractor is not None
-                and ocr_used < max_ocr_pages
-                and _page_needs_ocr(raw_text, has_visuals)
-            ):
+        if vision_extractor is not None and max_ocr_pages > 0:
+            ocr_targets = [
+                entry
+                for entry in extracted_pages
+                if entry.needs_ocr and entry.png_bytes is not None
+            ][:max_ocr_pages]
+
+            if len(ocr_targets) == 1:
+                target = ocr_targets[0]
                 try:
-                    pixmap = page.get_pixmap(dpi=150)
-                    png_bytes = bytes(pixmap.tobytes("png"))
-                    ocr_text = _clean_text(vision_extractor(png_bytes, page_num))
+                    ocr_text = _clean_text(
+                        vision_extractor(target.png_bytes or b"", target.page_num)
+                    )
                     if ocr_text:
-                        cleaned = ocr_text
-                    ocr_used += 1
-                except Exception as exc:  # noqa: BLE001  # Best-effort OCR fallback
+                        target.cleaned = ocr_text
+                except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "Vision OCR fallback failed on page %d: %s",
-                        page_num,
+                        target.page_num,
                         type(exc).__name__,
                     )
+            elif len(ocr_targets) > 1:
+                ocr_workers = min(pool_size, len(ocr_targets))
 
-            if cleaned:
-                pages.append(f"## Page {page_num}\n\n{cleaned}")
+                def _run_ocr(entry: _ExtractedPage) -> str:
+                    assert entry.png_bytes is not None
+                    return _clean_text(
+                        vision_extractor(entry.png_bytes, entry.page_num)
+                    )
 
+                with ThreadPoolExecutor(max_workers=ocr_workers) as ocr_pool:
+                    future_map = [
+                        (entry, ocr_pool.submit(_run_ocr, entry))
+                        for entry in ocr_targets
+                    ]
+                    for entry, ocr_future in future_map:
+                        try:
+                            ocr_text = ocr_future.result()
+                            if ocr_text:
+                                entry.cleaned = ocr_text
+                        except Exception as exc:  # noqa: BLE001
+                            logger.warning(
+                                "Vision OCR fallback failed on page %d: %s",
+                                entry.page_num,
+                                type(exc).__name__,
+                            )
+
+        pages = [
+            f"## Page {entry.page_num}\n\n{entry.cleaned}"
+            for entry in extracted_pages
+            if entry.cleaned
+        ]
         if not pages:
             raise ExtractionError(
                 "PDF contains no extractable text; it may be scanned or image-only."
@@ -158,6 +268,7 @@ def extract_text(
     data: bytes,
     vision_extractor: VisionExtractor | None = None,
     max_ocr_pages: int = 12,
+    workers: int = _DEFAULT_EXTRACT_WORKERS,
 ) -> str:
     """Extract markdown-friendly text from uploaded file bytes.
 
@@ -170,6 +281,7 @@ def extract_text(
         vision_extractor: Optional ``(png_bytes, page_num) -> markdown`` callback
             for scanned pages or garbled math glyphs.
         max_ocr_pages: Maximum number of PDF pages sent through ``vision_extractor``.
+        workers: Maximum worker threads for PDF page extraction and OCR.
 
     Returns:
         Extracted text as markdown.
@@ -184,7 +296,10 @@ def extract_text(
     ext = _extension_of(filename)
     if ext == ".pdf":
         return _extract_pdf(
-            data, vision_extractor=vision_extractor, max_ocr_pages=max_ocr_pages
+            data,
+            vision_extractor=vision_extractor,
+            max_ocr_pages=max_ocr_pages,
+            workers=workers,
         )
     if ext == ".docx":
         return _extract_docx(data)

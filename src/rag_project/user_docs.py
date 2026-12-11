@@ -15,7 +15,16 @@ from threading import Lock
 from typing import Annotated, Any, Protocol
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import StreamingResponse
 from qdrant_client.http.exceptions import ResponseHandlingException
 
@@ -24,7 +33,9 @@ from rag_project.api_models import (
     ChatMessage,
     ChatRequest,
     ChatResponse,
+    DocumentIndexingStatus,
     DocumentSummary,
+    IndexingStatusResponse,
     UploadResponse,
 )
 from rag_project.cache import (
@@ -127,6 +138,74 @@ class UserDocStore(Protocol):
         ...
 
 
+class IndexingTracker:
+    """Thread-safe tracker for background document extraction and indexing status."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._jobs: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def set_status(
+        self,
+        session_id: str,
+        doc_id: str,
+        filename: str,
+        status: DocumentIndexingStatus,
+        progress: int,
+        *,
+        chunks: int = 0,
+        error: str | None = None,
+        uploaded_at: str | None = None,
+        content_hash: str | None = None,
+    ) -> None:
+        """Create or update a document's indexing status scoped to session_id."""
+        with self._lock:
+            existing = self._jobs.get((session_id, doc_id), {})
+            self._jobs[(session_id, doc_id)] = {
+                "doc_id": doc_id,
+                "filename": filename,
+                "status": status,
+                "progress": max(0, min(100, int(progress))),
+                "chunks": chunks,
+                "error": error,
+                "uploaded_at": uploaded_at
+                or existing.get("uploaded_at")
+                or datetime.now(UTC).isoformat(),
+                "content_hash": (
+                    content_hash
+                    if content_hash is not None
+                    else existing.get("content_hash")
+                ),
+            }
+
+    def get_status(self, session_id: str, doc_id: str) -> dict[str, Any] | None:
+        """Return status dict for (session_id, doc_id), or None if unknown."""
+        with self._lock:
+            job = self._jobs.get((session_id, doc_id))
+            return dict(job) if job is not None else None
+
+    def list_pending(self, session_id: str) -> list[dict[str, Any]]:
+        """Return active processing/failed document entries for a session."""
+        with self._lock:
+            return [
+                dict(job)
+                for (sid, _), job in self._jobs.items()
+                if sid == session_id and job.get("status") in {"processing", "failed"}
+            ]
+
+    def delete(self, session_id: str, doc_id: str) -> None:
+        """Remove a tracked job for (session_id, doc_id)."""
+        with self._lock:
+            self._jobs.pop((session_id, doc_id), None)
+
+    def clear_session(self, session_id: str) -> None:
+        """Remove all tracked jobs belonging to session_id."""
+        with self._lock:
+            keys = [key for key in self._jobs if key[0] == session_id]
+            for key in keys:
+                self._jobs.pop(key, None)
+
+
 @dataclass
 class UserDocsRuntime:
     """Dependencies required by the user-documents and chat endpoints."""
@@ -141,6 +220,7 @@ class UserDocsRuntime:
     bm25_cache: SessionBM25Cache = field(default_factory=SessionBM25Cache)
     embed_cache: QueryEmbeddingCache | None = None
     answer_cache: ExactAnswerCache | None = None
+    indexing_tracker: IndexingTracker = field(default_factory=IndexingTracker)
 
     def __post_init__(self) -> None:
         settings = get_settings()
@@ -337,8 +417,174 @@ def _rewrite_question(
 router = APIRouter()
 
 
+def _build_vision_extractor(runtime: UserDocsRuntime) -> VisionExtractor | None:
+    """Build optional multimodal OCR callback when enabled in settings."""
+    settings = get_settings()
+    image_fn = getattr(runtime.llm, "complete_with_image", None)
+    if not (settings.enable_vision_ocr and callable(image_fn)):
+        return None
+
+    def _vision_ocr(png_bytes: bytes, page_num: int) -> str:
+        return str(
+            image_fn(
+                (
+                    f"Transcribe page {page_num} faithfully into clean Markdown. "
+                    "Preserve all questions, numbers, tables (as Markdown tables), "
+                    "and mathematical equations (using $...$ LaTeX). "
+                    "Output only the transcribed page content."
+                ),
+                png_bytes,
+                mime_type="image/png",
+            )
+        )
+
+    return _vision_ocr
+
+
+def _run_index_pipeline(
+    runtime: UserDocsRuntime,
+    *,
+    session_id: str,
+    doc_id: str,
+    filename: str,
+    data: bytes,
+    content_hash: str,
+    uploaded_at: str,
+    replacing_doc_id: str | None,
+    track_progress: bool = False,
+) -> int:
+    """Extract, chunk, embed, and store a document; returns chunk count."""
+    settings = get_settings()
+    tracker = runtime.indexing_tracker
+
+    def _mark(
+        status: DocumentIndexingStatus,
+        progress: int,
+        *,
+        chunks: int = 0,
+        error: str | None = None,
+    ) -> None:
+        if track_progress:
+            tracker.set_status(
+                session_id,
+                doc_id,
+                filename,
+                status,
+                progress,
+                chunks=chunks,
+                error=error,
+                uploaded_at=uploaded_at,
+                content_hash=content_hash,
+            )
+
+    _mark("processing", 15)
+    vision_extractor = _build_vision_extractor(runtime)
+    extracted = extract_text(
+        filename,
+        data,
+        vision_extractor=vision_extractor,
+        max_ocr_pages=settings.max_ocr_pages,
+        workers=settings.extract_workers,
+    )
+    _mark("processing", 45)
+
+    title = _extract_title(extracted, filename)
+    doc = Document(
+        source_path=filename,
+        title=title,
+        text=extracted,
+        doc_id=doc_id,
+    )
+
+    with span("rag.upload", {"session_id": session_id, "filename": filename}) as record:
+        chunks = chunk_documents([doc])
+        if not chunks:
+            raise ExtractionError("Document produced no usable text chunks.")
+        _mark("processing", 65, chunks=len(chunks))
+
+        vectors = runtime.embedder.embed_documents([c.text for c in chunks])
+        _mark("processing", 85, chunks=len(chunks))
+
+        extra_payload: dict[str, object] = {
+            "session_id": session_id,
+            "doc_id": doc_id,
+            "filename": filename,
+            "uploaded_at": uploaded_at,
+            "content_hash": content_hash,
+        }
+        runtime.user_store.ensure_collection()
+        runtime.user_store.upsert_chunks(chunks, vectors, extra_payload=extra_payload)
+        if replacing_doc_id is not None:
+            runtime.user_store.delete_document(session_id, replacing_doc_id)
+        runtime.bm25_cache.invalidate(session_id)
+        record({"doc_id": doc_id, "chunks": len(chunks)})
+
+    _mark("ready", 100, chunks=len(chunks))
+    return len(chunks)
+
+
+def _background_index_document(
+    runtime: UserDocsRuntime,
+    *,
+    session_id: str,
+    doc_id: str,
+    filename: str,
+    data: bytes,
+    content_hash: str,
+    uploaded_at: str,
+    replacing_doc_id: str | None,
+) -> None:
+    """Background task runner that captures failures into IndexingTracker."""
+    try:
+        _run_index_pipeline(
+            runtime,
+            session_id=session_id,
+            doc_id=doc_id,
+            filename=filename,
+            data=data,
+            content_hash=content_hash,
+            uploaded_at=uploaded_at,
+            replacing_doc_id=replacing_doc_id,
+            track_progress=True,
+        )
+    except ExtractionError as exc:
+        logger.warning("background extraction failed for %s: %s", doc_id, exc)
+        runtime.indexing_tracker.set_status(
+            session_id,
+            doc_id,
+            filename,
+            "failed",
+            100,
+            error=str(exc),
+            uploaded_at=uploaded_at,
+        )
+    except ResponseHandlingException as exc:
+        logger.error("vector store unavailable in background: %s", type(exc).__name__)
+        runtime.indexing_tracker.set_status(
+            session_id,
+            doc_id,
+            filename,
+            "failed",
+            100,
+            error="vector store unavailable",
+            uploaded_at=uploaded_at,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error("background indexing failed: %s", type(exc).__name__)
+        runtime.indexing_tracker.set_status(
+            session_id,
+            doc_id,
+            filename,
+            "failed",
+            100,
+            error="document indexing failed",
+            uploaded_at=uploaded_at,
+        )
+
+
 @router.post("/documents", response_model=UploadResponse)
 def upload_document(
+    background_tasks: BackgroundTasks,
     session_id: Annotated[str, Depends(get_session_id)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
@@ -392,13 +638,35 @@ def upload_document(
             filename=str(duplicate["filename"]),
             chunks=int(duplicate["chunks"]),
             deduplicated=True,
+            status="ready",
+        )
+
+    pending = [
+        j
+        for j in runtime.indexing_tracker.list_pending(session_id)
+        if j.get("status") == "processing"
+    ]
+    pending_dup = next(
+        (j for j in pending if j.get("content_hash") == content_hash),
+        None,
+    )
+    if pending_dup is not None:
+        return UploadResponse(
+            doc_id=str(pending_dup["doc_id"]),
+            filename=str(pending_dup["filename"]),
+            chunks=int(pending_dup.get("chunks", 0)),
+            deduplicated=True,
+            status="processing",
         )
 
     replacing_doc = next(
         (d for d in existing_docs if d.get("filename") == filename),
         None,
     )
-    if replacing_doc is None and len(existing_docs) >= settings.max_docs_per_session:
+    active_ids = {str(d["doc_id"]) for d in existing_docs} | {
+        str(j["doc_id"]) for j in pending
+    }
+    if replacing_doc is None and len(active_ids) >= settings.max_docs_per_session:
         raise HTTPException(
             status_code=429,
             detail=(
@@ -407,76 +675,53 @@ def upload_document(
             ),
         )
 
-    vision_extractor: VisionExtractor | None = None
-    image_fn = getattr(runtime.llm, "complete_with_image", None)
-    if settings.enable_vision_ocr and callable(image_fn):
+    doc_id = uuid4().hex
+    uploaded_at = datetime.now(UTC).isoformat()
+    replacing_id = str(replacing_doc["doc_id"]) if replacing_doc is not None else None
 
-        def _vision_ocr(png_bytes: bytes, page_num: int) -> str:
-            return str(
-                image_fn(
-                    (
-                        f"Transcribe page {page_num} faithfully into clean Markdown. "
-                        "Preserve all questions, numbers, tables (as Markdown tables), "
-                        "and mathematical equations (using $...$ LaTeX). "
-                        "Output only the transcribed page content."
-                    ),
-                    png_bytes,
-                    mime_type="image/png",
-                )
-            )
-
-        vision_extractor = _vision_ocr
+    if len(data) > settings.bg_index_threshold_bytes:
+        runtime.indexing_tracker.set_status(
+            session_id,
+            doc_id,
+            filename,
+            "processing",
+            10,
+            uploaded_at=uploaded_at,
+            content_hash=content_hash,
+        )
+        background_tasks.add_task(
+            _background_index_document,
+            runtime,
+            session_id=session_id,
+            doc_id=doc_id,
+            filename=filename,
+            data=data,
+            content_hash=content_hash,
+            uploaded_at=uploaded_at,
+            replacing_doc_id=replacing_id,
+        )
+        return UploadResponse(
+            doc_id=doc_id,
+            filename=filename,
+            chunks=0,
+            replaced=replacing_doc is not None,
+            status="processing",
+        )
 
     try:
-        extracted = extract_text(
-            filename,
-            data,
-            vision_extractor=vision_extractor,
-            max_ocr_pages=settings.max_ocr_pages,
+        chunk_count = _run_index_pipeline(
+            runtime,
+            session_id=session_id,
+            doc_id=doc_id,
+            filename=filename,
+            data=data,
+            content_hash=content_hash,
+            uploaded_at=uploaded_at,
+            replacing_doc_id=replacing_id,
+            track_progress=False,
         )
     except ExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    doc_id = uuid4().hex
-    title = _extract_title(extracted, filename)
-    doc = Document(
-        source_path=filename,
-        title=title,
-        text=extracted,
-        doc_id=doc_id,
-    )
-
-    try:
-        with span(
-            "rag.upload", {"session_id": session_id, "filename": filename}
-        ) as record:
-            chunks = chunk_documents([doc])
-            if not chunks:
-                raise HTTPException(
-                    status_code=422,
-                    detail="Document produced no usable text chunks.",
-                )
-            vectors = runtime.embedder.embed_documents([c.text for c in chunks])
-            uploaded_at = datetime.now(UTC).isoformat()
-            extra_payload: dict[str, object] = {
-                "session_id": session_id,
-                "doc_id": doc_id,
-                "filename": filename,
-                "uploaded_at": uploaded_at,
-                "content_hash": content_hash,
-            }
-            runtime.user_store.ensure_collection()
-            runtime.user_store.upsert_chunks(
-                chunks, vectors, extra_payload=extra_payload
-            )
-            if replacing_doc is not None:
-                runtime.user_store.delete_document(
-                    session_id, str(replacing_doc["doc_id"])
-                )
-            runtime.bm25_cache.invalidate(session_id)
-            record({"doc_id": doc_id, "chunks": len(chunks)})
-    except HTTPException:
-        raise
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
@@ -487,8 +732,9 @@ def upload_document(
     return UploadResponse(
         doc_id=doc_id,
         filename=filename,
-        chunks=len(chunks),
+        chunks=chunk_count,
         replaced=replacing_doc is not None,
+        status="ready",
     )
 
 
@@ -503,7 +749,61 @@ def list_session_documents(
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
-    return [DocumentSummary.model_validate(d) for d in docs]
+
+    summaries = [DocumentSummary.model_validate(d) for d in docs]
+    stored_ids = {s.doc_id for s in summaries}
+    for pending in runtime.indexing_tracker.list_pending(session_id):
+        if str(pending["doc_id"]) not in stored_ids:
+            summaries.append(
+                DocumentSummary(
+                    doc_id=str(pending["doc_id"]),
+                    filename=str(pending["filename"]),
+                    chunks=int(pending.get("chunks", 0)),
+                    uploaded_at=str(pending.get("uploaded_at", "")),
+                    content_hash=pending.get("content_hash"),
+                    status=pending["status"],
+                    progress=int(pending.get("progress", 0)),
+                    error=pending.get("error"),
+                )
+            )
+    return summaries
+
+
+@router.get("/documents/{doc_id}/status", response_model=IndexingStatusResponse)
+def get_document_status(
+    doc_id: str,
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+) -> IndexingStatusResponse:
+    """Return indexing status and progress for one document in the caller's session."""
+    tracked = runtime.indexing_tracker.get_status(session_id, doc_id)
+    if tracked is not None:
+        return IndexingStatusResponse(
+            doc_id=str(tracked["doc_id"]),
+            filename=str(tracked["filename"]),
+            status=tracked["status"],
+            progress=int(tracked.get("progress", 0)),
+            chunks=int(tracked.get("chunks", 0)),
+            error=tracked.get("error"),
+        )
+
+    try:
+        docs = runtime.user_store.list_documents(session_id)
+    except ResponseHandlingException as exc:
+        logger.error("vector store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+
+    match = next((d for d in docs if str(d.get("doc_id")) == doc_id), None)
+    if match is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    return IndexingStatusResponse(
+        doc_id=str(match["doc_id"]),
+        filename=str(match["filename"]),
+        status="ready",
+        progress=100,
+        chunks=int(match.get("chunks", 0)),
+    )
 
 
 @router.delete("/documents/{doc_id}")
@@ -515,6 +815,7 @@ def delete_session_document(
     """Delete one document belonging to the caller's session."""
     try:
         runtime.user_store.delete_document(session_id, doc_id)
+        runtime.indexing_tracker.delete(session_id, doc_id)
         runtime.bm25_cache.invalidate(session_id)
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
@@ -530,6 +831,7 @@ def delete_entire_session(
     """Delete all uploaded documents belonging to the caller's session."""
     try:
         runtime.user_store.delete_session(session_id)
+        runtime.indexing_tracker.clear_session(session_id)
         runtime.bm25_cache.invalidate(session_id)
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)

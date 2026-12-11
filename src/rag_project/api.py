@@ -36,7 +36,7 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
     from rag_project.indexing.store import QdrantStore
 
     settings = get_settings()
-    embedder = Embedder()
+    embedder = Embedder(batch_size=settings.embed_batch_size)
     answer_llm = TracedLLM(
         GeminiClient(
             model=settings.llm_model_answer,

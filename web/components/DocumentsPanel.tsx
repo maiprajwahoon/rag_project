@@ -297,7 +297,10 @@ export function DocumentsPanel({
         <ul className="max-h-48 space-y-1 overflow-y-auto pr-0.5">
           <AnimatePresence initial={false}>
             {documents.map((doc) => {
-              const checked = selectedDocIds.includes(doc.doc_id);
+              const docStatus = doc.status ?? "ready";
+              const isProcessing = docStatus === "processing";
+              const isFailed = docStatus === "failed";
+              const checked = !isProcessing && !isFailed && selectedDocIds.includes(doc.doc_id);
               return (
                 <motion.li
                   key={doc.doc_id}
@@ -306,21 +309,36 @@ export function DocumentsPanel({
                   animate={{ opacity: 1, y: 0 }}
                   exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
                   transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                  title={isFailed && doc.error ? doc.error : undefined}
                   className="group flex min-h-[40px] items-center justify-between gap-2 rounded-xl px-2 py-1 text-xs transition hover:bg-[var(--bg-elevated)]"
                 >
-                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                  <label
+                    className={`flex min-w-0 flex-1 items-center gap-2 ${
+                      isProcessing || isFailed ? "cursor-default" : "cursor-pointer"
+                    }`}
+                  >
                     <input
                       type="checkbox"
                       checked={checked}
+                      disabled={isProcessing || isFailed}
                       onChange={() => onToggleSelect(doc.doc_id)}
                       aria-label={`Scope questions to ${doc.filename}`}
-                      className="h-3.5 w-3.5 rounded accent-[var(--accent)] focus:ring-[var(--accent)]"
+                      className="h-3.5 w-3.5 rounded accent-[var(--accent)] focus:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
                     />
-                    <FileText
-                      className="h-3.5 w-3.5 shrink-0"
-                      style={{ color: "var(--text-tertiary)" }}
-                      aria-hidden="true"
-                    />
+                    {isProcessing ? (
+                      <ProgressRing progress={doc.progress ?? 15} />
+                    ) : isFailed ? (
+                      <AlertCircle
+                        className="h-3.5 w-3.5 shrink-0 text-rose-500"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <FileText
+                        className="h-3.5 w-3.5 shrink-0"
+                        style={{ color: "var(--text-tertiary)" }}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span
                       className="truncate font-medium"
                       style={{ color: "var(--text-primary)" }}
@@ -328,10 +346,24 @@ export function DocumentsPanel({
                       {doc.filename}
                     </span>
                     <span
-                      className="shrink-0 text-[10px]"
-                      style={{ color: "var(--text-tertiary)" }}
+                      className={`shrink-0 text-[10px] ${
+                        isFailed
+                          ? "text-rose-500"
+                          : isProcessing
+                            ? "text-[var(--accent)]"
+                            : ""
+                      }`}
+                      style={
+                        isFailed || isProcessing
+                          ? undefined
+                          : { color: "var(--text-tertiary)" }
+                      }
                     >
-                      {doc.chunks}c
+                      {isProcessing
+                        ? `${doc.progress ?? 15}%`
+                        : isFailed
+                          ? "Failed"
+                          : `${doc.chunks}c`}
                     </span>
                   </label>
                   <motion.button
