@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -132,17 +132,47 @@ export function MessageBubble({
   const reduced = useReducedMotion();
   const [copiedAnswer, setCopiedAnswer] = useState(false);
   const [skipReveal, setSkipReveal] = useState(false);
+  const [showClaims, setShowClaims] = useState(false);
   const [revealComplete, setRevealComplete] = useState(
-    !animateReveal || Boolean(reduced)
+    !animateReveal || Boolean(reduced) || Boolean(message.isStreaming)
   );
+  const [throttledContent, setThrottledContent] = useState(message.content);
+  const rafRef = useRef<number | null>(null);
+  const latestContentRef = useRef(message.content);
+
+  useEffect(() => {
+    latestContentRef.current = message.content;
+    if (!message.isStreaming) {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      return;
+    }
+    if (rafRef.current !== null) {
+      return;
+    }
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      setThrottledContent(latestContentRef.current);
+    });
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [message.content, message.isStreaming]);
+
+  const renderedContent = message.isStreaming ? throttledContent : message.content;
 
   const { segments, totalWords } = useMemo(
-    () => buildSegments(message.content),
-    [message.content]
+    () => buildSegments(renderedContent),
+    [renderedContent]
   );
 
   useEffect(() => {
-    if (!animateReveal || reduced || skipReveal) {
+    if (!animateReveal || message.isStreaming || reduced || skipReveal) {
       return;
     }
     const finishMs = Math.min(totalWords * 16, 720) + 150;
@@ -150,9 +180,14 @@ export function MessageBubble({
       setRevealComplete(true);
     }, finishMs);
     return () => clearTimeout(timer);
-  }, [animateReveal, reduced, skipReveal, totalWords]);
+  }, [animateReveal, message.isStreaming, reduced, skipReveal, totalWords]);
 
-  const showFullMarkdown = !animateReveal || Boolean(reduced) || skipReveal || revealComplete;
+  const showFullMarkdown =
+    Boolean(message.isStreaming) ||
+    !animateReveal ||
+    Boolean(reduced) ||
+    skipReveal ||
+    revealComplete;
 
   if (message.role === "user") {
     return (
@@ -292,8 +327,12 @@ export function MessageBubble({
           boxShadow: "var(--shadow-sm)",
         }}
       >
-        {showFullMarkdown ? (
-          <MarkdownContent content={message.content} />
+        {message.isStreaming && !renderedContent ? (
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            {message.streamStatus ?? "Searching your documents..."}
+          </p>
+        ) : showFullMarkdown ? (
+          <MarkdownContent content={renderedContent} />
         ) : (
           <div className="space-y-3" style={{ color: "var(--text-primary)" }}>
             {segments.map((seg, segIdx) => {
@@ -374,10 +413,20 @@ export function MessageBubble({
                 })}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {typeof message.groundednessScore === "number" && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+                  <motion.button
+                    type="button"
+                    initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (message.claims && message.claims.length > 0) {
+                        setShowClaims((prev) => !prev);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                     style={{
                       backgroundColor: "var(--bg-elevated)",
                       borderColor: "var(--border-hairline)",
@@ -386,7 +435,7 @@ export function MessageBubble({
                   >
                     <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                     <span>{Math.round(message.groundednessScore * 100)}% grounded</span>
-                  </span>
+                  </motion.button>
                 )}
                 {message.searchMode === "exhaustive" && (
                   <span
@@ -439,6 +488,38 @@ export function MessageBubble({
                 </motion.button>
               </div>
             </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {showClaims && message.claims && message.claims.length > 0 && (
+            <motion.ul
+              initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
+              transition={REDUCED_FADE_TRANSITION}
+              className="space-y-1.5 overflow-hidden border-t pt-2.5 text-xs"
+              style={{ borderColor: "var(--border-hairline)" }}
+            >
+              {message.claims.map((claim, cIdx) => (
+                <li
+                  key={cIdx}
+                  className="flex items-start justify-between gap-2 rounded-lg px-2 py-1"
+                  style={{ backgroundColor: "var(--bg-elevated)" }}
+                >
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    {claim.sentence}
+                  </span>
+                  <span
+                    className={`shrink-0 font-semibold ${
+                      claim.supported ? "text-emerald-500" : "text-amber-500"
+                    }`}
+                  >
+                    {claim.supported ? "Verified" : "Weak"} ({Math.round(claim.score * 100)}%)
+                  </span>
+                </li>
+              ))}
+            </motion.ul>
           )}
         </AnimatePresence>
       </div>

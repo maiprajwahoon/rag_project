@@ -8,7 +8,7 @@ import math
 import re
 import time
 from collections import defaultdict, deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from threading import Lock
@@ -16,6 +16,7 @@ from typing import Annotated, Any, Protocol
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from rag_project.api_models import (
@@ -28,7 +29,12 @@ from rag_project.api_models import (
 )
 from rag_project.config import get_settings
 from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
-from rag_project.generation.generator import Generator, LLMClient
+from rag_project.generation.generator import (
+    REFUSAL_TEXT,
+    UPLOADS_REFUSAL_TEXT,
+    Generator,
+    LLMClient,
+)
 from rag_project.generation.verifier import compute_groundedness
 from rag_project.indexing.store import ScopedSearcher
 from rag_project.ingestion.chunker import chunk_documents
@@ -40,6 +46,7 @@ from rag_project.ingestion.extract import (
 )
 from rag_project.ingestion.models import Chunk, Document
 from rag_project.rag import ChunkSearcher, RagService
+from rag_project.streaming import format_sse, stream_rag_events
 from rag_project.tracing import record_stage_metric, span, timed_stage
 
 logger = logging.getLogger(__name__)
@@ -566,4 +573,128 @@ def chat(
         ],
         groundedness_score=result.groundedness_score,
         search_mode=result.search_mode,
+    )
+
+
+@router.post("/chat/stream")
+def chat_stream(
+    request: ChatRequest,
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+) -> StreamingResponse:
+    """Stream grounded chat answers over SSE with post-stream citation validation."""
+    retry_after = limiter.check_and_record(
+        "chat", session_id, _CHAT_RATE_LIMIT, _CHAT_WINDOW_SECONDS
+    )
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Chat rate limit exceeded. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    if request.workspace == "uploads":
+        try:
+            docs = runtime.user_store.list_documents(session_id)
+        except ResponseHandlingException as exc:
+            logger.error("vector store unavailable: %s", type(exc).__name__)
+            raise HTTPException(
+                status_code=503, detail="vector store unavailable"
+            ) from exc
+        if not docs:
+            raise HTTPException(status_code=409, detail="no_documents")
+
+    def _event_iterator() -> Iterator[str]:
+        try:
+            with span(
+                "rag.chat.stream",
+                {
+                    "session_id": session_id,
+                    "workspace": request.workspace,
+                    "question": request.question,
+                },
+            ) as record:
+                if request.history:
+                    yield format_sse(
+                        "status",
+                        {"stage": "rewriting", "message": "Understanding question..."},
+                    )
+                    standalone_question = _rewrite_question(
+                        _fast_llm(runtime), request.question, request.history
+                    )
+                else:
+                    standalone_question = request.question
+
+                yield format_sse(
+                    "status",
+                    {"stage": "searching", "message": "Searching your documents..."},
+                )
+
+                if request.workspace == "uploads":
+                    with timed_stage(
+                        "embed_query", {"question_len": len(standalone_question)}
+                    ) as rec_emb:
+                        vector = runtime.embedder.embed_query(standalone_question)
+                        rec_emb({"dim": len(vector)})
+
+                    searcher = ScopedSearcher(
+                        runtime.user_store,
+                        session_id=session_id,
+                        doc_ids=request.doc_ids,
+                        query_text=standalone_question,
+                    )
+                    hits = searcher.search(vector, _UPLOADS_TOP_K)
+                    chunks = [c for c, _ in hits]
+                    scores = [s for _, s in hits]
+                    fallback_gen = runtime.uploads_generator
+                    refusal_text = UPLOADS_REFUSAL_TEXT
+                    search_mode = "hybrid"
+                else:
+                    with timed_stage(
+                        "embed_query", {"question_len": len(standalone_question)}
+                    ) as rec_emb:
+                        vector = runtime.embedder.embed_query(standalone_question)
+                        rec_emb({"dim": len(vector)})
+                    with timed_stage("vector_search", {"k": 5}) as rec_vec:
+                        hits = runtime.fastapi_store.search(vector, 5)
+                        rec_vec({"hits": len(hits)})
+                    chunks = [c for c, _ in hits]
+                    scores = [s for _, s in hits]
+                    fallback_gen = runtime.fastapi_generator
+                    refusal_text = REFUSAL_TEXT
+                    search_mode = "vector"
+
+                collected_out: list[str] = []
+                for frame in stream_rag_events(
+                    question=standalone_question,
+                    chunks=chunks,
+                    retrieval_scores=scores,
+                    search_mode=search_mode,
+                    llm=runtime.llm,
+                    fallback_generator=fallback_gen,
+                    refusal_text=refusal_text,
+                ):
+                    collected_out.append(frame)
+                    yield frame
+                record({"events": len(collected_out)})
+        except ResponseHandlingException as exc:
+            logger.error("vector store unavailable: %s", type(exc).__name__)
+            yield format_sse(
+                "error", {"status": 503, "detail": "vector store unavailable"}
+            )
+        # SSE generator cannot raise HTTPException mid-stream; translate into an error event.
+        except Exception as exc:  # noqa: BLE001
+            logger.error("stream generation failed: %s", type(exc).__name__)
+            yield format_sse(
+                "error", {"status": 502, "detail": "answer generation failed"}
+            )
+
+    return StreamingResponse(
+        _event_iterator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
     )

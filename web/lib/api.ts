@@ -3,6 +3,8 @@ import type {
   ChatRequestPayload,
   ChatResponse,
   ChatUiError,
+  Citation,
+  ClaimVerification,
   DocumentSummary,
   HealthResponse,
   QuizDifficulty,
@@ -404,6 +406,130 @@ export async function sendChat(
     baseUrl: options?.baseUrl,
     fetcher: options?.fetcher,
   });
+}
+
+export type StreamChatEvent =
+  | { type: "status"; stage: string; message: string }
+  | { type: "token"; text: string }
+  | { type: "citations"; citations: Citation[] }
+  | {
+      type: "replace";
+      answer: string;
+      refused: boolean;
+      refusal_reason: string | null;
+      citations: Citation[];
+    }
+  | {
+      type: "verify";
+      groundedness_score: number;
+      verified_claims: number;
+      total_claims: number;
+      citation_scores: Record<string, number>;
+      claims: ClaimVerification[];
+    }
+  | {
+      type: "done";
+      refused: boolean;
+      refusal_reason: string | null;
+      attempts: number;
+      retrieval_scores: number[];
+      search_mode: string;
+    }
+  | { type: "error"; status: number; detail: string };
+
+function parseSseFrame(frame: string): StreamChatEvent | null {
+  let eventName = "message";
+  const dataLines: string[] = [];
+  for (const rawLine of frame.split(/\r?\n/)) {
+    if (rawLine.startsWith("event:")) {
+      eventName = rawLine.slice(6).trim();
+    } else if (rawLine.startsWith("data:")) {
+      dataLines.push(rawLine.slice(5).trim());
+    }
+  }
+  if (dataLines.length === 0) return null;
+  const payload = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+  return { type: eventName, ...payload } as StreamChatEvent;
+}
+
+export async function streamChat(
+  sessionId: string,
+  payload: ChatRequestPayload,
+  options: {
+    onEvent: (event: StreamChatEvent) => void;
+    signal?: AbortSignal;
+    baseUrl?: string;
+    fetcher?: typeof fetch;
+  }
+): Promise<void> {
+  const fetcher = options.fetcher ?? fetch;
+  const url = `${options.baseUrl ?? getApiBaseUrl()}/chat/stream`;
+
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        "X-Session-Id": sessionId,
+      },
+      body: JSON.stringify(payload),
+      signal: options.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    throw new ApiError({
+      status: 0,
+      detail: err instanceof Error ? err.message : "Network error",
+      kind: "network",
+      message: "Unable to reach the API server. Please check your connection and retry.",
+      retryable: true,
+    });
+  }
+
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    throw mapHttpError(response.status, detail, response.headers.get("Retry-After"));
+  }
+
+  if (!response.body) {
+    const text = await response.text();
+    for (const block of text.split(/\r?\n\r?\n/)) {
+      const ev = parseSseFrame(block.trim());
+      if (ev) options.onEvent(ev);
+    }
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? "";
+      for (const block of parts) {
+        const trimmed = block.trim();
+        if (!trimmed) continue;
+        const ev = parseSseFrame(trimmed);
+        if (ev) options.onEvent(ev);
+      }
+    }
+    const remainder = (buffer + decoder.decode()).trim();
+    if (remainder) {
+      const ev = parseSseFrame(remainder);
+      if (ev) options.onEvent(ev);
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export async function fetchStudyAnswer(

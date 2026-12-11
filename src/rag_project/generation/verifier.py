@@ -72,6 +72,15 @@ _STOPWORDS = frozenset(
 
 
 @dataclass(frozen=True)
+class ClaimVerification:
+    """Verification status for a single sentence or claim in an answer."""
+
+    sentence: str
+    score: float
+    supported: bool
+
+
+@dataclass(frozen=True)
 class GroundednessReport:
     """Summary of how strongly an answer's claims are grounded in its citations."""
 
@@ -79,6 +88,7 @@ class GroundednessReport:
     verified_claims: int
     total_claims: int
     citation_scores: dict[str, float]
+    claims: tuple[ClaimVerification, ...] = ()
 
 
 def _content_tokens(text: str) -> set[str]:
@@ -136,14 +146,23 @@ def compute_groundedness(
 
     claim_ratios: list[float] = []
     verified_claims = 0
+    claim_details: list[ClaimVerification] = []
     for claim in claims:
         tokens = _content_tokens(claim)
         if not tokens:
             continue
         ratio = len(tokens & union_tokens) / len(tokens)
         claim_ratios.append(ratio)
-        if ratio >= 0.45:
+        supported = ratio >= 0.45
+        if supported:
             verified_claims += 1
+        claim_details.append(
+            ClaimVerification(
+                sentence=claim,
+                score=round(min(1.0, ratio), 3),
+                supported=supported,
+            )
+        )
 
     overall = sum(claim_ratios) / len(claim_ratios) if claim_ratios else 0.0
     per_chunk_scores = {
@@ -158,4 +177,5 @@ def compute_groundedness(
         verified_claims=verified_claims,
         total_claims=len(claim_ratios),
         citation_scores=per_chunk_scores,
+        claims=tuple(claim_details),
     )

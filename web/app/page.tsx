@@ -56,6 +56,7 @@ export default function HomePage() {
     deleteConversation,
     setConversationWorkspace,
     appendMessage,
+    updateMessage,
     clearAllConversations,
   } = useConversations();
 
@@ -67,12 +68,14 @@ export default function HomePage() {
     isColdStart,
     animatedMessageId,
     sendQuestion,
+    stopStreaming,
     retryLast,
   } = useChat({
     sessionId,
     activeConversation,
     selectedDocIds,
     appendMessage,
+    updateMessage,
   });
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -194,6 +197,7 @@ export default function HomePage() {
             onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
             onUploadFiles={uploadFiles}
             onSendQuestion={(q) => void sendQuestion(q)}
+            onStopStreaming={stopStreaming}
             onRetryLast={retryLast}
             onSelectCitation={handleSelectCitation}
           />

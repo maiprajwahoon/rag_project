@@ -79,6 +79,12 @@ export interface ChatUiError {
   retryable: boolean;
 }
 
+export interface ClaimVerification {
+  sentence: string;
+  score: number;
+  supported: boolean;
+}
+
 export interface StoredMessage {
   id: string;
   role: "user" | "assistant";
@@ -88,7 +94,10 @@ export interface StoredMessage {
   refusalReason?: string | null;
   retrievalScores?: number[];
   groundednessScore?: number | null;
+  claims?: ClaimVerification[];
   searchMode?: string;
+  isStreaming?: boolean;
+  streamStatus?: string;
   error?: ChatUiError;
   createdAt: string;
 }

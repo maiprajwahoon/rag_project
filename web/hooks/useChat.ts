@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, sendChat } from "@/lib/api";
+import { ApiError, mapHttpError, sendChat, streamChat } from "@/lib/api";
 import { COLD_START_NOTICE_MS, MAX_HISTORY_MESSAGES } from "@/lib/constants";
 import type {
   ChatUiError,
@@ -27,6 +27,11 @@ interface UseChatOptions {
   activeConversation: Conversation | null;
   selectedDocIds: string[];
   appendMessage: (conversationId: string, message: StoredMessage) => void;
+  updateMessage: (
+    conversationId: string,
+    messageId: string,
+    updater: (prev: StoredMessage) => StoredMessage
+  ) => void;
 }
 
 export function useChat({
@@ -34,6 +39,7 @@ export function useChat({
   activeConversation,
   selectedDocIds,
   appendMessage,
+  updateMessage,
 }: UseChatOptions) {
   const [searchMode, setSearchMode] = useState<SearchMode>("auto");
   const [isSending, setIsSending] = useState(false);
@@ -43,6 +49,7 @@ export function useChat({
   const [lastRetryQuestion, setLastRetryQuestion] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const activeStreamMsgRef = useRef<{ convId: string; msgId: string } | null>(null);
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coldStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -63,6 +70,18 @@ export function useChat({
       abortRef.current?.abort();
     };
   }, [clearTimers]);
+
+  const stopStreaming = useCallback(() => {
+    abortRef.current?.abort();
+    const active = activeStreamMsgRef.current;
+    if (active) {
+      updateMessage(active.convId, active.msgId, (m) => ({
+        ...m,
+        isStreaming: false,
+        streamStatus: undefined,
+      }));
+    }
+  }, [updateMessage]);
 
   const sendQuestion = useCallback(
     async (
@@ -107,39 +126,155 @@ export function useChat({
       const controller = new AbortController();
       abortRef.current = controller;
 
-      try {
-        const response = await sendChat(
-          sessionId,
-          {
-            question,
-            workspace,
-            doc_ids:
-              workspace === "uploads" && selectedDocIds.length > 0
-                ? selectedDocIds
-                : undefined,
-            history: recentHistory,
-            mode: workspace === "uploads" ? searchMode : "standard",
-          },
-          { signal: controller.signal }
-        );
+      const payload = {
+        question,
+        workspace,
+        doc_ids:
+          workspace === "uploads" && selectedDocIds.length > 0
+            ? selectedDocIds
+            : undefined,
+        history: recentHistory,
+        mode: workspace === "uploads" ? searchMode : ("standard" as const),
+      };
 
-        const assistantId = makeMessageId();
-        setAnimatedMessageId(assistantId);
-        appendMessage(convId, {
-          id: assistantId,
-          role: "assistant",
-          content: response.answer,
-          citations: response.citations,
-          refused: response.refused,
-          refusalReason: response.refusal_reason,
-          retrievalScores: response.retrieval_scores,
-          groundednessScore: response.groundedness_score,
-          searchMode: response.search_mode,
-          createdAt: new Date().toISOString(),
+      // Exhaustive Deep scan uses multi-batch map-reduce; standard/auto streams over SSE.
+      const useExhaustive = workspace === "uploads" && searchMode === "exhaustive";
+      if (useExhaustive) {
+        try {
+          const response = await sendChat(sessionId, payload, {
+            signal: controller.signal,
+          });
+          const assistantId = makeMessageId();
+          setAnimatedMessageId(assistantId);
+          appendMessage(convId, {
+            id: assistantId,
+            role: "assistant",
+            content: response.answer,
+            citations: response.citations,
+            refused: response.refused,
+            refusalReason: response.refusal_reason,
+            retrievalScores: response.retrieval_scores,
+            groundednessScore: response.groundedness_score,
+            searchMode: response.search_mode,
+            createdAt: new Date().toISOString(),
+          });
+          setLastRetryQuestion(null);
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") {
+            return;
+          }
+          const uiError: ChatUiError =
+            err instanceof ApiError
+              ? err.toChatUiError()
+              : {
+                  kind: "network",
+                  message: "Unable to reach the server. Please retry.",
+                  retryable: true,
+                };
+          if (uiError.kind === "network") setIsColdStart(true);
+          appendMessage(convId, {
+            id: makeMessageId(),
+            role: "assistant",
+            content: "",
+            error: uiError,
+            createdAt: new Date().toISOString(),
+          });
+        } finally {
+          clearTimers();
+          abortRef.current = null;
+          setIsSending(false);
+          setThinkingPhase(null);
+        }
+        return;
+      }
+
+      const assistantId = makeMessageId();
+      activeStreamMsgRef.current = { convId, msgId: assistantId };
+      // No artificial typing animation for streamed answers
+      setAnimatedMessageId(null);
+      appendMessage(convId, {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        isStreaming: true,
+        streamStatus: "Searching your documents...",
+        createdAt: new Date().toISOString(),
+      });
+
+      try {
+        await streamChat(sessionId, payload, {
+          signal: controller.signal,
+          onEvent: (ev) => {
+            if (ev.type === "status") {
+              if (ev.stage === "generating") setThinkingPhase("writing");
+              updateMessage(convId, assistantId, (m) => ({
+                ...m,
+                streamStatus: ev.message,
+              }));
+            } else if (ev.type === "token") {
+              if (coldStartTimerRef.current) {
+                clearTimeout(coldStartTimerRef.current);
+                coldStartTimerRef.current = null;
+              }
+              setIsColdStart(false);
+              setThinkingPhase(null);
+              updateMessage(convId, assistantId, (m) => ({
+                ...m,
+                content: m.content + ev.text,
+                streamStatus: undefined,
+              }));
+            } else if (ev.type === "citations") {
+              updateMessage(convId, assistantId, (m) => ({
+                ...m,
+                citations: ev.citations,
+              }));
+            } else if (ev.type === "replace") {
+              updateMessage(convId, assistantId, (m) => ({
+                ...m,
+                content: ev.answer,
+                refused: ev.refused,
+                refusalReason: ev.refusal_reason,
+                citations: ev.citations,
+                streamStatus: undefined,
+              }));
+            } else if (ev.type === "verify") {
+              updateMessage(convId, assistantId, (m) => ({
+                ...m,
+                groundednessScore: ev.groundedness_score,
+                claims: ev.claims,
+              }));
+            } else if (ev.type === "done") {
+              updateMessage(convId, assistantId, (m) => ({
+                ...m,
+                isStreaming: false,
+                streamStatus: undefined,
+                refused: ev.refused,
+                refusalReason: ev.refusal_reason,
+                retrievalScores: ev.retrieval_scores,
+                searchMode: ev.search_mode,
+              }));
+              setLastRetryQuestion(null);
+            } else if (ev.type === "error") {
+              const apiErr = mapHttpError(ev.status, ev.detail);
+              updateMessage(convId, assistantId, (m) => ({
+                ...m,
+                isStreaming: false,
+                streamStatus: undefined,
+                error: apiErr.toChatUiError(),
+              }));
+            }
+          },
         });
-        setLastRetryQuestion(null);
+        updateMessage(convId, assistantId, (m) =>
+          m.isStreaming ? { ...m, isStreaming: false, streamStatus: undefined } : m
+        );
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
+          updateMessage(convId, assistantId, (m) => ({
+            ...m,
+            isStreaming: false,
+            streamStatus: undefined,
+          }));
           return;
         }
         const uiError: ChatUiError =
@@ -150,21 +285,19 @@ export function useChat({
                 message: "Unable to reach the server. Please retry.",
                 retryable: true,
               };
-
         if (uiError.kind === "network") {
           setIsColdStart(true);
         }
-
-        appendMessage(convId, {
-          id: makeMessageId(),
-          role: "assistant",
-          content: "",
+        updateMessage(convId, assistantId, (m) => ({
+          ...m,
+          isStreaming: false,
+          streamStatus: undefined,
           error: uiError,
-          createdAt: new Date().toISOString(),
-        });
+        }));
       } finally {
         clearTimers();
         abortRef.current = null;
+        activeStreamMsgRef.current = null;
         setIsSending(false);
         setThinkingPhase(null);
       }
@@ -176,6 +309,7 @@ export function useChat({
       selectedDocIds,
       searchMode,
       appendMessage,
+      updateMessage,
       clearTimers,
     ]
   );
@@ -193,6 +327,7 @@ export function useChat({
     isColdStart,
     animatedMessageId,
     sendQuestion,
+    stopStreaming,
     retryLast,
   };
 }

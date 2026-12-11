@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Sparkles, Square } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -45,6 +45,7 @@ interface ChatAreaProps {
   onOpenMobileSidebar: () => void;
   onUploadFiles: (files: FileList | File[]) => void;
   onSendQuestion: (question: string) => void;
+  onStopStreaming?: () => void;
   onRetryLast: () => void;
   onSelectCitation: (
     citation: Citation,
@@ -103,6 +104,7 @@ export function ChatArea({
   onOpenMobileSidebar,
   onUploadFiles,
   onSendQuestion,
+  onStopStreaming,
   onRetryLast,
   onSelectCitation,
 }: ChatAreaProps) {
@@ -125,12 +127,17 @@ export function ChatArea({
     setIsNearBottom(distance < 96);
   }, []);
 
+  const lastMessage = conversation?.messages[conversation.messages.length - 1];
+  const isActivelyStreamingTokens =
+    lastMessage?.role === "assistant" && Boolean(lastMessage.isStreaming);
+
   useEffect(() => {
     if (isNearBottom) {
       scrollToBottom(reduced ? "auto" : "smooth");
     }
   }, [
     conversation?.messages.length,
+    lastMessage?.content,
     thinkingPhase,
     isColdStart,
     isNearBottom,
@@ -330,7 +337,7 @@ export function ChatArea({
           )}
 
           <AnimatePresence>
-            {isSending && (
+            {isSending && !isActivelyStreamingTokens && (
               <motion.div
                 key="thinking-indicator"
                 initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
@@ -471,14 +478,22 @@ export function ChatArea({
             />
 
             <motion.button
-              type="submit"
-              disabled={!isReadyToSend}
-              whileTap={reduced || !isReadyToSend ? undefined : PRESS_TAP}
-              aria-label="Send question"
+              type={isSending && onStopStreaming ? "button" : "submit"}
+              disabled={isSending ? !onStopStreaming : !isReadyToSend}
+              onClick={isSending && onStopStreaming ? onStopStreaming : undefined}
+              whileTap={
+                reduced || (!isReadyToSend && !(isSending && onStopStreaming))
+                  ? undefined
+                  : PRESS_TAP
+              }
+              aria-label={isSending && onStopStreaming ? "Stop generating" : "Send question"}
+              title={isSending && onStopStreaming ? "Stop generating" : "Send question"}
               className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[40px] sm:min-w-[40px] ${
-                isReadyToSend || isSending
-                  ? "accent-gradient text-white hover:brightness-105"
-                  : "cursor-not-allowed opacity-45"
+                isSending && onStopStreaming
+                  ? "bg-rose-500 text-white hover:bg-rose-600"
+                  : isReadyToSend || isSending
+                    ? "accent-gradient text-white hover:brightness-105"
+                    : "cursor-not-allowed opacity-45"
               }`}
               style={
                 !isReadyToSend && !isSending
@@ -490,7 +505,18 @@ export function ChatArea({
               }
             >
               <AnimatePresence mode="wait" initial={false}>
-                {isSending ? (
+                {isSending && onStopStreaming ? (
+                  <motion.span
+                    key="stop"
+                    initial={{ opacity: 0, scale: reduced ? 1 : 0.7 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: reduced ? 1 : 0.7 }}
+                    transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                    className="inline-flex"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                  </motion.span>
+                ) : isSending ? (
                   <motion.span
                     key="loading"
                     initial={{ opacity: 0, scale: reduced ? 1 : 0.7 }}

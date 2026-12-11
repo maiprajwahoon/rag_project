@@ -163,6 +163,26 @@ export function useConversations() {
     []
   );
 
+  const updateMessage = useCallback(
+    (
+      conversationId: string,
+      messageId: string,
+      updater: (prev: StoredMessage) => StoredMessage
+    ) => {
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== conversationId) return c;
+          return {
+            ...c,
+            messages: c.messages.map((m) => (m.id === messageId ? updater(m) : m)),
+            updatedAt: new Date().toISOString(),
+          };
+        })
+      );
+    },
+    []
+  );
+
   const clearAllConversations = useCallback(() => {
     const fresh = createEmptyConversation("uploads");
     setConversations([fresh]);
@@ -179,6 +199,7 @@ export function useConversations() {
     deleteConversation,
     setConversationWorkspace,
     appendMessage,
+    updateMessage,
     clearAllConversations,
   };
 }

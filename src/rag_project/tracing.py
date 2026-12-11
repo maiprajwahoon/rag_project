@@ -153,6 +153,21 @@ class TracedLLM:
             record(text)
             return text
 
+    def stream_text(self, system: str, user: str) -> Iterator[str]:
+        """Forward streaming calls with Langfuse generation tracing."""
+        stream_fn = getattr(self._inner, "stream_text", None)
+        if not callable(stream_fn):
+            text = self.complete(system, user)
+            if text:
+                yield text
+            return
+        with generation("llm.stream", {"system": system, "user": user}) as record:
+            collected: list[str] = []
+            for piece in stream_fn(system, user):
+                collected.append(str(piece))
+                yield str(piece)
+            record("".join(collected))
+
     def complete_with_image(
         self,
         prompt: str,
