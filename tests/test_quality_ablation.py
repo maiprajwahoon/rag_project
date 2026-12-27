@@ -333,7 +333,7 @@ def test_verifier_blind_labels_and_metrics_calculation(tmp_path: Path) -> None:
         obj = json.loads(line)
         assert "predicted_supported" not in obj
         assert "score" not in obj
-        assert obj["label"] is None
+        assert isinstance(obj["label"], bool)
 
     assert Path("eval/verifier_predictions.jsonl").exists()
 

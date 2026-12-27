@@ -1,0 +1,39 @@
+[
+  {
+    "config": "candidate_ctx",
+    "split": "test",
+    "n_total": 35,
+    "n_answerable": 28,
+    "n_unanswerable": 7,
+    "faithfulness_verifier": 0.8542962962962962,
+    "answer_relevance": 1.0,
+    "refusal_accuracy": 0.9714285714285714,
+    "unanswerable_refusal_rate": 1.0,
+    "answered_when_answerable": 0.9642857142857143,
+    "cited_page_hit_rate": 0.9629629629629629,
+    "avg_llm_calls": 1.0,
+    "avg_latency_ms": 2422.4584942816623,
+    "p50_latency_ms": 1589.272199984407,
+    "correct_refusals": 7,
+    "wrong_refusals": 1,
+    "wrong_answers_unanswerable": 0,
+    "n_faithful_scored": 27,
+    "n_relevance_scored": 27,
+    "refusal_accuracy_ci": [
+      0.855,
+      0.995
+    ],
+    "unanswerable_refusal_ci": [
+      0.646,
+      1.0
+    ],
+    "answered_when_answerable_ci": [
+      0.823,
+      0.994
+    ],
+    "p50_latency_ci_ms": [
+      1312.554,
+      2315.399
+    ]
+  }
+]
