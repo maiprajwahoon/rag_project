@@ -253,21 +253,22 @@ In the web UI, switch the sidebar workspace to **Study** to use **Answer**, **Qu
 
 ## Test Split (n=30: 23 answerable, 7 unanswerable)
 
-| System | Answer correctness (95% CI) | Supported-quote rate (New vs Old, 95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (New vs Old, 95% CI) | Avg latency | LLM calls / q |
+| System | Answer correctness (95% CI) | Supported-quote rate (95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (95% CI) | Avg latency | LLM calls / q |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DocChat (`POST /chat`) | 100.0% [85.7–100.0%] (n=23) | 100.0% vs 100.0% [85.7–100.0%] (n=23) | 100.0% [64.6–100.0%] (7/7) | 0.0% [0.0–14.3%] (0/23) | 0.0% vs 0.0% [0.0–11.4%] (n=30) | 4984.3 ms (n=30) | 1.37 (n=30) |
-| Gemini baseline (full text) | 100.0% [85.7–100.0%] (n=23) | 100.0% vs 69.6% [85.7–100.0%] (n=23) | 100.0% [64.6–100.0%] (7/7) | 0.0% [0.0–14.3%] (0/23) | 0.0% vs 23.3% [0.0–11.4%] (n=30) | 5730.1 ms (n=30) | 1.0 (n=30) |
+| DocChat (`POST /chat`) | 100.0% [85.7–100.0%] (n=23) | 100.0% [85.7–100.0%] (n=23) | 100.0% [64.6–100.0%] (7/7) | 0.0% [0.0–14.3%] (0/23) | 0.0% [0.0–11.4%] (n=30) | 4984.3 ms (n=30) | 1.37 (n=30) |
+| Gemini baseline (full text) | 100.0% [85.7–100.0%] (n=23) | 100.0% [85.7–100.0%] (n=23) | 100.0% [64.6–100.0%] (7/7) | 0.0% [0.0–14.3%] (0/23) | 0.0% [0.0–11.4%] (n=30) | 5730.1 ms (n=30) | 1.0 (n=30) |
 
 ## Dev Split (n=10: 7 answerable, 3 unanswerable)
 
-| System | Answer correctness (95% CI) | Supported-quote rate (New vs Old, 95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (New vs Old, 95% CI) | Avg latency | LLM calls / q |
+| System | Answer correctness (95% CI) | Supported-quote rate (95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (95% CI) | Avg latency | LLM calls / q |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DocChat (`POST /chat`) | 85.7% [48.7–97.4%] (n=7) | 85.7% vs 85.7% [48.7–97.4%] (n=7) | 100.0% [43.8–100.0%] (3/3) | 14.3% [2.6–51.3%] (1/7) | 0.0% vs 0.0% [0.0–27.8%] (n=10) | 4662.2 ms (n=10) | 1.5 (n=10) |
-| Gemini baseline (full text) | 100.0% [64.6–100.0%] (n=7) | 100.0% vs 71.4% [64.6–100.0%] (n=7) | 100.0% [43.8–100.0%] (3/3) | 0.0% [0.0–35.4%] (0/7) | 0.0% vs 20.0% [0.0–27.8%] (n=10) | 2968.8 ms (n=10) | 1.0 (n=10) |
+| DocChat (`POST /chat`) | 85.7% [48.7–97.4%] (n=7) | 85.7% [48.7–97.4%] (n=7) | 100.0% [43.8–100.0%] (3/3) | 14.3% [2.6–51.3%] (1/7) | 0.0% [0.0–27.8%] (n=10) | 4662.2 ms (n=10) | 1.5 (n=10) |
+| Gemini baseline (full text) | 100.0% [64.6–100.0%] (n=7) | 100.0% [64.6–100.0%] (n=7) | 100.0% [43.8–100.0%] (3/3) | 0.0% [0.0–35.4%] (0/7) | 0.0% [0.0–27.8%] (n=10) | 2968.8 ms (n=10) | 1.0 (n=10) |
 
-## Limitations
+## Takeaway & Limitations
 
-- Small evaluation set (40 questions: 10 `dev`, 30 `test`; 30 answerable, 10 unanswerable).
+- On these short 2–4 page benchmark documents, DocChat (`100.0% [85.7–100.0%] (n=23)` test; `85.7% [48.7–97.4%] (n=7)` dev) matches the long-context Gemini baseline on test (`100.0% [85.7–100.0%] (n=23)`) and trails on dev due to `1/7` (`14.3% [2.6–51.3%]`) false refusal; it does not demonstrate higher answer accuracy than sending full text when everything fits comfortably in one prompt.
+- Small evaluation set (40 questions: 10 `dev`, 30 `test`; 30 answerable, 10 unanswerable) with wide confidence intervals.
 - Answer correctness uses an LLM judge from the same Gemini model family (`temperature=0`, `configs/prompts/bench_judge_v1.toml`).
 - Documents are invented fictional scenarios (to rule out pretraining leakage) rather than noisy real-world PDFs.
 - Compares against one long-context baseline configuration at matching generation settings.
@@ -335,6 +336,13 @@ Evaluated across `100` questions in [eval/golden_v2.jsonl](eval/golden_v2.jsonl)
 
 - **Legacy vector gate** (`scripts/ci_gate.py`, job `retrieval-gate`): kept completely unchanged (`hit_rate: 0.933`, `mrr: 0.750` on `eval/golden.jsonl`) until the v2 hybrid gate passes on three consecutive CI runs.
 - **Real-path hybrid gate** (`scripts/ci_gate_v2.py`, job `hybrid-retrieval-gate`, timeout `6 min`): evaluates the API's active hybrid + contextual configuration on the held-out `eval/golden_v2.jsonl` TEST split against `Recall@5 >= 0.93`, `MRR >= 0.87`, and `nDCG@10 >= 0.88` (measured `0.983 / 0.921 / 0.931` minus a `0.05` safety margin).
+
+## Known limitations
+
+- **Wrong refusals on answerable questions**: under frozen `candidate_ctx` defaults, the generator refused `4/25` answerable dev questions (`16.0% [6.4–34.7%]` on `eval/golden_v2.jsonl`), `14/60` answerable test questions (`23.3% [14.4–35.4%]` on `eval/golden_v2.jsonl`), and `1/7` answerable dev questions (`14.3% [2.6–51.3%]` on `eval/bench`).
+- **Small test sets and wide confidence intervals**: `eval/bench` has only `n=30` test (`23` answerable, `7` unanswerable) and `n=10` dev (`7` answerable, `3` unanswerable) items; `eval/golden_v2.jsonl` has `n=70` test / `n=30` dev; `eval/golden_v3_confirm.jsonl` has `n=35`. Metrics carry wide Wilson 95% confidence intervals and cannot detect small differences, and on short 2–4 page docs DocChat (`100.0% [85.7–100.0%]` test, `85.7% [48.7–97.4%]` dev) does not beat a long-context Gemini prompt (`100.0%` on both) on accuracy.
+- **Verifier not yet human-calibrated**: automatic claim verification (`compute_groundedness`) has not yet been measured against human ground truth; 50 blind claim/source pairs await manual labeling in [eval/verifier_labels.jsonl](eval/verifier_labels.jsonl) via [scripts/eval_verifier.py](scripts/eval_verifier.py).
+- **Exploratory `golden_v2` test-split numbers**: `ENABLE_CONTEXTUAL_PREFIX=true` was selected using `golden_v2` `test` MRR (`+5.6` pts vs `+0.7` pts on `dev`), introducing optimistic selection bias; [eval/golden_v3_confirm.jsonl](eval/golden_v3_confirm.jsonl) is held out for one-shot confirmation without tuning.
 
 ## Project layout
 

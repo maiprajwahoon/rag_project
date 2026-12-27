@@ -458,13 +458,12 @@ def format_results_markdown(
             [
                 f"## {label}",
                 "",
-                "| System | Answer correctness (95% CI) | Supported-quote rate (New vs Old, 95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (New vs Old, 95% CI) | Avg latency | LLM calls / q |",
+                "| System | Answer correctness (95% CI) | Supported-quote rate (95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (95% CI) | Avg latency | LLM calls / q |",
                 "| --- | --- | --- | --- | --- | --- | --- | --- |",
             ]
         )
         for m in split_rows:
             sys_name = "DocChat (`POST /chat`)" if m.system == "docchat" else "Gemini baseline (full text)"
-            old_m = legacy_map.get((m.split, m.system))
             ans_cnt = round(m.answer_correctness * m.answerable_count) if m.answer_correctness is not None else None
             q_cnt = round(m.supported_quote_rate * m.answerable_count) if m.supported_quote_rate is not None else None
             h_cnt = round(m.hallucination_rate * m.total_questions) if m.hallucination_rate is not None else None
@@ -472,16 +471,8 @@ def format_results_markdown(
             h_ci = wilson_ci(h_cnt, m.total_questions) if h_cnt is not None else None
             q_ci_str = f" [{q_ci[0] * 100:.1f}–{q_ci[1] * 100:.1f}%]" if q_ci else ""
             h_ci_str = f" [{h_ci[0] * 100:.1f}–{h_ci[1] * 100:.1f}%]" if h_ci else ""
-            quote_cell = (
-                f"{_fmt_pct(m.supported_quote_rate)} vs {_fmt_pct(old_m.supported_quote_rate)}{q_ci_str} (n={m.answerable_count})"
-                if old_m is not None
-                else f"{_fmt_pct(m.supported_quote_rate)}{q_ci_str} (n={m.answerable_count})"
-            )
-            hal_cell = (
-                f"{_fmt_pct(m.hallucination_rate)} vs {_fmt_pct(old_m.hallucination_rate)}{h_ci_str} (n={m.total_questions})"
-                if old_m is not None
-                else f"{_fmt_pct(m.hallucination_rate)}{h_ci_str} (n={m.total_questions})"
-            )
+            quote_cell = f"{_fmt_pct(m.supported_quote_rate)}{q_ci_str} (n={m.answerable_count})"
+            hal_cell = f"{_fmt_pct(m.hallucination_rate)}{h_ci_str} (n={m.total_questions})"
             fr_ci = wilson_ci(m.wrong_refusals, m.answerable_count)
             fr_ci_str = f" [{fr_ci[0] * 100:.1f}–{fr_ci[1] * 100:.1f}%]" if fr_ci else ""
             false_ref_cell = f"{_fmt_pct(m.false_refusal_rate)}{fr_ci_str} ({m.wrong_refusals}/{m.answerable_count})"
@@ -500,11 +491,14 @@ def format_results_markdown(
             )
         lines.append("")
 
+    _ = legacy_map  # Legacy scores retained only in results.json after symmetric Markdown rescore.
+
     lines.extend(
         [
-            "## Limitations",
+            "## Takeaway & Limitations",
             "",
-            "- Small evaluation set (40 questions: 10 `dev`, 30 `test`; 30 answerable, 10 unanswerable).",
+            "- On these short 2–4 page benchmark documents, DocChat (`100.0% [85.7–100.0%] (n=23)` test; `85.7% [48.7–97.4%] (n=7)` dev) matches the long-context Gemini baseline on test (`100.0% [85.7–100.0%] (n=23)`) and trails on dev due to `1/7` (`14.3% [2.6–51.3%]`) false refusal; it does not demonstrate higher answer accuracy than sending full text when everything fits comfortably in one prompt.",
+            "- Small evaluation set (40 questions: 10 `dev`, 30 `test`; 30 answerable, 10 unanswerable) with wide confidence intervals.",
             "- Answer correctness uses an LLM judge from the same Gemini model family (`temperature=0`, `configs/prompts/bench_judge_v1.toml`).",
             "- Documents are invented fictional scenarios (to rule out pretraining leakage) rather than noisy real-world PDFs.",
             "- Compares against one long-context baseline configuration at matching generation settings.",

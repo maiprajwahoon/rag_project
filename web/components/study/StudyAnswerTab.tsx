@@ -151,7 +151,7 @@ export function StudyAnswerTab({
             style={{ color: "var(--text-tertiary)" }}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Zero outside-knowledge hallucinations</span>
+            <span>Note-grounded with chunk citations</span>
           </div>
         </motion.div>
       )}
