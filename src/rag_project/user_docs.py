@@ -43,6 +43,7 @@ from rag_project.cache import (
     QueryEmbeddingCache,
     SessionBM25Cache,
     fingerprint_session_docs,
+    settings_cache_fingerprint,
 )
 from rag_project.config import get_settings
 from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
@@ -954,6 +955,7 @@ def chat(
             model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
             ans_cache_key = (
                 ExactAnswerCache.build_key(
+                    session_id=session_id,
                     docs_fingerprint=docs_fp,
                     question=standalone_question,
                     workspace=request.workspace,
@@ -961,6 +963,7 @@ def chat(
                     model=model_id,
                     prompt_version=prompt_ver,
                     mode=request.mode,
+                    settings_fingerprint=settings_cache_fingerprint(settings),
                 )
                 if not request.history or not rewritten_used
                 else None
@@ -1140,15 +1143,22 @@ def chat_stream(
                     standalone_question = request.question
 
                 model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
+                stream_prompt_ver = (
+                    "uploads_stream_v1"
+                    if request.workspace == "uploads"
+                    else f"{runtime.fastapi_generator._prompt.version}::stream"
+                )
                 stream_key = (
                     ExactAnswerCache.build_key(
+                        session_id=session_id,
                         docs_fingerprint=docs_fp,
                         question=standalone_question,
                         workspace=request.workspace,
                         doc_ids=request.doc_ids if request.workspace == "uploads" else None,
                         model=model_id,
-                        prompt_version="uploads_stream_v1",
+                        prompt_version=stream_prompt_ver,
                         mode="stream",
+                        settings_fingerprint=settings_cache_fingerprint(settings),
                     )
                     if not request.history or not rewritten_used
                     else None

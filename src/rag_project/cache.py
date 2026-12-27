@@ -112,7 +112,7 @@ def normalize_question_key(question: str) -> str:
 
 
 def fingerprint_session_docs(docs: Sequence[dict[str, Any]]) -> str:
-    """Compute a deterministic fingerprint over active session documents."""
+    """Compute a deterministic fingerprint over active session document IDs and content hashes."""
     canonical = sorted(
         (
             str(d.get("doc_id", "")),
@@ -122,14 +122,33 @@ def fingerprint_session_docs(docs: Sequence[dict[str, Any]]) -> str:
         )
         for d in docs
     )
-    return hashlib.sha256(json.dumps(canonical).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps(canonical).encode()).hexdigest()[:24]
+
+
+def settings_cache_fingerprint(settings: Any) -> str:
+    """Hash retrieval/generation Settings flags so config toggles invalidate stale answers."""
+    fields = (
+        bool(getattr(settings, "enable_contextual_prefix", True)),
+        bool(getattr(settings, "enable_reranker", False)),
+        bool(getattr(settings, "enable_parent_child", False)),
+        bool(getattr(settings, "enable_query_decomposition", False)),
+        bool(getattr(settings, "enable_mmr", False)),
+        int(getattr(settings, "llm_thinking_budget", 0)),
+        int(getattr(settings, "llm_max_output_tokens", 1024)),
+        int(getattr(settings, "rewrite_max_words", 12)),
+        str(getattr(settings, "llm_model_answer", "")),
+        str(getattr(settings, "llm_model_fast", "")),
+    )
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()[:16]
 
 
 AnswerCacheKey = tuple[
     str,
     str,
     str,
+    str,
     tuple[str, ...],
+    str,
     str,
     str,
     str,
@@ -154,6 +173,7 @@ class ExactAnswerCache:
     @staticmethod
     def build_key(
         *,
+        session_id: str,
         docs_fingerprint: str,
         question: str,
         workspace: str,
@@ -161,10 +181,12 @@ class ExactAnswerCache:
         model: str,
         prompt_version: str,
         mode: str = "auto",
+        settings_fingerprint: str = "",
     ) -> AnswerCacheKey:
-        """Build structured key covering doc state, normalized question, model, prompt."""
+        """Build structured key scoped by session, doc IDs/hashes, model, prompt, and settings."""
         scope = tuple(sorted(doc_ids)) if doc_ids else ()
         return (
+            session_id,
             docs_fingerprint,
             normalize_question_key(question),
             workspace,
@@ -172,6 +194,7 @@ class ExactAnswerCache:
             model,
             prompt_version,
             mode,
+            settings_fingerprint,
         )
 
     def get(self, key: AnswerCacheKey) -> Any | None:

@@ -17,6 +17,7 @@ from rag_project.cache import (
     QueryEmbeddingCache,
     SessionBM25Cache,
     fingerprint_session_docs,
+    settings_cache_fingerprint,
 )
 from rag_project.generation.generator import UPLOADS_REFUSAL_TEXT, Generator
 from rag_project.generation.prompts import load_prompt
@@ -356,6 +357,7 @@ def test_caches_lru_invalidation_and_fingerprint() -> None:
         ]
     )
     k1 = ExactAnswerCache.build_key(
+        session_id="sess-a",
         docs_fingerprint=fp1,
         question="What Is Policy?",
         workspace="uploads",
@@ -363,8 +365,10 @@ def test_caches_lru_invalidation_and_fingerprint() -> None:
         model="gemini-3.5-flash-lite",
         prompt_version="uploads_v2",
         mode="auto",
+        settings_fingerprint="cfg1",
     )
     k2 = ExactAnswerCache.build_key(
+        session_id="sess-a",
         docs_fingerprint=fp2,
         question="what is policy?",
         workspace="uploads",
@@ -372,10 +376,169 @@ def test_caches_lru_invalidation_and_fingerprint() -> None:
         model="gemini-3.5-flash-lite",
         prompt_version="uploads_v2",
         mode="auto",
+        settings_fingerprint="cfg1",
+    )
+    k_other_session = ExactAnswerCache.build_key(
+        session_id="sess-b",
+        docs_fingerprint=fp1,
+        question="what is policy?",
+        workspace="uploads",
+        doc_ids=None,
+        model="gemini-3.5-flash-lite",
+        prompt_version="uploads_v2",
+        mode="auto",
+        settings_fingerprint="cfg1",
+    )
+    k_other_cfg = ExactAnswerCache.build_key(
+        session_id="sess-a",
+        docs_fingerprint=fp1,
+        question="what is policy?",
+        workspace="uploads",
+        doc_ids=None,
+        model="gemini-3.5-flash-lite",
+        prompt_version="uploads_v2",
+        mode="auto",
+        settings_fingerprint="cfg2",
     )
     ans_cache.set(k1, "cached")
     assert ans_cache.get(k1) == "cached"
     assert ans_cache.get(k2) is None
+    assert ans_cache.get(k_other_session) is None
+    assert ans_cache.get(k_other_cfg) is None
+
+
+def test_answer_cache_cross_session_reupload_edit_delete_and_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _FakeStreamStore()
+    llm = _StreamingFakeLLM(
+        stream_tokens=[],
+        complete_json=json.dumps(
+            {
+                "refused": False,
+                "answer": "Cached answer [placeholder].",
+                "citations": [],
+            }
+        ),
+    )
+
+    class _DynamicLLM(_StreamingFakeLLM):
+        def complete(self, system: str, user: str) -> str:
+            self.complete_calls += 1
+            # Extract first valid chunk_id from context header so citations validate.
+            import re
+
+            m = re.search(r"\[([a-f0-9]+::\d{4})\]", user)
+            cid = m.group(1) if m else "demo::0000"
+            return json.dumps(
+                {
+                    "refused": False,
+                    "answer": f"Versioned reply #{self.complete_calls} [{cid}].",
+                    "citations": [cid],
+                }
+            )
+
+    dyn_llm = _DynamicLLM(stream_tokens=[], complete_json="{}")
+    _runtime, sid_a = _setup_runtime(dyn_llm, store)
+    sid_b = str(uuid.uuid4())
+    client = TestClient(app)
+
+    # 1. Cross-session isolation on identical fastapi workspace
+    r_fa = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "How does FastAPI work?", "workspace": "fastapi"},
+    )
+    r_fb = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_b},
+        json={"question": "How does FastAPI work?", "workspace": "fastapi"},
+    )
+    assert r_fa.status_code == 200 and r_fb.status_code == 200
+    assert dyn_llm.complete_calls == 2  # Not shared across sessions
+
+    # Repeat for sid_a hits cache
+    r_fa2 = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "How does FastAPI work?", "workspace": "fastapi"},
+    )
+    assert r_fa2.json()["answer"] == r_fa.json()["answer"]
+    assert dyn_llm.complete_calls == 2
+
+    # 2. Upload v1 for sid_a -> warm cache -> re-upload same filename with edited content -> stale miss
+    client.post(
+        "/documents",
+        headers={"X-Session-Id": sid_a},
+        files={"file": ("notes.txt", b"Policy version one content alpha.", "text/plain")},
+    )
+    r_u1 = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "What does policy say?"},
+    )
+    calls_after_u1 = dyn_llm.complete_calls
+    client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "What does policy say?"},
+    )
+    assert dyn_llm.complete_calls == calls_after_u1  # Cache hit
+
+    # Re-upload edited content under same filename
+    client.post(
+        "/documents",
+        headers={"X-Session-Id": sid_a},
+        files={"file": ("notes.txt", b"Policy version two edited content beta.", "text/plain")},
+    )
+    r_u2 = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "What does policy say?"},
+    )
+    assert dyn_llm.complete_calls == calls_after_u1 + 1
+    assert r_u2.json()["answer"] != r_u1.json()["answer"]
+
+    # 3. Direct in-store document edit (same doc_id, new content_hash) misses cache
+    docs_a = store.list_documents(sid_a)
+    doc_id_a = str(docs_a[0]["doc_id"])
+    for key, (ch, vec, payload) in list(store.points.items()):
+        if payload.get("doc_id") == doc_id_a:
+            new_payload = dict(payload)
+            new_payload["content_hash"] = "edited_hash_v3"
+            store.points[key] = (ch, vec, new_payload)
+    r_u3 = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "What does policy say?"},
+    )
+    assert dyn_llm.complete_calls == calls_after_u1 + 2
+    assert r_u3.json()["answer"] != r_u2.json()["answer"]
+
+    # 4. Settings change invalidates cached answer cleanly
+    s1 = config_module.get_settings()
+    fp_s1 = settings_cache_fingerprint(s1)
+    monkeypatch.setenv("ENABLE_MMR", "true")
+    config_module.get_settings.cache_clear()
+    s2 = config_module.get_settings()
+    assert settings_cache_fingerprint(s2) != fp_s1
+    r_u4 = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "What does policy say?"},
+    )
+    assert dyn_llm.complete_calls == calls_after_u1 + 3
+    assert r_u4.json()["answer"] != r_u3.json()["answer"]
+
+    # 5. Delete document -> no stale cached answer returned (409 no_documents)
+    client.delete(f"/documents/{doc_id_a}", headers={"X-Session-Id": sid_a})
+    r_del = client.post(
+        "/chat",
+        headers={"X-Session-Id": sid_a},
+        json={"question": "What does policy say?"},
+    )
+    assert r_del.status_code == 409
+    assert llm.complete_calls == 0
 
 
 def test_followup_rewrite_heuristic() -> None:
