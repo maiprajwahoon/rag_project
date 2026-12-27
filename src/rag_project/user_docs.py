@@ -61,6 +61,7 @@ from rag_project.ingestion.extract import (
     SUPPORTED_EXTENSIONS,
     ExtractionError,
     VisionExtractor,
+    detect_prompt_injection,
     extract_text,
 )
 from rag_project.ingestion.models import Chunk, Document
@@ -493,7 +494,17 @@ def _run_index_pipeline(
         vision_extractor=vision_extractor,
         max_ocr_pages=settings.max_ocr_pages,
         workers=settings.extract_workers,
+        max_pdf_pages=settings.max_pdf_pages,
+        max_docx_uncompressed_mb=settings.max_docx_uncompressed_mb,
     )
+    injection_flags = detect_prompt_injection(extracted)
+    if injection_flags:
+        logger.warning(
+            "Potential prompt-injection markers flagged in uploaded doc %s (session=%s): %s",
+            doc_id,
+            session_id[:8],
+            ",".join(injection_flags),
+        )
     _mark("processing", 45)
 
     title = _extract_title(extracted, filename)

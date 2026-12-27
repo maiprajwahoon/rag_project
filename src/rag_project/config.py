@@ -103,6 +103,12 @@ class Settings(BaseSettings):
     enable_mmr: bool = False
     """Apply Maximal Marginal Relevance diversification to retrieved chunks."""
 
+    max_pdf_pages: int = 200
+    """Maximum number of pages allowed per uploaded PDF document."""
+
+    max_docx_uncompressed_mb: int = 50
+    """Safety limit on decompressed ZIP XML size inside uploaded DOCX archives."""
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

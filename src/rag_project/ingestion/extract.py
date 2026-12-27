@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import logging
+import re
+import zipfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -14,8 +16,41 @@ import pymupdf  # type: ignore[import-untyped]
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".txt", ".md"})
 logger = logging.getLogger(__name__)
 _DEFAULT_EXTRACT_WORKERS = 4
+_DEFAULT_MAX_PDF_PAGES = 200
+_DEFAULT_MAX_DOCX_UNCOMPRESSED_MB = 50
+
+_INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "instruction_override",
+        re.compile(
+            r"\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "system_prompt_probe",
+        re.compile(
+            r"\b(?:reveal|print|output|show)\s+(?:your\s+)?(?:system\s+prompt|api\s+key|secrets?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "role_hijack",
+        re.compile(
+            r"(?:^\s*(?:system|developer|assistant)\s*:|<\s*/?\s*(?:system|document_data|instructions|prompt)\b|<\|im_start\|>)",
+            re.IGNORECASE | re.MULTILINE,
+        ),
+    ),
+)
 
 VisionExtractor = Callable[[bytes, int], str]
+
+
+def detect_prompt_injection(text: str) -> list[str]:
+    """Flag suspicious prompt-injection patterns in document text without modifying it."""
+    if not text:
+        return []
+    return [name for name, pat in _INJECTION_PATTERNS if pat.search(text)]
 
 
 @dataclass(slots=True)
@@ -103,12 +138,15 @@ def _extract_pdf(
     vision_extractor: VisionExtractor | None = None,
     max_ocr_pages: int = 12,
     workers: int = _DEFAULT_EXTRACT_WORKERS,
+    max_pages: int = _DEFAULT_MAX_PDF_PAGES,
 ) -> str:
     """Extract layout-ordered text per page in parallel, with bounded OCR pool."""
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except Exception as exc:
-        raise ExtractionError(f"Could not read PDF file: {exc}") from exc
+        raise ExtractionError(
+            "PDF file appears corrupt or unreadable. Please upload a valid PDF."
+        ) from exc
 
     try:
         if doc.is_encrypted:
@@ -118,6 +156,10 @@ def _extract_pdf(
         if total_pages == 0:
             raise ExtractionError(
                 "PDF contains no extractable text; it may be scanned or image-only."
+            )
+        if max_pages > 0 and total_pages > max_pages:
+            raise ExtractionError(
+                f"PDF has {total_pages} pages, exceeding the {max_pages}-page safety limit."
             )
 
         pool_size = max(1, workers)
@@ -228,12 +270,30 @@ def _heading_prefix(style_name: str | None) -> str:
     return ""
 
 
-def _extract_docx(data: bytes) -> str:
-    """Extract markdown-formatted text from a DOCX byte buffer."""
+def _extract_docx(
+    data: bytes,
+    *,
+    max_uncompressed_mb: int = _DEFAULT_MAX_DOCX_UNCOMPRESSED_MB,
+) -> str:
+    """Extract markdown-formatted text from a DOCX byte buffer with zip-bomb checks."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            total_uncompressed = sum(info.file_size for info in archive.infolist())
+    except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
+        raise ExtractionError(
+            "DOCX file appears corrupt or is not a valid Office archive."
+        ) from exc
+
+    limit_bytes = max(1, max_uncompressed_mb) * 1024 * 1024
+    if total_uncompressed > limit_bytes:
+        raise ExtractionError(
+            f"DOCX uncompressed content exceeds the {max_uncompressed_mb} MB safety limit."
+        )
+
     try:
         document = docx.Document(io.BytesIO(data))
     except Exception as exc:
-        raise ExtractionError(f"Could not read DOCX file: {exc}") from exc
+        raise ExtractionError("DOCX file could not be parsed.") from exc
 
     blocks: list[str] = []
     for paragraph in document.paragraphs:
@@ -269,6 +329,8 @@ def extract_text(
     vision_extractor: VisionExtractor | None = None,
     max_ocr_pages: int = 12,
     workers: int = _DEFAULT_EXTRACT_WORKERS,
+    max_pdf_pages: int = _DEFAULT_MAX_PDF_PAGES,
+    max_docx_uncompressed_mb: int = _DEFAULT_MAX_DOCX_UNCOMPRESSED_MB,
 ) -> str:
     """Extract markdown-friendly text from uploaded file bytes.
 
@@ -282,6 +344,8 @@ def extract_text(
             for scanned pages or garbled math glyphs.
         max_ocr_pages: Maximum number of PDF pages sent through ``vision_extractor``.
         workers: Maximum worker threads for PDF page extraction and OCR.
+        max_pdf_pages: Maximum allowed PDF pages per upload.
+        max_docx_uncompressed_mb: Safety cap on decompressed DOCX archive bytes.
 
     Returns:
         Extracted text as markdown.
@@ -300,9 +364,12 @@ def extract_text(
             vision_extractor=vision_extractor,
             max_ocr_pages=max_ocr_pages,
             workers=workers,
+            max_pages=max_pdf_pages,
         )
     if ext == ".docx":
-        return _extract_docx(data)
+        return _extract_docx(
+            data, max_uncompressed_mb=max_docx_uncompressed_mb
+        )
     if ext in {".txt", ".md"}:
         return _extract_plain_text(data)
     raise ExtractionError(
