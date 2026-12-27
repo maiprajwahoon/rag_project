@@ -126,6 +126,13 @@ export interface GalaxyResponse {
   stars: GalaxyStar[];
 }
 
+export type SimplifyLanguage = "english" | "hindi" | "marathi";
+
+export interface SimplifyResponse {
+  simplified_text: string;
+  language: SimplifyLanguage;
+}
+
 export interface ChatRequestPayload {
   question: string;
   workspace: Workspace;

@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     study_rate_limit_per_min: int = 20
     """Maximum Study API requests allowed per minute per session."""
 
+    galaxy_rate_limit_per_min: int = 60
+    """Maximum Idea Galaxy and source-view requests allowed per minute per session."""
+
+    simplify_rate_limit_per_min: int = 30
+    """Maximum Simplify API requests allowed per minute per session."""
+
     study_max_llm_calls: int = 10
     """Maximum LLM calls allowed within a single Study request."""
 

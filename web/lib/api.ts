@@ -11,6 +11,8 @@ import type {
   HealthResponse,
   IndexingStatusResponse,
   QuizDifficulty,
+  SimplifyLanguage,
+  SimplifyResponse,
   StudyAnswerResponse,
   StudyBankAnswerResponse,
   StudyBankResponse,
@@ -681,6 +683,21 @@ export async function fetchIdeaGalaxy(
   return requestJson<GalaxyResponse>(`/galaxy${suffix}`, {
     method: "GET",
     sessionId,
+    signal: options?.signal,
+    baseUrl: options?.baseUrl,
+    fetcher: options?.fetcher,
+  });
+}
+
+export async function simplifyText(
+  sessionId: string,
+  payload: { text: string; language: SimplifyLanguage },
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<SimplifyResponse> {
+  return requestJson<SimplifyResponse>("/simplify", {
+    method: "POST",
+    sessionId,
+    body: payload,
     signal: options?.signal,
     baseUrl: options?.baseUrl,
     fetcher: options?.fetcher,

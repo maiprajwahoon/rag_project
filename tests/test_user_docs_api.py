@@ -839,3 +839,57 @@ def test_document_source_endpoint_pages_sections_and_session_isolation() -> None
     # Another session cannot read session A's source document.
     forbidden = client.get(f"/documents/{pdf_id}/source", headers=headers_b)
     assert forbidden.status_code == 404
+
+
+def test_simplify_endpoint_languages_and_rate_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """POST /simplify supports english/hindi/marathi and enforces rate limits."""
+    seen: list[str] = []
+
+    class _SimplifyLLM(FakeChatLLM):
+        def complete(self, system: str, user: str) -> str:
+            seen.append(user)
+            if "Hindi" in user:
+                return "सरल हिंदी व्याख्या: दर 12% है।"
+            if "Marathi" in user:
+                return "सोपे मराठी स्पष्टीकरण: दर 12% आहे."
+            return "Simple summary: Rate is 12%."
+
+    client = _make_client(runtime=_make_runtime(llm=_SimplifyLLM()))
+    headers = {"X-Session-Id": str(uuid.uuid4())}
+
+    for lang, expected in (
+        ("english", "Simple summary"),
+        ("hindi", "सरल हिंदी"),
+        ("marathi", "सोपे मराठी"),
+    ):
+        resp = client.post(
+            "/simplify",
+            headers=headers,
+            json={"text": "Interest accrues at 12% per annum.", "language": lang},
+        )
+        assert resp.status_code == 200
+        assert expected in resp.json()["simplified_text"]
+        assert resp.json()["language"] == lang
+
+    assert len(seen) == 3
+
+    bad_lang = client.post(
+        "/simplify",
+        headers=headers,
+        json={"text": "Hello", "language": "french"},
+    )
+    assert bad_lang.status_code == 422
+
+    # Rate limit enforcement (SIMPLIFY_RATE_LIMIT_PER_MIN=1 on a fresh limiter/session)
+    monkeypatch.setenv("SIMPLIFY_RATE_LIMIT_PER_MIN", "1")
+    config_module.get_settings.cache_clear()
+    try:
+        headers_lim = {"X-Session-Id": str(uuid.uuid4())}
+        ok = client.post("/simplify", headers=headers_lim, json={"text": "First", "language": "english"})
+        assert ok.status_code == 200
+        limited = client.post("/simplify", headers=headers_lim, json={"text": "Second", "language": "english"})
+        assert limited.status_code == 429
+        assert "Retry-After" in limited.headers
+    finally:
+        monkeypatch.delenv("SIMPLIFY_RATE_LIMIT_PER_MIN", raising=False)
+        config_module.get_settings.cache_clear()

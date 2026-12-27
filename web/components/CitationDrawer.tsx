@@ -8,18 +8,24 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  Languages,
   Loader2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
-import { fetchDocumentSource } from "@/lib/api";
+import { fetchDocumentSource, simplifyText } from "@/lib/api";
 import {
   PRESS_TAP,
   REDUCED_FADE_TRANSITION,
   SPRING_GENTLE,
 } from "@/lib/motion";
-import type { Citation, DocumentSourceBlock, DocumentSourceResponse } from "@/lib/types";
+import type {
+  Citation,
+  DocumentSourceBlock,
+  DocumentSourceResponse,
+  SimplifyLanguage,
+} from "@/lib/types";
 
 interface CitationDrawerProps {
   citation: Citation | null;
@@ -82,8 +88,18 @@ export function CitationDrawer({
     message: string;
   } | null>(null);
   const [sourceDoc, setSourceDoc] = useState<DocumentSourceResponse | null>(null);
+  const [simplifyLoading, setSimplifyLoading] = useState(false);
+  const [simplifiedExcerpt, setSimplifiedExcerpt] = useState<{
+    chunkId: string;
+    language: SimplifyLanguage;
+    text: string;
+  } | null>(null);
 
   const sourceOpen = Boolean(citation && openForChunkId === citation.chunk_id);
+  const activeSimplified =
+    citation && simplifiedExcerpt?.chunkId === citation.chunk_id
+      ? simplifiedExcerpt
+      : null;
   const sourceError =
     citation && sourceErrorState?.chunkId === citation.chunk_id
       ? sourceErrorState.message
@@ -157,6 +173,34 @@ export function CitationDrawer({
       targetBlock.chunks.find((c) => c.chunk_id === citation.chunk_id) ?? null
     );
   }, [targetBlock, citation]);
+
+  const handleSimplifyExcerpt = async (language: SimplifyLanguage) => {
+    if (!citation || !sessionId) return;
+    const selected =
+      typeof window !== "undefined" ? window.getSelection()?.toString().trim() ?? "" : "";
+    const textToSimplify =
+      selected.length >= 4
+        ? selected
+        : targetBlock && sourceOpen
+          ? targetBlock.text.slice(0, 4000)
+          : citation.text;
+    setSimplifyLoading(true);
+    try {
+      const res = await simplifyText(sessionId, {
+        text: textToSimplify.slice(0, 4000),
+        language,
+      });
+      setSimplifiedExcerpt({
+        chunkId: citation.chunk_id,
+        language: res.language,
+        text: res.simplified_text,
+      });
+    } catch {
+      // Non-blocking error; keep excerpt intact
+    } finally {
+      setSimplifyLoading(false);
+    }
+  };
 
   const handleCopy = async () => {
     if (!citation) return;
@@ -411,6 +455,65 @@ export function CitationDrawer({
                     )}
                   </p>
                 </>
+              )}
+
+              {sessionId && (
+                <div
+                  className="mt-4 space-y-2 border-t pt-3"
+                  style={{ borderColor: "var(--border-hairline)" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className="flex items-center gap-1.5 text-xs font-medium"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <Languages
+                        className="h-3.5 w-3.5 text-[var(--accent)]"
+                        aria-hidden="true"
+                      />
+                      <span>Simplify passage</span>
+                    </span>
+                    <div className="flex items-center gap-1 text-[11px]">
+                      {(
+                        [
+                          { id: "english", label: "English" },
+                          { id: "hindi", label: "Hindi" },
+                          { id: "marathi", label: "Marathi" },
+                        ] as const
+                      ).map((lang) => (
+                        <button
+                          key={lang.id}
+                          type="button"
+                          disabled={simplifyLoading}
+                          onClick={() => void handleSimplifyExcerpt(lang.id)}
+                          className="rounded-lg border px-2 py-1 font-medium transition hover:border-[var(--accent)] disabled:opacity-50"
+                          style={{
+                            borderColor: "var(--border-hairline)",
+                            backgroundColor:
+                              activeSimplified?.language === lang.id
+                                ? "var(--accent-soft)"
+                                : "var(--bg-elevated)",
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          {lang.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {activeSimplified && (
+                    <div
+                      className="whitespace-pre-wrap rounded-2xl border p-3 text-xs leading-relaxed"
+                      style={{
+                        borderColor: "var(--border-hairline)",
+                        backgroundColor: "var(--bg-elevated)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      {activeSimplified.text}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </motion.aside>

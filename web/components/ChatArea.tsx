@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Menu, Mic, MicOff, Paperclip, Square } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -31,7 +31,34 @@ import { MessageBubble } from "./MessageBubble";
 import { PixelCatLogo } from "./PixelCatLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
 interface ChatAreaProps {
+  sessionId?: string | null;
   conversation: Conversation | null;
   selectedDocCount: number;
   searchMode: SearchMode;
@@ -91,6 +118,7 @@ function ThinkingOrb({ reduced }: { reduced: boolean | null }) {
 }
 
 export function ChatArea({
+  sessionId,
   conversation,
   selectedDocCount,
   searchMode,
@@ -112,13 +140,31 @@ export function ChatArea({
   const reduced = useReducedMotion();
   const [input, setInput] = useState("");
   const [isNearBottom, setIsNearBottom] = useState(true);
+  const [isListening, setIsListening] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const inputBeforeSpeechRef = useRef("");
+
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => {
+      setSpeechSupported(Boolean(getSpeechRecognitionCtor()));
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      recognitionRef.current?.stop();
+    };
+  }, []);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
-    bottomRef.current?.scrollIntoView({ behavior, block: "end" });
+    const el = bottomRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior, block: "end" });
+    }
   }, []);
 
   const handleScroll = useCallback(() => {
@@ -189,6 +235,53 @@ export function ChatArea({
           ? "Deep scanning all pages..."
           : "Searching your documents..."
         : "Searching FastAPI docs...";
+
+  const toggleMic = () => {
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setMicError("Voice dictation is not supported in this browser.");
+      return;
+    }
+    setMicError(null);
+    inputBeforeSpeechRef.current = input.trim();
+    try {
+      const recognition = new Ctor();
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.lang = "en-US";
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        const parts: string[] = [];
+        for (let i = 0; i < event.results.length; i++) {
+          const item = event.results[i];
+          if (item && item[0]?.transcript) {
+            parts.push(item[0].transcript);
+          }
+        }
+        const spoken = parts.join(" ").trim();
+        const base = inputBeforeSpeechRef.current;
+        setInput(base ? `${base} ${spoken}` : spoken);
+        adjustTextareaHeight();
+      };
+      recognition.onerror = () => {
+        setIsListening(false);
+        setMicError("Microphone capture stopped. You can type or retry.");
+      };
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+      recognitionRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setMicError("Unable to start microphone input.");
+    }
+  };
 
   return (
     <div className="relative flex min-w-0 flex-1 flex-col bg-transparent">
@@ -328,6 +421,7 @@ export function ChatArea({
                 <MessageBubble
                   key={msg.id}
                   message={msg}
+                  sessionId={sessionId}
                   animateReveal={msg.id === animatedMessageId}
                   activeCitationLayoutId={activeCitationLayoutId}
                   onSelectCitation={onSelectCitation}
@@ -460,6 +554,36 @@ export function ChatArea({
               <Paperclip className="h-4 w-4" aria-hidden="true" />
             </motion.button>
 
+            <motion.button
+              type="button"
+              disabled={!speechSupported || isSending}
+              whileTap={reduced || !speechSupported ? undefined : PRESS_TAP}
+              onClick={toggleMic}
+              aria-label={isListening ? "Stop voice input" : "Start voice input"}
+              aria-pressed={isListening}
+              title={
+                speechSupported
+                  ? isListening
+                    ? "Listening... click to stop"
+                    : "Dictate question (editable before sending)"
+                  : "Voice input unavailable in this browser"
+              }
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[40px] sm:min-w-[40px] ${
+                isListening
+                  ? "bg-rose-500/15 text-rose-500 ring-1 ring-rose-500/40"
+                  : speechSupported
+                    ? "hover:bg-[var(--bg-elevated)]"
+                    : "cursor-not-allowed opacity-40"
+              }`}
+              style={!isListening ? { color: "var(--text-secondary)" } : undefined}
+            >
+              {isListening ? (
+                <MicOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Mic className="h-4 w-4" aria-hidden="true" />
+              )}
+            </motion.button>
+
             <textarea
               ref={textareaRef}
               rows={1}
@@ -587,9 +711,13 @@ export function ChatArea({
 
             <p
               className="text-[11px]"
-              style={{ color: "var(--text-tertiary)" }}
+              style={{ color: micError ? "rgb(244 63 94)" : "var(--text-tertiary)" }}
             >
-              Enter to send · Shift+Enter for new line
+              {micError
+                ? micError
+                : isListening
+                  ? "Listening... speak now, then edit or press Enter"
+                  : "Enter to send · Shift+Enter for new line"}
             </p>
           </div>
         </div>

@@ -40,6 +40,8 @@ from rag_project.api_models import (
     DocumentSummary,
     GalaxyResponse,
     IndexingStatusResponse,
+    SimplifyRequest,
+    SimplifyResponse,
     SourceChunkSpan,
     UploadResponse,
 )
@@ -59,6 +61,7 @@ from rag_project.generation.generator import (
     Generator,
     LLMClient,
 )
+from rag_project.generation.prompts import load_prompt
 from rag_project.generation.verifier import compute_groundedness
 from rag_project.indexing.store import ScopedSearcher
 from rag_project.ingestion.chunker import chunk_documents
@@ -91,7 +94,6 @@ _CHAT_RATE_LIMIT = 20
 _CHAT_WINDOW_SECONDS = 60
 _UPLOAD_RATE_LIMIT = 10
 _UPLOAD_WINDOW_SECONDS = 3600
-_READ_RATE_LIMIT = 60
 _READ_WINDOW_SECONDS = 60
 _UPLOADS_TOP_K = 10
 
@@ -991,6 +993,52 @@ def _build_document_source(
     )
 
 
+@router.post("/simplify", response_model=SimplifyResponse)
+def simplify_passage(
+    request: SimplifyRequest,
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+) -> SimplifyResponse:
+    """Simplify text into plain English, Hindi, or Marathi keeping numbers and names."""
+    settings = get_settings()
+    retry_after = limiter.check_and_record(
+        "simplify", session_id, settings.simplify_rate_limit_per_min, 60
+    )
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Simplify rate limit exceeded. Try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    lang_labels = {
+        "english": "Plain English",
+        "hindi": "Hindi (Devanagari)",
+        "marathi": "Marathi (Devanagari)",
+    }
+    prompt_cfg = load_prompt("simplify_v1")
+    target_lang = lang_labels[request.language]
+    user_prompt = prompt_cfg.user_template.format(
+        language=target_lang,
+        text=request.text.strip(),
+    )
+
+    try:
+        with span("rag.simplify", {"session_id": session_id, "language": request.language}) as rec:
+            with timed_stage("simplify", {"language": request.language}):
+                simplified = _fast_llm(runtime).complete(prompt_cfg.system, user_prompt).strip()
+            rec(simplified)
+    except Exception as exc:
+        logger.error("simplify generation failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="simplification failed") from exc
+
+    return SimplifyResponse(
+        simplified_text=simplified or request.text.strip(),
+        language=request.language,
+    )
+
+
 @router.get("/galaxy", response_model=GalaxyResponse)
 def get_idea_galaxy(
     session_id: Annotated[str, Depends(get_session_id)],
@@ -1001,7 +1049,7 @@ def get_idea_galaxy(
 ) -> GalaxyResponse:
     """Return 3D PCA coordinates, topic clusters, and search scores for session docs."""
     retry_after = limiter.check_and_record(
-        "galaxy", session_id, _READ_RATE_LIMIT, _READ_WINDOW_SECONDS
+        "galaxy", session_id, get_settings().galaxy_rate_limit_per_min, _READ_WINDOW_SECONDS
     )
     if retry_after is not None:
         raise HTTPException(
@@ -1050,7 +1098,7 @@ def get_document_source(
 ) -> DocumentSourceResponse:
     """Return reconstructed pages/sections and chunk spans for source tracing."""
     retry_after = limiter.check_and_record(
-        "read", session_id, _READ_RATE_LIMIT, _READ_WINDOW_SECONDS
+        "read", session_id, get_settings().galaxy_rate_limit_per_min, _READ_WINDOW_SECONDS
     )
     if retry_after is not None:
         raise HTTPException(

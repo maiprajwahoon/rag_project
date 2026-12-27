@@ -175,6 +175,23 @@ class GalaxyResponse(BaseModel):
     stars: list[GalaxyStarOut] = Field(default_factory=list)
 
 
+SimplifyLanguage = Literal["english", "hindi", "marathi"]
+
+
+class SimplifyRequest(BaseModel):
+    """Request body for POST /simplify."""
+
+    text: str = Field(min_length=1, max_length=4000)
+    language: SimplifyLanguage = "english"
+
+
+class SimplifyResponse(BaseModel):
+    """Plain-language simplified text preserving exact figures and names."""
+
+    simplified_text: str
+    language: SimplifyLanguage
+
+
 class ChatRequest(BaseModel):
     """A chat request against either uploaded documents or FastAPI docs."""
 

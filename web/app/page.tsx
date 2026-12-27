@@ -261,6 +261,7 @@ export default function HomePage() {
                     />
                   ) : (
                     <ChatArea
+                      sessionId={sessionId}
                       conversation={activeConversation}
                       selectedDocCount={selectedDocIds.length}
                       searchMode={searchMode}

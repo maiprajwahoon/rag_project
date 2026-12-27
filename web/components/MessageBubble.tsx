@@ -8,19 +8,23 @@ import {
   Check,
   Copy,
   Info,
+  Languages,
+  Loader2,
   RotateCcw,
   ShieldCheck,
   Upload,
+  X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
+import { simplifyText } from "@/lib/api";
 import {
   getMessageMotionProps,
   PRESS_TAP,
   REDUCED_FADE_TRANSITION,
   SPRING_SNAPPY,
 } from "@/lib/motion";
-import type { Citation, StoredMessage } from "@/lib/types";
+import type { Citation, SimplifyLanguage, StoredMessage } from "@/lib/types";
 
 const MarkdownContent = dynamic(
   () => import("./MarkdownContent").then((mod) => mod.MarkdownContent),
@@ -156,6 +160,7 @@ function WordFadeProse({ tokens }: { tokens: WordToken[] }) {
 interface MessageBubbleProps {
   message: StoredMessage;
   animateReveal: boolean;
+  sessionId?: string | null;
   activeCitationLayoutId?: string | null;
   onSelectCitation: (
     citation: Citation,
@@ -169,6 +174,7 @@ interface MessageBubbleProps {
 export function MessageBubble({
   message,
   animateReveal,
+  sessionId,
   activeCitationLayoutId,
   onSelectCitation,
   onRetry,
@@ -178,6 +184,12 @@ export function MessageBubble({
   const [copiedAnswer, setCopiedAnswer] = useState(false);
   const [skipReveal, setSkipReveal] = useState(false);
   const [showClaims, setShowClaims] = useState(false);
+  const [simplifyLoading, setSimplifyLoading] = useState(false);
+  const [simplifyError, setSimplifyError] = useState<string | null>(null);
+  const [simplified, setSimplified] = useState<{
+    language: SimplifyLanguage;
+    text: string;
+  } | null>(null);
   const [revealComplete, setRevealComplete] = useState(
     !animateReveal || Boolean(reduced) || Boolean(message.isStreaming)
   );
@@ -331,6 +343,32 @@ export function MessageBubble({
       setTimeout(() => setCopiedAnswer(false), 1800);
     } catch {
       // Clipboard unavailable
+    }
+  };
+
+  const handleSimplify = async (language: SimplifyLanguage) => {
+    if (!sessionId) return;
+    const selectedText =
+      typeof window !== "undefined" ? window.getSelection()?.toString().trim() ?? "" : "";
+    const targetText =
+      selectedText.length >= 4
+        ? selectedText
+        : formatInlineCitations(message.content, message.citations ?? [], false);
+    if (!targetText.trim()) return;
+    setSimplifyLoading(true);
+    setSimplifyError(null);
+    try {
+      const res = await simplifyText(sessionId, {
+        text: targetText.slice(0, 4000),
+        language,
+      });
+      setSimplified({ language: res.language, text: res.simplified_text });
+    } catch (err) {
+      setSimplifyError(
+        err instanceof Error ? err.message : "Could not simplify text."
+      );
+    } finally {
+      setSimplifyLoading(false);
     }
   };
 
@@ -566,6 +604,54 @@ export function MessageBubble({
                     General knowledge · not from your documents
                   </span>
                 )}
+                {sessionId && !message.isStreaming && message.content.trim() && (
+                  <div
+                    role="group"
+                    aria-label="Simplify answer or selected text"
+                    className="inline-flex items-center gap-0.5 rounded-xl border px-1.5 py-0.5 text-[11px]"
+                    style={{
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--border-hairline)",
+                    }}
+                  >
+                    <Languages
+                      className="mr-0.5 h-3 w-3 text-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                    {(
+                      [
+                        { id: "english", label: "Plain EN" },
+                        { id: "hindi", label: "हिन्दी" },
+                        { id: "marathi", label: "मराठी" },
+                      ] as const
+                    ).map((lang) => (
+                      <button
+                        key={lang.id}
+                        type="button"
+                        disabled={simplifyLoading}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleSimplify(lang.id);
+                        }}
+                        className="rounded-lg px-1.5 py-0.5 font-medium transition hover:bg-[var(--bg-surface-solid)] disabled:opacity-50"
+                        style={{
+                          color:
+                            simplified?.language === lang.id
+                              ? "var(--accent)"
+                              : "var(--text-secondary)",
+                        }}
+                      >
+                        {lang.label}
+                      </button>
+                    ))}
+                    {simplifyLoading && (
+                      <Loader2
+                        className="ml-0.5 h-3 w-3 animate-spin text-[var(--accent)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                )}
                 <motion.button
                   type="button"
                   whileTap={reduced ? undefined : PRESS_TAP}
@@ -611,6 +697,47 @@ export function MessageBubble({
             </motion.div>
           )}
         </AnimatePresence>
+
+        {(simplified || simplifyError) && (
+          <div
+            data-testid="simplified-output"
+            onClick={(e) => e.stopPropagation()}
+            className="rounded-2xl border px-3.5 py-3 text-xs"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-semibold text-[var(--accent)]">
+                <Languages className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {simplifyError
+                    ? "Simplification error"
+                    : `Simplified (${simplified?.language ?? "english"})`}
+                </span>
+              </span>
+              <button
+                type="button"
+                aria-label="Dismiss simplified text"
+                onClick={() => {
+                  setSimplified(null);
+                  setSimplifyError(null);
+                }}
+                className="rounded p-0.5 hover:bg-[var(--bg-surface-solid)]"
+                style={{ color: "var(--text-tertiary)" }}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+            {simplifyError ? (
+              <p className="text-rose-500">{simplifyError}</p>
+            ) : simplified ? (
+              <MarkdownContent content={simplified.text} />
+            ) : null}
+          </div>
+        )}
 
         <AnimatePresence>
           {(showClaims || hasUnsupported) &&
