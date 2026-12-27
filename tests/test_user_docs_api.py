@@ -893,3 +893,27 @@ def test_simplify_endpoint_languages_and_rate_limit(monkeypatch: pytest.MonkeyPa
     finally:
         monkeypatch.delenv("SIMPLIFY_RATE_LIMIT_PER_MIN", raising=False)
         config_module.get_settings.cache_clear()
+
+
+def test_galaxy_and_docs_read_rate_limits_return_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Galaxy and document read routes enforce Settings rate limits with Retry-After."""
+    client = _make_client(runtime=_make_runtime())
+    headers = {"X-Session-Id": str(uuid.uuid4())}
+
+    monkeypatch.setenv("GALAXY_RATE_LIMIT_PER_MIN", "1")
+    monkeypatch.setenv("READ_RATE_LIMIT_PER_MIN", "1")
+    config_module.get_settings.cache_clear()
+    try:
+        assert client.get("/galaxy", headers=headers).status_code == 200
+        g_limited = client.get("/galaxy", headers=headers)
+        assert g_limited.status_code == 429
+        assert "Retry-After" in g_limited.headers
+
+        assert client.get("/documents", headers=headers).status_code == 200
+        r_limited = client.get("/documents", headers=headers)
+        assert r_limited.status_code == 429
+        assert "Retry-After" in r_limited.headers
+    finally:
+        monkeypatch.delenv("GALAXY_RATE_LIMIT_PER_MIN", raising=False)
+        monkeypatch.delenv("READ_RATE_LIMIT_PER_MIN", raising=False)
+        config_module.get_settings.cache_clear()

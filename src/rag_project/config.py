@@ -58,6 +58,15 @@ class Settings(BaseSettings):
     simplify_rate_limit_per_min: int = 30
     """Maximum Simplify API requests allowed per minute per session."""
 
+    read_rate_limit_per_min: int = 120
+    """Maximum document read/status/delete requests allowed per minute per session."""
+
+    chat_rate_limit_per_min: int = 20
+    """Maximum chat requests allowed per minute per session."""
+
+    upload_rate_limit_per_hour: int = 10
+    """Maximum document upload requests allowed per hour per session."""
+
     study_max_llm_calls: int = 10
     """Maximum LLM calls allowed within a single Study request."""
 

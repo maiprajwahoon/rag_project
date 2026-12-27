@@ -129,9 +129,13 @@ Upload `.pdf`, `.docx`, `.txt`, or `.md` files and chat over them with session i
 
 - `POST /documents`: upload a file (`multipart/form-data` field `file`) -> `{doc_id, filename, chunks, deduplicated, replaced}`. Re-uploading identical bytes deduplicates cleanly; re-uploading updated bytes with the same filename replaces the prior version. Scanned or garbled-math PDF pages automatically fall back to Gemini Vision OCR when `ENABLE_VISION_OCR=true`.
 - `GET /documents`: list documents uploaded in the current session.
+- `GET /documents/{doc_id}/status`: poll background indexing progress for an uploaded document.
+- `GET /documents/{doc_id}/source`: retrieve reconstructed pages (PDFs) or sections (`.docx`/`.txt`/`.md`, showing `page unavailable`) and exact character spans for source highlighting.
+- `GET /galaxy`: project session document chunks (or sentences when fewer than 30 chunks) into 3D PCA coordinates with topic clusters and optional semantic search (`?q=...&doc_ids=...`).
+- `POST /simplify`: rewrite selected passages or answers into plain English, Hindi, or Marathi while keeping numbers, names, and conditions intact.
 - `DELETE /documents/{doc_id}`: delete a single document from the current session.
 - `DELETE /session`: delete all documents in the current session.
-- `POST /chat`: ask a question over `"uploads"` (default) or `"fastapi"`, with optional `doc_ids` filter, `mode` (`"auto"`, `"standard"`, or `"exhaustive"` map-reduce scan), and up to 6 `history` turns for standalone question rewriting. Returns `409` (`no_documents`) if the session has no uploads, `groundedness_score`, `search_mode`, and citations with chunk `text` and support `score`.
+- `POST /chat` & `POST /chat/stream`: ask a question over `"uploads"` (default) or `"fastapi"`, with optional `doc_ids` filter, `mode` (`"auto"`, `"standard"`, or `"exhaustive"` map-reduce scan), `allow_general`, and up to 6 `history` turns for standalone question rewriting. Returns `409` (`no_documents`) if the session has no uploads, `groundedness_score`, `search_mode`, and citations with `page_number` / character offsets, chunk `text`, and support `score`.
 
 ```bash
 SESSION_ID="11111111-1111-4111-8111-111111111111"
@@ -162,6 +166,11 @@ curl -X POST http://127.0.0.1:8000/chat \
 | `ENABLE_PARENT_CHILD` | `false` | Expand retrieved chunks with sibling neighbor chunks (rejected default) |
 | `ENABLE_QUERY_DECOMPOSITION` | `false` | Decompose flagged multi-hop questions before retrieval (rejected default) |
 | `ENABLE_MMR` | `false` | Apply Maximal Marginal Relevance diversification over candidates (rejected default) |
+| `CHAT_RATE_LIMIT_PER_MIN` | `20` | Per-session `/chat` and `/chat/stream` limit per minute (`429 Retry-After`) |
+| `UPLOAD_RATE_LIMIT_PER_HOUR` | `10` | Per-session `/documents` upload limit per hour (`429 Retry-After`) |
+| `READ_RATE_LIMIT_PER_MIN` | `120` | Per-session document list/status/delete limit per minute |
+| `GALAXY_RATE_LIMIT_PER_MIN` | `60` | Per-session `/galaxy` and `/documents/{doc_id}/source` limit per minute |
+| `SIMPLIFY_RATE_LIMIT_PER_MIN` | `30` | Per-session `/simplify` limit per minute |
 
 ## Tracing with Langfuse
 

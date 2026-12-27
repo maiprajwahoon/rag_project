@@ -90,12 +90,26 @@ from rag_project.tracing import (
 
 logger = logging.getLogger(__name__)
 
-_CHAT_RATE_LIMIT = 20
-_CHAT_WINDOW_SECONDS = 60
-_UPLOAD_RATE_LIMIT = 10
 _UPLOAD_WINDOW_SECONDS = 3600
 _READ_WINDOW_SECONDS = 60
 _UPLOADS_TOP_K = 10
+
+
+def _enforce_rate_limit(
+    limiter: SessionRateLimiter,
+    bucket: str,
+    session_id: str,
+    limit: int,
+    window_seconds: int,
+    detail: str,
+) -> None:
+    retry_after = limiter.check_and_record(bucket, session_id, limit, window_seconds)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail=detail,
+            headers={"Retry-After": str(retry_after)},
+        )
 
 _H1_PATTERN = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 
@@ -684,15 +698,14 @@ def upload_document(
             detail=f"File exceeds maximum size of {settings.max_upload_mb} MB",
         )
 
-    retry_after = limiter.check_and_record(
-        "upload", session_id, _UPLOAD_RATE_LIMIT, _UPLOAD_WINDOW_SECONDS
+    _enforce_rate_limit(
+        limiter,
+        "upload",
+        session_id,
+        settings.upload_rate_limit_per_hour,
+        _UPLOAD_WINDOW_SECONDS,
+        "Upload rate limit exceeded. Try again later.",
     )
-    if retry_after is not None:
-        raise HTTPException(
-            status_code=429,
-            detail="Upload rate limit exceeded. Try again later.",
-            headers={"Retry-After": str(retry_after)},
-        )
 
     try:
         existing_docs = runtime.user_store.list_documents(session_id)
@@ -815,8 +828,17 @@ def upload_document(
 def list_session_documents(
     session_id: Annotated[str, Depends(get_session_id)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
 ) -> list[DocumentSummary]:
     """List documents uploaded in the caller's session."""
+    _enforce_rate_limit(
+        limiter,
+        "docs_read",
+        session_id,
+        get_settings().read_rate_limit_per_min,
+        _READ_WINDOW_SECONDS,
+        "Too many document list requests. Try again shortly.",
+    )
     try:
         docs = runtime.user_store.list_documents(session_id)
     except ResponseHandlingException as exc:
@@ -847,8 +869,17 @@ def get_document_status(
     doc_id: str,
     session_id: Annotated[str, Depends(get_session_id)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
 ) -> IndexingStatusResponse:
     """Return indexing status and progress for one document in the caller's session."""
+    _enforce_rate_limit(
+        limiter,
+        "docs_read",
+        session_id,
+        get_settings().read_rate_limit_per_min,
+        _READ_WINDOW_SECONDS,
+        "Too many status polling requests. Try again shortly.",
+    )
     tracked = runtime.indexing_tracker.get_status(session_id, doc_id)
     if tracked is not None:
         return IndexingStatusResponse(
@@ -1136,8 +1167,17 @@ def delete_session_document(
     doc_id: str,
     session_id: Annotated[str, Depends(get_session_id)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
 ) -> dict[str, str]:
     """Delete one document belonging to the caller's session."""
+    _enforce_rate_limit(
+        limiter,
+        "docs_read",
+        session_id,
+        get_settings().read_rate_limit_per_min,
+        _READ_WINDOW_SECONDS,
+        "Too many document mutation requests. Try again shortly.",
+    )
     try:
         runtime.user_store.delete_document(session_id, doc_id)
         runtime.indexing_tracker.delete(session_id, doc_id)
@@ -1152,8 +1192,17 @@ def delete_session_document(
 def delete_entire_session(
     session_id: Annotated[str, Depends(get_session_id)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
 ) -> dict[str, str]:
     """Delete all uploaded documents belonging to the caller's session."""
+    _enforce_rate_limit(
+        limiter,
+        "docs_read",
+        session_id,
+        get_settings().read_rate_limit_per_min,
+        _READ_WINDOW_SECONDS,
+        "Too many session delete requests. Try again shortly.",
+    )
     try:
         runtime.user_store.delete_session(session_id)
         runtime.indexing_tracker.clear_session(session_id)
@@ -1222,15 +1271,14 @@ def chat(
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
 ) -> ChatResponse:
     """Answer a question over the caller's uploaded documents or FastAPI docs."""
-    retry_after = limiter.check_and_record(
-        "chat", session_id, _CHAT_RATE_LIMIT, _CHAT_WINDOW_SECONDS
+    _enforce_rate_limit(
+        limiter,
+        "chat",
+        session_id,
+        get_settings().chat_rate_limit_per_min,
+        _READ_WINDOW_SECONDS,
+        "Chat rate limit exceeded. Try again later.",
     )
-    if retry_after is not None:
-        raise HTTPException(
-            status_code=429,
-            detail="Chat rate limit exceeded. Try again later.",
-            headers={"Retry-After": str(retry_after)},
-        )
 
     try:
         with span(
@@ -1464,15 +1512,14 @@ def chat_stream(
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
 ) -> StreamingResponse:
     """Stream grounded chat answers over SSE with post-stream citation validation."""
-    retry_after = limiter.check_and_record(
-        "chat", session_id, _CHAT_RATE_LIMIT, _CHAT_WINDOW_SECONDS
+    _enforce_rate_limit(
+        limiter,
+        "chat",
+        session_id,
+        get_settings().chat_rate_limit_per_min,
+        _READ_WINDOW_SECONDS,
+        "Chat rate limit exceeded. Try again later.",
     )
-    if retry_after is not None:
-        raise HTTPException(
-            status_code=429,
-            detail="Chat rate limit exceeded. Try again later.",
-            headers={"Retry-After": str(retry_after)},
-        )
 
     docs_fp = "fastapi"
     has_uploads_docs = True
