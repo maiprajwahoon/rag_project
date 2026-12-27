@@ -193,7 +193,7 @@ export function Sidebar({
         <div
           role="group"
           aria-label="Workspace selector"
-          className="grid grid-cols-3 gap-1 rounded-2xl border p-1"
+          className="grid grid-cols-2 gap-1 rounded-2xl border p-1 sm:grid-cols-4"
           style={{
             backgroundColor: "var(--bg-elevated)",
             borderColor: "var(--border-hairline)",
@@ -203,6 +203,7 @@ export function Sidebar({
             [
               { id: "uploads", label: "My docs" },
               { id: "study", label: "Study" },
+              { id: "galaxy", label: "Galaxy" },
               { id: "fastapi", label: "FastAPI" },
             ] as const
           ).map((item) => (

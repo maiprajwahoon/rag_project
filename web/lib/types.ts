@@ -1,5 +1,5 @@
 export type Workspace = "uploads" | "fastapi";
-export type SidebarWorkspace = Workspace | "study";
+export type SidebarWorkspace = Workspace | "study" | "galaxy";
 export type SearchMode = "auto" | "standard" | "exhaustive";
 export type ThemePreference = "system" | "light" | "dark";
 export type StudyMarks = 3 | 5 | 10;
@@ -80,6 +80,50 @@ export interface DocumentSourceResponse {
   filename: string;
   has_pages: boolean;
   blocks: DocumentSourceBlock[];
+}
+
+export interface GalaxyDocumentOption {
+  doc_id: string;
+  filename: string;
+  chunks: number;
+}
+
+export interface GalaxyCluster {
+  cluster_id: number;
+  label: string;
+  color: string;
+  count: number;
+}
+
+export interface GalaxyStar {
+  star_id: string;
+  chunk_id: string;
+  doc_id: string;
+  filename: string;
+  heading_path: string;
+  page_number?: number | null;
+  char_start?: number | null;
+  char_end?: number | null;
+  text: string;
+  highlight: string;
+  x: number;
+  y: number;
+  z: number;
+  cluster_id: number;
+  cluster_label: string;
+  color: string;
+  score?: number | null;
+  matched: boolean;
+}
+
+export interface GalaxyResponse {
+  granularity: "sentence" | "chunk";
+  total_chunks: number;
+  total_stars: number;
+  query: string | null;
+  documents: GalaxyDocumentOption[];
+  clusters: GalaxyCluster[];
+  stars: GalaxyStar[];
 }
 
 export interface ChatRequestPayload {

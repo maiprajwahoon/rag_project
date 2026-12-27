@@ -123,6 +123,58 @@ class DocumentSourceResponse(BaseModel):
     blocks: list[DocumentSourceBlock] = Field(default_factory=list)
 
 
+class GalaxyDocumentOption(BaseModel):
+    """Document metadata available in the Idea Galaxy filter bar."""
+
+    doc_id: str
+    filename: str
+    chunks: int
+
+
+class GalaxyClusterOut(BaseModel):
+    """One deterministic topic cluster inside the 3D Idea Galaxy."""
+
+    cluster_id: int
+    label: str
+    color: str
+    count: int
+
+
+class GalaxyStarOut(BaseModel):
+    """Single 3D point representing a document chunk or sentence."""
+
+    star_id: str
+    chunk_id: str
+    doc_id: str
+    filename: str
+    heading_path: str
+    page_number: int | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    text: str
+    highlight: str
+    x: float
+    y: float
+    z: float
+    cluster_id: int
+    cluster_label: str
+    color: str
+    score: float | None = None
+    matched: bool = False
+
+
+class GalaxyResponse(BaseModel):
+    """3D Idea Galaxy payload returned by GET /galaxy."""
+
+    granularity: Literal["sentence", "chunk"]
+    total_chunks: int
+    total_stars: int
+    query: str | None = None
+    documents: list[GalaxyDocumentOption] = Field(default_factory=list)
+    clusters: list[GalaxyClusterOut] = Field(default_factory=list)
+    stars: list[GalaxyStarOut] = Field(default_factory=list)
+
+
 class ChatRequest(BaseModel):
     """A chat request against either uploaded documents or FastAPI docs."""
 

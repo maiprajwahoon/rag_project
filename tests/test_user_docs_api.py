@@ -155,6 +155,19 @@ class FakeUserDocStore:
         items.sort(key=lambda c: (c.doc_id or "", c.chunk_index, c.chunk_id))
         return items
 
+    def session_points(
+        self, session_id: str, doc_ids: list[str] | None = None
+    ) -> list[tuple[Chunk, list[float]]]:
+        self._maybe_fail()
+        items = [
+            (item.chunk, list(item.vector))
+            for item in self.points.values()
+            if item.payload.get("session_id") == session_id
+            and (doc_ids is None or item.payload.get("doc_id") in doc_ids)
+        ]
+        items.sort(key=lambda pair: (pair[0].doc_id or "", pair[0].chunk_index, pair[0].chunk_id))
+        return items
+
 
 class FakeFastAPIStore:
     """Fake searcher for the fastapi_docs workspace."""

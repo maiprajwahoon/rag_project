@@ -70,6 +70,13 @@ export function LandingHero({
           </button>
           <button
             type="button"
+            onClick={() => onEnterWorkspace("galaxy")}
+            className="min-h-[44px] rounded-md px-2 opacity-75 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0e0f0e]"
+          >
+            Galaxy
+          </button>
+          <button
+            type="button"
             onClick={() => onEnterWorkspace("fastapi")}
             className="hidden min-h-[44px] rounded-md px-2 opacity-75 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0e0f0e] sm:inline-flex sm:items-center"
           >

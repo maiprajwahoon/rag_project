@@ -22,6 +22,7 @@ from fastapi import (
     File,
     Header,
     HTTPException,
+    Query,
     Request,
     UploadFile,
 )
@@ -37,6 +38,7 @@ from rag_project.api_models import (
     DocumentSourceBlock,
     DocumentSourceResponse,
     DocumentSummary,
+    GalaxyResponse,
     IndexingStatusResponse,
     SourceChunkSpan,
     UploadResponse,
@@ -49,6 +51,7 @@ from rag_project.cache import (
     settings_cache_fingerprint,
 )
 from rag_project.config import get_settings
+from rag_project.galaxy import build_idea_galaxy
 from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
 from rag_project.generation.generator import (
     REFUSAL_TEXT,
@@ -985,6 +988,56 @@ def _build_document_source(
         filename=filename,
         has_pages=has_pages,
         blocks=blocks,
+    )
+
+
+@router.get("/galaxy", response_model=GalaxyResponse)
+def get_idea_galaxy(
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+    doc_ids: Annotated[list[str] | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=300)] = None,
+) -> GalaxyResponse:
+    """Return 3D PCA coordinates, topic clusters, and search scores for session docs."""
+    retry_after = limiter.check_and_record(
+        "galaxy", session_id, _READ_RATE_LIMIT, _READ_WINDOW_SECONDS
+    )
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many Idea Galaxy requests. Try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    clean_doc_ids = [d.strip() for d in doc_ids if d.strip()] if doc_ids else None
+    try:
+        docs = runtime.user_store.list_documents(session_id)
+        session_points_fn = getattr(runtime.user_store, "session_points", None)
+        if callable(session_points_fn):
+            points = list(session_points_fn(session_id, clean_doc_ids))
+        else:
+            session_chunks_fn = getattr(runtime.user_store, "session_chunks", None)
+            chunks = (
+                list(session_chunks_fn(session_id, clean_doc_ids))
+                if callable(session_chunks_fn)
+                else []
+            )
+            vectors = (
+                runtime.embedder.embed_documents([c.text for c in chunks])
+                if chunks
+                else []
+            )
+            points = list(zip(chunks, vectors, strict=True))
+    except ResponseHandlingException as exc:
+        logger.error("vector store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+
+    return build_idea_galaxy(
+        points,
+        docs=docs,
+        embedder=runtime.embedder,
+        query=q,
     )
 
 

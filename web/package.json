@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@types/three": "^0.188.0",
     "highlight.js": "^11.12.0",
     "lucide-react": "^1.88.0",
     "motion": "^15.0.2",
@@ -19,7 +20,8 @@
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

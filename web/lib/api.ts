@@ -7,6 +7,7 @@ import type {
   ClaimVerification,
   DocumentSourceResponse,
   DocumentSummary,
+  GalaxyResponse,
   HealthResponse,
   IndexingStatusResponse,
   QuizDifficulty,
@@ -657,6 +658,33 @@ export async function fetchDocumentSource(
       fetcher: options?.fetcher,
     }
   );
+}
+
+export async function fetchIdeaGalaxy(
+  sessionId: string,
+  options?: {
+    docIds?: string[];
+    q?: string;
+    baseUrl?: string;
+    fetcher?: typeof fetch;
+    signal?: AbortSignal;
+  }
+): Promise<GalaxyResponse> {
+  const params = new URLSearchParams();
+  for (const id of options?.docIds ?? []) {
+    if (id.trim()) params.append("doc_ids", id.trim());
+  }
+  if (options?.q && options.q.trim()) {
+    params.set("q", options.q.trim());
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return requestJson<GalaxyResponse>(`/galaxy${suffix}`, {
+    method: "GET",
+    sessionId,
+    signal: options?.signal,
+    baseUrl: options?.baseUrl,
+    fetcher: options?.fetcher,
+  });
 }
 
 export async function generateStudyFlashcards(

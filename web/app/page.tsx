@@ -31,6 +31,14 @@ const StudyWorkspace = dynamic(
   { ssr: false }
 );
 
+const GalaxyWorkspace = dynamic(
+  () =>
+    import("@/components/galaxy/GalaxyWorkspace").then(
+      (mod) => mod.GalaxyWorkspace
+    ),
+  { ssr: false }
+);
+
 export default function HomePage() {
   const { sessionId } = useSession();
   const { preference: themePreference, cycleTheme } = useTheme();
@@ -84,23 +92,33 @@ export default function HomePage() {
   const [showLanding, setShowLanding] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [studyMode, setStudyMode] = useState(false);
+  const [galaxyMode, setGalaxyMode] = useState(false);
   const [activeCitation, setActiveCitation] = useState<{
     citation: Citation;
     index: number;
     layoutId: string;
   } | null>(null);
 
-  const sidebarWorkspace: SidebarWorkspace = studyMode
-    ? "study"
-    : activeConversation?.workspace ?? "uploads";
+  const sidebarWorkspace: SidebarWorkspace = galaxyMode
+    ? "galaxy"
+    : studyMode
+      ? "study"
+      : activeConversation?.workspace ?? "uploads";
 
   const handleChangeWorkspace = useCallback(
     (workspace: SidebarWorkspace) => {
+      if (workspace === "galaxy") {
+        setGalaxyMode(true);
+        setStudyMode(false);
+        return;
+      }
       if (workspace === "study") {
         setStudyMode(true);
+        setGalaxyMode(false);
         return;
       }
       setStudyMode(false);
+      setGalaxyMode(false);
       if (!activeConversation) return;
       setConversationWorkspace(activeConversation.id, workspace);
     },
@@ -110,6 +128,7 @@ export default function HomePage() {
   const handleAskAnyway = useCallback(
     (question: string) => {
       setStudyMode(false);
+      setGalaxyMode(false);
       if (activeConversation && activeConversation.workspace !== "uploads") {
         setConversationWorkspace(activeConversation.id, "uploads");
       }
@@ -189,10 +208,12 @@ export default function HomePage() {
                     workspace={sidebarWorkspace}
                     onNewChat={() => {
                       setStudyMode(false);
+                      setGalaxyMode(false);
                       createConversation();
                     }}
                     onSelectConversation={(id) => {
                       setStudyMode(false);
+                      setGalaxyMode(false);
                       selectConversation(id);
                     }}
                     onRenameConversation={renameConversation}
@@ -215,7 +236,19 @@ export default function HomePage() {
                     onCycleTheme={cycleTheme}
                   />
 
-                  {studyMode ? (
+                  {galaxyMode ? (
+                    <GalaxyWorkspace
+                      sessionId={sessionId}
+                      hasDocuments={documents.length > 0}
+                      selectedDocIds={selectedDocIds}
+                      activeConversation={activeConversation}
+                      themePreference={themePreference}
+                      onCycleTheme={cycleTheme}
+                      onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+                      onSelectCitation={handleSelectCitation}
+                      onReturnToChat={() => setGalaxyMode(false)}
+                    />
+                  ) : studyMode ? (
                     <StudyWorkspace
                       sessionId={sessionId}
                       hasDocuments={documents.length > 0}

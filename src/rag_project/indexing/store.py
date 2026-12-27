@@ -344,6 +344,45 @@ class QdrantStore:
         chunks.sort(key=lambda c: (c.doc_id or "", c.chunk_index, c.chunk_id))
         return chunks
 
+    def session_points(
+        self,
+        session_id: str,
+        doc_ids: list[str] | None = None,
+    ) -> list[tuple[Chunk, list[float]]]:
+        """Load chunks together with their stored vectors for Idea Galaxy projection."""
+        if doc_ids is not None and not doc_ids:
+            return []
+        if not self._client.collection_exists(self._collection_name):
+            return []
+        scroll_filter = _build_filter(session_id=session_id, doc_ids=doc_ids)
+        points: list[tuple[Chunk, list[float]]] = []
+        offset: Any = None
+        while True:
+            records, offset = self._client.scroll(
+                collection_name=self._collection_name,
+                scroll_filter=scroll_filter,
+                limit=_SCROLL_BATCH_SIZE,
+                offset=offset,
+                with_payload=True,
+                with_vectors=True,
+            )
+            for rec in records:
+                vec = rec.vector
+                if not isinstance(vec, list):
+                    continue
+                points.append(
+                    (
+                        _payload_to_chunk(rec.payload or {}),
+                        [float(v) for v in vec if isinstance(v, int | float)],
+                    )
+                )
+            if offset is None:
+                break
+        points.sort(
+            key=lambda pair: (pair[0].doc_id or "", pair[0].chunk_index, pair[0].chunk_id)
+        )
+        return points
+
 
 class _ScopedStore(Protocol):
     """Minimal store interface required by ScopedSearcher."""
