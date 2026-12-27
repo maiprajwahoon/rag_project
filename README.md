@@ -251,19 +251,19 @@ In the web UI, switch the sidebar workspace to **Study** to use **Answer**, **Qu
 - **Model**: `gemini-3.5-flash-lite`
 - **Commit**: `6c3d85f`
 
-## Test Split (30 questions: 23 answerable, 7 unanswerable)
+## Test Split (n=30: 23 answerable, 7 unanswerable)
 
-| System | Answer correctness | Supported-quote rate (New vs Old) | Refusal correctness | False refusal (ans) | Hallucination rate (New vs Old) | Avg latency | LLM calls / q |
+| System | Answer correctness (95% CI) | Supported-quote rate (New vs Old, 95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (New vs Old, 95% CI) | Avg latency | LLM calls / q |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DocChat (`POST /chat`) | 100.0% (n=23) | 100.0% vs 100.0% (n=23) | 100.0% (7/7) | 0.0% (0/23) | 0.0% vs 0.0% (n=30) | 4984.3 ms (n=30) | 1.37 (n=30) |
-| Gemini baseline (full text) | 100.0% (n=23) | 100.0% vs 69.6% (n=23) | 100.0% (7/7) | 0.0% (0/23) | 0.0% vs 23.3% (n=30) | 5730.1 ms (n=30) | 1.0 (n=30) |
+| DocChat (`POST /chat`) | 100.0% [85.7–100.0%] (n=23) | 100.0% vs 100.0% [85.7–100.0%] (n=23) | 100.0% [64.6–100.0%] (7/7) | 0.0% [0.0–14.3%] (0/23) | 0.0% vs 0.0% [0.0–11.4%] (n=30) | 4984.3 ms (n=30) | 1.37 (n=30) |
+| Gemini baseline (full text) | 100.0% [85.7–100.0%] (n=23) | 100.0% vs 69.6% [85.7–100.0%] (n=23) | 100.0% [64.6–100.0%] (7/7) | 0.0% [0.0–14.3%] (0/23) | 0.0% vs 23.3% [0.0–11.4%] (n=30) | 5730.1 ms (n=30) | 1.0 (n=30) |
 
-## Dev Split (10 questions: 7 answerable, 3 unanswerable)
+## Dev Split (n=10: 7 answerable, 3 unanswerable)
 
-| System | Answer correctness | Supported-quote rate (New vs Old) | Refusal correctness | False refusal (ans) | Hallucination rate (New vs Old) | Avg latency | LLM calls / q |
+| System | Answer correctness (95% CI) | Supported-quote rate (New vs Old, 95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (New vs Old, 95% CI) | Avg latency | LLM calls / q |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| DocChat (`POST /chat`) | 85.7% (n=7) | 85.7% vs 85.7% (n=7) | 100.0% (3/3) | 14.3% (1/7) | 0.0% vs 0.0% (n=10) | 4662.2 ms (n=10) | 1.5 (n=10) |
-| Gemini baseline (full text) | 100.0% (n=7) | 100.0% vs 71.4% (n=7) | 100.0% (3/3) | 0.0% (0/7) | 0.0% vs 20.0% (n=10) | 2968.8 ms (n=10) | 1.0 (n=10) |
+| DocChat (`POST /chat`) | 85.7% [48.7–97.4%] (n=7) | 85.7% vs 85.7% [48.7–97.4%] (n=7) | 100.0% [43.8–100.0%] (3/3) | 14.3% [2.6–51.3%] (1/7) | 0.0% vs 0.0% [0.0–27.8%] (n=10) | 4662.2 ms (n=10) | 1.5 (n=10) |
+| Gemini baseline (full text) | 100.0% [64.6–100.0%] (n=7) | 100.0% vs 71.4% [64.6–100.0%] (n=7) | 100.0% [43.8–100.0%] (3/3) | 0.0% [0.0–35.4%] (0/7) | 0.0% vs 20.0% [0.0–27.8%] (n=10) | 2968.8 ms (n=10) | 1.0 (n=10) |
 
 ## Limitations
 
@@ -294,12 +294,12 @@ JSON reply:
 
 ## Performance
 
-Measured in-process across the 30 fixed `eval/bench` test-split questions using `scripts/latency.py` with `gemini-3.5-flash-lite` (`thinking_level="minimal"`), local Qdrant, and `POST /chat/stream` SSE streaming after all speed optimizations (see [eval/latency/report.md](eval/latency/report.md), [eval/latency/models.md](eval/latency/models.md), and [DEPLOY.md](DEPLOY.md)).
+Measured in-process across `n=30` fixed `eval/bench` test-split questions using `scripts/latency.py` with `gemini-3.5-flash-lite` (`thinking_level="minimal"`), local Qdrant, and `POST /chat/stream` SSE streaming after all speed optimizations (see [eval/latency/report.md](eval/latency/report.md), [eval/latency/models.md](eval/latency/models.md), and [DEPLOY.md](DEPLOY.md)).
 
-### Before vs After
+### Before vs After (n=30)
 
-| Stage | Baseline p50 | After p50 | Baseline p95 | After p95 | p50 Change |
-|-------|--------------|-----------|--------------|-----------|------------|
+| Stage | Baseline p50 (n=30) | After p50 (n=30) | Baseline p95 (n=30) | After p95 (n=30) | p50 Change |
+|-------|---------------------|------------------|---------------------|------------------|------------|
 | `embed_query` | 48.6 ms (0.05 s) | 38.9 ms (0.04 s) | 545.5 ms (0.55 s) | 75.5 ms (0.08 s) | -20.0% |
 | `vector_search` | 17.4 ms (0.02 s) | 9.8 ms (0.01 s) | 75.5 ms (0.08 s) | 16.5 ms (0.02 s) | -43.9% |
 | `bm25_search` | 4.4 ms (0.00 s) | 0.8 ms (0.00 s) | 10.7 ms (0.01 s) | 1.7 ms (0.00 s) | -80.9% |
@@ -310,24 +310,26 @@ Measured in-process across the 30 fixed `eval/bench` test-split questions using 
 | `verify` | 0.3 ms (0.00 s) | 0.9 ms (0.00 s) | 1.9 ms (0.00 s) | 1.6 ms (0.00 s) | +191.1% |
 | `total` | 3940.5 ms (3.94 s) | 2141.5 ms (2.14 s) | 16043.3 ms (16.04 s) | 6931.8 ms (6.93 s) | -45.7% |
 
-Budget check on the 30-question streamed run (`gemini-3.5-flash-lite`, Commit `b7ce7d9`):
-- **Total answer p50**: **2.142 s** (target `< 5.0 s` — **PASS**, `-45.7%` vs `3.941 s` baseline).
-- **Total answer p95**: **6.932 s** (target `< 10.0 s` — **PASS**, `-56.8%` vs `16.043 s` baseline).
-- **End-to-end TTFT p50**: **1.678 s** (target `< 1.5 s` — **MISSED by 0.178 s**; upstream Gemini API prefill/network latency over ~10 context chunks accounts for ~1.1–1.7 s even with `thinking_level="minimal"` and `rewrite` skipped, while TTFT p95 improved `-43.1%` from `11.895 s` to `6.762 s`).
+Budget check on the `n=30` streamed run (`gemini-3.5-flash-lite`, Commit `b7ce7d9`):
+- **Total answer p50**: **2.142 s** (target `< 5.0 s` — **PASS**, `-45.7%` vs `3.941 s` baseline, `n=30`).
+- **Total answer p95**: **6.932 s** (target `< 10.0 s` — **PASS**, `-56.8%` vs `16.043 s` baseline, `n=30`).
+- **End-to-end TTFT p50**: **1.678 s** (target `< 1.5 s` — **MISSED by 0.178 s**, `n=30`; upstream Gemini API prefill/network latency over ~10 context chunks accounts for ~1.1–1.7 s even with `thinking_level="minimal"` and `rewrite` skipped, while TTFT p95 improved `-43.1%` from `11.895 s` to `6.762 s`).
 
 ## What worked and what didn't
 
-Evaluated across 100 questions in [eval/golden_v2.jsonl](eval/golden_v2.jsonl) (`30` `dev` split for tuning, `70` `test` split held out for final reporting; `60` answerable + `10` unanswerable in `test`), without altering the legacy vector index (`fastapi_docs`) or [eval/golden.jsonl](eval/golden.jsonl). See [eval/ablation/results.md](eval/ablation/results.md) and [eval/ablation/generation.md](eval/ablation/generation.md).
+Evaluated across `100` questions in [eval/golden_v2.jsonl](eval/golden_v2.jsonl) (`30` `dev` split [`25` answerable, `5` unanswerable], `70` `test` split [`60` answerable, `10` unanswerable]), without altering the legacy vector index (`fastapi_docs`) or [eval/golden.jsonl](eval/golden.jsonl). See [eval/ablation/results.md](eval/ablation/results.md), [eval/ablation/generation_dev.md](eval/ablation/generation_dev.md), and [eval/ablation/generation.md](eval/ablation/generation.md).
 
-**Adoption rule:** adopt a technique as a default ONLY if it improves `Recall@5` or `MRR` on the TEST split by `>= +2.0` points without adding `> 300 ms` p50 retrieval latency, OR improves generation faithfulness or refusal accuracy by `>= +5.0` points vs the default baseline (`hybrid_plain` / `default_hybrid`). Everything else remains disabled by default behind `Settings` flags.
+> **Selection-Bias / Test-Leakage Disclosure:** `ENABLE_CONTEXTUAL_PREFIX=true` was originally chosen using `golden_v2.jsonl` `test`-split metrics (`+5.6` MRR pts over `hybrid_plain` on `n=60` test questions vs `+0.7` MRR pts on `n=25` dev questions). Using `test` for selection introduces optimistic selection bias, so `golden_v2` `test` results are exploratory rather than an unbiased held-out estimate. Subsequent reranker generation comparison (`candidate_ctx_rerank`, [eval/ablation/generation_dev.md](eval/ablation/generation_dev.md)) was run strictly on `dev` (`n=30`), config was frozen (`ENABLE_CONTEXTUAL_PREFIX=true`, all other technique flags `false`), and a separate un-tuned confirmation set lives at [eval/golden_v3_confirm.jsonl](eval/golden_v3_confirm.jsonl).
 
-| Technique (`Settings` flag) | TEST Retrieval vs `hybrid_plain` (`0.992` / `0.865`, `64.9 ms`) | Generation vs `default_hybrid` (`0.870` faith, `0.829` refusal) | Latency / Memory Cost | Verdict |
+**Adoption rule:** adopt a technique as a default ONLY if it improves `Recall@5` or `MRR` on the evaluation split by `>= +2.0` points without adding `> 300 ms` p50 retrieval latency, OR improves generation faithfulness or refusal accuracy by `>= +5.0` points vs the default baseline (`hybrid_plain` / `default_hybrid`). Everything else remains disabled by default behind `Settings` flags.
+
+| Technique (`Settings` flag) | Retrieval (95% CI, `n=60` test; `n=25` dev) | Generation & Refusal Breakdown (95% CI) | Latency / Memory Cost | Verdict |
 | --- | --- | --- | --- | --- |
-| Contextual chunk prefix (`ENABLE_CONTEXTUAL_PREFIX`) | Recall@5 `0.983` (`-0.9` pts), **MRR `0.921` (`+5.6` pts)**, nDCG@10 `0.931` (`+4.2` pts) | Faith `0.855` (`-1.5` pts), Rel `1.000`, Refusal `0.800` (`-2.9` pts) | `+5.1 ms` retrieval (`70.0 ms` p50), `-431.8 ms` e2e p50 | **Adopted** (`true`) — clears `+2.0` MRR within `300 ms` |
-| Cross-encoder rerank (`ENABLE_RERANKER`) | `hybrid_rerank_plain`: MRR `0.892` (`+2.7` pts), Recall@5 `0.950` (`-4.2` pts); `hybrid_rerank_ctx`: MRR `0.893` (`-2.8` vs `ctx`) | Not run on full test (failed latency rule) | **`+2,651.8 ms` p50** (`2,716.7 ms`), `3,828.3 ms` cold load | **Rejected** (`false`) — exceeds `+300 ms` budget by ~9x |
-| Parent-child neighbors (`ENABLE_PARENT_CHILD`) | `hybrid_parent_child_plain`: Recall@5 `0.900` (`-9.2` pts), MRR `0.814` (`-5.1` pts); with `ctx`: `0.908` / `0.896` | Not run (regression on retrieval) | `-12.6 ms` (`52.3 ms` p50); displaces distinct pages in top-5 | **Rejected** (`false`) — hurts Recall@5 and MRR |
-| Multi-hop decomposition (`ENABLE_QUERY_DECOMPOSITION`) | `hybrid_decomp_plain`: Recall@5 `0.975` (`-1.7` pts), MRR `0.840` (`-2.5` pts); with `ctx`: `0.958` / `0.901` | Not run (regression on retrieval) | `+20.6 ms` p50, **`6,004.0 ms` p95** + extra fast-LLM call on flagged queries | **Rejected** (`false`) — hurts Recall@5 and MRR |
-| Maximal Marginal Relevance (`ENABLE_MMR`) | Solo (`hybrid_mmr_plain`): Recall@5 `0.983` (`-0.9`), MRR `0.861` (`-0.4`); Paired (`hybrid_mmr_ctx`): **Recall@5 `1.000` (`+0.8`), MRR `0.928` (`+6.3`)** | Paired (`candidate_ctx_mmr`): Faith `0.864` (`-0.6`), Rel `1.000`, Refusal `0.857` (`+2.8` vs `default`, `+5.7` vs `ctx`) | `+33.4 ms` solo (`98.3 ms`), `+22.1 ms` over `ctx` (`92.1 ms`) | **Rejected default** (`false`) — solo misses `+2.0` retrieval & `+5.0` vs baseline (opt-in available) |
+| Contextual chunk prefix (`ENABLE_CONTEXTUAL_PREFIX`) | Test (`n=60`): Recall@5 `0.983` `[0.958–1.000]`, MRR `0.921` `[0.866–0.970]`; Dev (`n=25`): Recall@5 `0.980` `[0.940–1.000]`, MRR `0.900` `[0.820–0.980]` (vs plain `0.893`) | Test (`n=70`): Faith `0.855`, Refusal `0.800` `[0.692–0.877]` (`10/10` `[0.722–1.000]` unans correct, `14/60` wrong refusals, `0/10` wrong ans); Dev (`n=30`): Faith `0.911` (`n=21`), Refusal `0.867` `[0.703–0.947]` (`5/5` unans, `4/25` wrong refusals) | Test retrieval p50 `70.0 ms` `[68.8–71.0]` (`n=60`); Dev gen p50 `171.5 ms` `[157.8–183.4]` (`n=30` cached LLM) | **Adopted (frozen)** (`true`) — note selection-bias caveat above |
+| Cross-encoder rerank (`ENABLE_RERANKER`) | Test (`n=60`): `hybrid_rerank_plain` MRR `0.892` `[0.826–0.950]`, Recall@5 `0.950`; `hybrid_rerank_ctx` MRR `0.893` `[0.828–0.948]`; Dev (`n=25`): MRR `0.908` `[0.816–0.980]` | Dev (`n=30` only, post-freeze rule): Faith `0.870` (`n=21`, `-4.1` pts vs `ctx`), Refusal `0.867` `[0.703–0.947]` (`5/5` `[0.566–1.000]` unans, `4/25` wrong refusals) | **`+2,791.8 ms` to `+2,974.7 ms` p50** (`2861.8 ms` test, `3539.2 ms` dev), `2,903.4 ms` cold load, **`96.4 MiB` RSS delta**; Dev gen p50 `3948.0 ms` (`n=30`) | **Rejected** (`false`) — misses `<= 300 ms` budget (~9x over) and hurts dev faithfulness |
+| Parent-child neighbors (`ENABLE_PARENT_CHILD`) | Test (`n=60`): `hybrid_parent_child_plain` Recall@5 `0.900` `[0.825–0.958]`, MRR `0.814` `[0.722–0.893]`; with `ctx`: `0.908` / `0.896` | Not run (regression on retrieval) | Test p50 `74.2 ms` `[72.9–77.9]` (`n=60`); displaces distinct pages in top-5 | **Rejected** (`false`) — hurts Recall@5 and MRR |
+| Multi-hop decomposition (`ENABLE_QUERY_DECOMPOSITION`) | Test (`n=60`, det. split): `hybrid_decomp_plain` Recall@5 `0.983` `[0.958–1.000]`, MRR `0.835` `[0.771–0.900]`; with `ctx`: `0.958` / `0.905` | Not run (regression on retrieval) | Test p50 `93.9 ms` (`n=60`), plus extra fast-LLM call on flagged queries | **Rejected** (`false`) — hurts Recall@5 and MRR |
+| Maximal Marginal Relevance (`ENABLE_MMR`) | Test (`n=60`): Solo Recall@5 `0.983`, MRR `0.861`; Paired (`ctx`): Recall@5 `1.000` `[1.000–1.000]`, MRR `0.928` `[0.878–0.972]` | Test (`n=70`): Faith `0.864`, Refusal `0.857` `[0.757–0.921]` (`10/10` unans correct, `10/60` wrong refusals, `0/10` wrong ans) | Test p50 `148.9 ms` solo, `136.6 ms` paired (`n=60`); Test gen p50 `2556.8 ms` (`n=70`) | **Rejected default** (`false`) — opt-in available |
 
 ### Quality Gates (CI)
 

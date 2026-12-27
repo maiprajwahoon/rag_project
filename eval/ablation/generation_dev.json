@@ -12,8 +12,29 @@
     "answered_when_answerable": 0.88,
     "cited_page_hit_rate": 0.9545454545454546,
     "avg_llm_calls": 1.0,
-    "avg_latency_ms": 2551.057223335374,
-    "p50_latency_ms": 1775.7697500055656
+    "avg_latency_ms": 210.33138666728823,
+    "p50_latency_ms": 194.6147000126075,
+    "correct_refusals": 5,
+    "wrong_refusals": 3,
+    "wrong_answers_unanswerable": 0,
+    "n_faithful_scored": 22,
+    "n_relevance_scored": 22,
+    "refusal_accuracy_ci": [
+      0.744,
+      0.965
+    ],
+    "unanswerable_refusal_ci": [
+      0.566,
+      1.0
+    ],
+    "answered_when_answerable_ci": [
+      0.7,
+      0.958
+    ],
+    "p50_latency_ci_ms": [
+      177.411,
+      207.498
+    ]
   },
   {
     "config": "candidate_ctx",
@@ -28,8 +49,29 @@
     "answered_when_answerable": 0.84,
     "cited_page_hit_rate": 1.0,
     "avg_llm_calls": 1.0,
-    "avg_latency_ms": 1531.5117633290356,
-    "p50_latency_ms": 1353.1888499855995
+    "avg_latency_ms": 202.6854033358783,
+    "p50_latency_ms": 171.51699999521952,
+    "correct_refusals": 5,
+    "wrong_refusals": 4,
+    "wrong_answers_unanswerable": 0,
+    "n_faithful_scored": 21,
+    "n_relevance_scored": 21,
+    "refusal_accuracy_ci": [
+      0.703,
+      0.947
+    ],
+    "unanswerable_refusal_ci": [
+      0.566,
+      1.0
+    ],
+    "answered_when_answerable_ci": [
+      0.653,
+      0.936
+    ],
+    "p50_latency_ci_ms": [
+      157.784,
+      183.438
+    ]
   },
   {
     "config": "candidate_ctx_rerank",
@@ -44,7 +86,28 @@
     "answered_when_answerable": 0.84,
     "cited_page_hit_rate": 1.0,
     "avg_llm_calls": 1.0,
-    "avg_latency_ms": 4736.532716665533,
-    "p50_latency_ms": 4278.126600009273
+    "avg_latency_ms": 4028.7702366632097,
+    "p50_latency_ms": 3948.019099989324,
+    "correct_refusals": 5,
+    "wrong_refusals": 4,
+    "wrong_answers_unanswerable": 0,
+    "n_faithful_scored": 21,
+    "n_relevance_scored": 21,
+    "refusal_accuracy_ci": [
+      0.703,
+      0.947
+    ],
+    "unanswerable_refusal_ci": [
+      0.566,
+      1.0
+    ],
+    "answered_when_answerable_ci": [
+      0.653,
+      0.936
+    ],
+    "p50_latency_ci_ms": [
+      3732.032,
+      4221.605
+    ]
   }
 ]

@@ -10,9 +10,11 @@ import pytest
 
 from rag_project.evaluation.ablation import (
     AblationResult,
+    bootstrap_ci,
     evaluate_adoption,
     evaluate_variant,
     filter_split,
+    wilson_ci,
 )
 from rag_project.evaluation.generation_eval import (
     evaluate_generation_quality,
@@ -363,3 +365,45 @@ def test_verifier_blind_labels_and_metrics_calculation(tmp_path: Path) -> None:
     out_preds = tmp_path / "preds.jsonl"
     eval_verifier.write_predictions_file(sample[:2], out_preds)
     assert len(out_preds.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_wilson_and_bootstrap_ci_and_refusal_counts() -> None:
+    assert wilson_ci(0, 0) is None
+    lo, hi = wilson_ci(23, 23) or (0.0, 0.0)
+    assert 0.80 < lo < hi <= 1.0
+    lo_b, hi_b = bootstrap_ci([10.0, 20.0, 30.0, 40.0, 50.0], "median") or (0.0, 0.0)
+    assert lo_b <= 30.0 <= hi_b
+
+    items = [
+        GoldenItem(id="q1", question="A1", pages=["a.md"], answerable=True, split="dev"),
+        GoldenItem(id="q2", question="A2", pages=["a.md"], answerable=True, split="dev"),
+        GoldenItem(id="u1", question="U1", pages=[], answerable=False, split="dev"),
+        GoldenItem(id="u2", question="U2", pages=[], answerable=False, split="dev"),
+    ]
+
+    class _MixedAsker:
+        def ask(self, q: str) -> AnswerResult:
+            # A1 answered, A2 wrong refusal, U1 correct refusal, U2 wrong answer
+            refused = q in {"A2", "U1"}
+            return AnswerResult(
+                question=q,
+                answer="Refused" if refused else "Answer [c::0]",
+                refused=refused,
+                refusal_reason="insufficient_evidence" if refused else None,
+                citations=[] if refused else [_chunk("c::0", "a.md", "fact")],
+                attempts=1,
+            )
+
+    res = evaluate_generation_quality(
+        config_name="test_cfg",
+        split="dev",
+        asker=_MixedAsker(),
+        items=items,
+    )
+    assert res.n_total == 4
+    assert res.correct_refusals == 1
+    assert res.wrong_refusals == 1
+    assert res.wrong_answers_unanswerable == 1
+    assert res.refusal_accuracy_ci is not None
+    assert res.unanswerable_refusal_ci is not None
+    assert res.p50_latency_ci_ms is not None

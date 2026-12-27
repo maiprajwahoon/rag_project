@@ -302,12 +302,24 @@ def main() -> int:
     md = format_ablation_markdown(
         all_results, title=f"Retrieval Ablation Results ({date_str})"
     )
+    rss_str = (
+        f"{reranker.rss_delta_mb:.1f} MiB"
+        if reranker.rss_delta_mb is not None
+        else "n/a"
+    )
     md += (
         "\n## Reranker Lazy-Load Overhead\n\n"
         f"- Cold load latency: `{reranker.load_ms:.1f} ms`\n"
-        f"- RSS memory delta: `{reranker.rss_delta_mb} MiB`\n"
+        f"- RSS memory delta: `{rss_str}`\n"
         if reranker.load_ms is not None
         else ""
+    )
+    md += (
+        "\n## Selection Bias & Test Leakage Note\n\n"
+        "- `ENABLE_CONTEXTUAL_PREFIX=true` was originally selected using the `golden_v2.jsonl` `test` split "
+        "(where `hybrid_ctx` improved `MRR` by `+5.6` pts over `hybrid_plain`, vs only `+0.7` pts on the `dev` split). "
+        "Because using `test` to pick a default introduces selection bias, `golden_v2` `test` metrics below "
+        "must not be read as an unbiased held-out estimate; see `eval/golden_v3_confirm.jsonl` for an untouched confirmation set.\n"
     )
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

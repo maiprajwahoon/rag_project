@@ -3,9 +3,9 @@
 - **Date**: 2026-12-11
 - **Model**: `gemini-3.5-flash-lite`
 - **Commit**: `b7ce7d9`
-- **Questions**: 30
+- **Questions**: n=30 (sample-level bootstrap CIs omitted here because saved JSON stores aggregate percentiles only)
 
-| Stage | Non-zero runs | p50 (ms) | p95 (ms) | p50 (s) | p95 (s) |
+| Stage | Non-zero runs (n=30) | p50 (ms) (n=30) | p95 (ms) (n=30) | p50 (s) (n=30) | p95 (s) (n=30) |
 | --- | --- | --- | --- | --- | --- |
 | `embed_query` | 30/30 | 38.9 | 75.5 | 0.039 | 0.075 |
 | `vector_search` | 30/30 | 9.8 | 16.5 | 0.010 | 0.017 |

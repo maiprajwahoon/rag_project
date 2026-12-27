@@ -12,7 +12,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field
 
-from rag_project.evaluation.ablation import percentile
+from rag_project.evaluation.ablation import bootstrap_ci, percentile, wilson_ci
 from rag_project.evaluation.golden import GoldenItem
 from rag_project.generation.generator import LLMClient, format_context
 from rag_project.generation.prompts import load_prompt
@@ -74,6 +74,14 @@ class CachedLLM:
         self.real_calls += 1
         self._cache[key] = reply
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        disk_cache: dict[str, str] = {}
+        if self._path.exists():
+            try:
+                disk_cache = json.loads(self._path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                disk_cache = {}
+        disk_cache.update(self._cache)
+        self._cache = disk_cache
         self._path.write_text(json.dumps(self._cache), encoding="utf-8")
         return reply
 
@@ -305,6 +313,15 @@ class QualityConfigResult(BaseModel):
     avg_llm_calls: float
     avg_latency_ms: float
     p50_latency_ms: float
+    correct_refusals: int = 0
+    wrong_refusals: int = 0
+    wrong_answers_unanswerable: int = 0
+    n_faithful_scored: int = 0
+    n_relevance_scored: int = 0
+    refusal_accuracy_ci: tuple[float, float] | None = None
+    unanswerable_refusal_ci: tuple[float, float] | None = None
+    answered_when_answerable_ci: tuple[float, float] | None = None
+    p50_latency_ci_ms: tuple[float, float] | None = None
 
 
 def evaluate_generation_quality(
@@ -322,7 +339,9 @@ def evaluate_generation_quality(
     claim_scores: list[float] = []
     relevance_hits: list[bool] = []
     answered_ok = 0
+    wrong_refusals = 0
     refused_ok = 0
+    wrong_answers_unans = 0
     page_hits: list[bool] = []
     latencies_ms: list[float] = []
     llm_call_counts: list[int] = []
@@ -351,11 +370,16 @@ def evaluate_generation_quality(
             else result.attempts
         )
 
-        if item.answerable and not result.refused:
-            answered_ok += 1
-            page_hits.append(any(c.source_path in item.pages for c in result.citations))
-        elif not item.answerable and result.refused:
+        if item.answerable:
+            if not result.refused:
+                answered_ok += 1
+                page_hits.append(any(c.source_path in item.pages for c in result.citations))
+            else:
+                wrong_refusals += 1
+        elif result.refused:
             refused_ok += 1
+        else:
+            wrong_answers_unans += 1
 
         if not result.refused and result.citations:
             verifier_report = compute_groundedness(result.answer, result.citations)
@@ -397,4 +421,13 @@ def evaluate_generation_quality(
             sum(latencies_ms) / len(latencies_ms) if latencies_ms else 0.0
         ),
         p50_latency_ms=percentile(latencies_ms, 50.0),
+        correct_refusals=refused_ok,
+        wrong_refusals=wrong_refusals,
+        wrong_answers_unanswerable=wrong_answers_unans,
+        n_faithful_scored=len(claim_scores),
+        n_relevance_scored=len(relevance_hits),
+        refusal_accuracy_ci=wilson_ci(answered_ok + refused_ok, n_total),
+        unanswerable_refusal_ci=wilson_ci(refused_ok, unanswerable_count),
+        answered_when_answerable_ci=wilson_ci(answered_ok, answerable_count),
+        p50_latency_ci_ms=bootstrap_ci(latencies_ms, "median"),
     )

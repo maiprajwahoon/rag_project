@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from rag_project.evaluation.ablation import wilson_ci
 from rag_project.generation.generator import LLMClient
 from rag_project.generation.prompts import PromptConfig, load_prompt
 
@@ -405,6 +406,16 @@ def _fmt_pct(val: float | None) -> str:
     return f"{val * 100:.1f}%" if val is not None else "n/a"
 
 
+def _fmt_pct_ci(rate: float | None, count: int | None, n: int) -> str:
+    if rate is None:
+        return f"n/a (n={n})"
+    if count is not None and n > 0:
+        ci = wilson_ci(count, n)
+        if ci is not None:
+            return f"{rate * 100:.1f}% [{ci[0] * 100:.1f}–{ci[1] * 100:.1f}%] (n={n})"
+    return f"{rate * 100:.1f}% (n={n})"
+
+
 def _fmt_num(val: float | None, suffix: str = "") -> str:
     return f"{val}{suffix}" if val is not None else "n/a"
 
@@ -439,36 +450,47 @@ def format_results_markdown(
     for split in ("test", "dev"):
         split_rows = [m for m in metrics if m.split == split]
         label = (
-            "Test Split (30 questions: 23 answerable, 7 unanswerable)"
+            "Test Split (n=30: 23 answerable, 7 unanswerable)"
             if split == "test"
-            else "Dev Split (10 questions: 7 answerable, 3 unanswerable)"
+            else "Dev Split (n=10: 7 answerable, 3 unanswerable)"
         )
         lines.extend(
             [
                 f"## {label}",
                 "",
-                "| System | Answer correctness | Supported-quote rate (New vs Old) | Refusal correctness | False refusal (ans) | Hallucination rate (New vs Old) | Avg latency | LLM calls / q |",
+                "| System | Answer correctness (95% CI) | Supported-quote rate (New vs Old, 95% CI) | Refusal correctness (Unans, 95% CI) | False refusal (Ans, 95% CI) | Hallucination rate (New vs Old, 95% CI) | Avg latency | LLM calls / q |",
                 "| --- | --- | --- | --- | --- | --- | --- | --- |",
             ]
         )
         for m in split_rows:
             sys_name = "DocChat (`POST /chat`)" if m.system == "docchat" else "Gemini baseline (full text)"
             old_m = legacy_map.get((m.split, m.system))
+            ans_cnt = round(m.answer_correctness * m.answerable_count) if m.answer_correctness is not None else None
+            q_cnt = round(m.supported_quote_rate * m.answerable_count) if m.supported_quote_rate is not None else None
+            h_cnt = round(m.hallucination_rate * m.total_questions) if m.hallucination_rate is not None else None
+            q_ci = wilson_ci(q_cnt, m.answerable_count) if q_cnt is not None else None
+            h_ci = wilson_ci(h_cnt, m.total_questions) if h_cnt is not None else None
+            q_ci_str = f" [{q_ci[0] * 100:.1f}–{q_ci[1] * 100:.1f}%]" if q_ci else ""
+            h_ci_str = f" [{h_ci[0] * 100:.1f}–{h_ci[1] * 100:.1f}%]" if h_ci else ""
             quote_cell = (
-                f"{_fmt_pct(m.supported_quote_rate)} vs {_fmt_pct(old_m.supported_quote_rate)} (n={m.answerable_count})"
+                f"{_fmt_pct(m.supported_quote_rate)} vs {_fmt_pct(old_m.supported_quote_rate)}{q_ci_str} (n={m.answerable_count})"
                 if old_m is not None
-                else f"{_fmt_pct(m.supported_quote_rate)} (n={m.answerable_count})"
+                else f"{_fmt_pct(m.supported_quote_rate)}{q_ci_str} (n={m.answerable_count})"
             )
             hal_cell = (
-                f"{_fmt_pct(m.hallucination_rate)} vs {_fmt_pct(old_m.hallucination_rate)} (n={m.total_questions})"
+                f"{_fmt_pct(m.hallucination_rate)} vs {_fmt_pct(old_m.hallucination_rate)}{h_ci_str} (n={m.total_questions})"
                 if old_m is not None
-                else f"{_fmt_pct(m.hallucination_rate)} (n={m.total_questions})"
+                else f"{_fmt_pct(m.hallucination_rate)}{h_ci_str} (n={m.total_questions})"
             )
-            false_ref_cell = f"{_fmt_pct(m.false_refusal_rate)} ({m.wrong_refusals}/{m.answerable_count})"
-            ref_cell = f"{_fmt_pct(m.refusal_correctness)} ({m.correct_refusals}/{m.unanswerable_count})"
+            fr_ci = wilson_ci(m.wrong_refusals, m.answerable_count)
+            fr_ci_str = f" [{fr_ci[0] * 100:.1f}–{fr_ci[1] * 100:.1f}%]" if fr_ci else ""
+            false_ref_cell = f"{_fmt_pct(m.false_refusal_rate)}{fr_ci_str} ({m.wrong_refusals}/{m.answerable_count})"
+            ref_ci = wilson_ci(m.correct_refusals, m.unanswerable_count)
+            ref_ci_str = f" [{ref_ci[0] * 100:.1f}–{ref_ci[1] * 100:.1f}%]" if ref_ci else ""
+            ref_cell = f"{_fmt_pct(m.refusal_correctness)}{ref_ci_str} ({m.correct_refusals}/{m.unanswerable_count})"
             lines.append(
                 f"| {sys_name} "
-                f"| {_fmt_pct(m.answer_correctness)} (n={m.answerable_count}) "
+                f"| {_fmt_pct_ci(m.answer_correctness, ans_cnt, m.answerable_count)} "
                 f"| {quote_cell} "
                 f"| {ref_cell} "
                 f"| {false_ref_cell} "

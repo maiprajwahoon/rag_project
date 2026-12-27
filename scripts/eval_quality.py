@@ -225,27 +225,45 @@ def main() -> int:
         )
         results.append(res)
 
+    def _fmt_ci(val: float | None, ci: tuple[float, float] | None, n: int) -> str:
+        base = f"{val or 0.0:.3f}"
+        if ci is not None:
+            return f"{base} [{ci[0]:.3f}–{ci[1]:.3f}] (n={n})"
+        return f"{base} (n={n})"
+
+    def _fmt_ms_ci(val: float, ci: tuple[float, float] | None, n: int) -> str:
+        if ci is not None:
+            return f"{val:.1f} ms [{ci[0]:.1f}–{ci[1]:.1f}] (n={n})"
+        return f"{val:.1f} ms (n={n})"
+
     date_str = datetime.now(UTC).strftime("%Y-%m-%d")
     lines = [
         f"# Generation Quality Evaluation ({date_str})",
         "",
-        f"- **Dataset**: `{args.golden}` (`{args.split}` split, {len(items)} questions)",
+        f"- **Dataset**: `{args.golden}` (`{args.split}` split, n={len(items)} questions)",
         f"- **Answer Model**: `{settings.llm_model_answer}`",
         f"- **Judge / Fast Model**: `{settings.llm_model_fast}`",
         "",
-        "| Config | Split | Faithfulness (verifier) | Answer Relevance | Refusal Accuracy | Unans Refusal | Avg LLM Calls | Avg Latency | p50 Latency |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Config | Split | Faithfulness | Answer Relevance | Refusal Accuracy (95% CI) | Correct Refusals (Unans) | Wrong Refusals (Ans) | Wrong Ans (Unans) | Avg LLM Calls | Avg Latency | p50 Latency (95% CI) |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in results:
+        unans_ci = (
+            f" [{r.unanswerable_refusal_ci[0]:.3f}–{r.unanswerable_refusal_ci[1]:.3f}]"
+            if r.unanswerable_refusal_ci is not None
+            else ""
+        )
         lines.append(
             f"| `{r.config}` | `{r.split}` "
-            f"| {r.faithfulness_verifier or 0.0:.3f} "
-            f"| {r.answer_relevance or 0.0:.3f} "
-            f"| {r.refusal_accuracy or 0.0:.3f} "
-            f"| {r.unanswerable_refusal_rate or 0.0:.3f} "
-            f"| {r.avg_llm_calls:.2f} "
-            f"| {r.avg_latency_ms:.1f} ms "
-            f"| {r.p50_latency_ms:.1f} ms |"
+            f"| {r.faithfulness_verifier or 0.0:.3f} (n={r.n_faithful_scored}) "
+            f"| {r.answer_relevance or 0.0:.3f} (n={r.n_relevance_scored}) "
+            f"| {_fmt_ci(r.refusal_accuracy, r.refusal_accuracy_ci, r.n_total)} "
+            f"| {r.unanswerable_refusal_rate or 0.0:.3f} ({r.correct_refusals}/{r.n_unanswerable}){unans_ci} "
+            f"| {r.wrong_refusals}/{r.n_answerable} "
+            f"| {r.wrong_answers_unanswerable}/{r.n_unanswerable} "
+            f"| {r.avg_llm_calls:.2f} (n={r.n_total}) "
+            f"| {r.avg_latency_ms:.1f} ms (n={r.n_total}) "
+            f"| {_fmt_ms_ci(r.p50_latency_ms, r.p50_latency_ci_ms, r.n_total)} |"
         )
     lines.append("")
 
