@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Sparkles, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Square } from "lucide-react";
 import {
   AnimatePresence,
   motion,
