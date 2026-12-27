@@ -21,6 +21,7 @@ from rag_project.evaluation.bench import (
     judge_bench_answer,
     load_bench_docs,
     load_bench_questions,
+    normalize_quote,
     normalize_ws,
     run_baseline_question,
     update_readme_benchmark,
@@ -142,6 +143,49 @@ def test_refusal_correctness_and_hallucination_logic() -> None:
     assert is_refusal_correct(ans, refused=True) is None
     assert is_refusal_correct(unans, refused=True) is True
     assert is_refusal_correct(unans, refused=False) is False
+
+    raw_doc = (
+        "- **Violet Strip**: Use `PPC-7` and `foo_bar * 2` when stirring **two stalls**."
+    )
+    stripped = (
+        "Violet Strip: Use PPC-7 and foo_bar * 2 when stirring two stalls."
+    )
+    broken_code = (
+        "Violet Strip: Use PPC-7 and foobar2 when stirring two stalls."
+    )
+    norm_doc = normalize_quote(raw_doc)
+    assert normalize_quote(stripped) == norm_doc
+    assert normalize_quote(broken_code) != norm_doc
+    assert "foo_bar * 2" in norm_doc
+    code_item = BenchQuestion(
+        id="q_code",
+        split="test",
+        answerable=True,
+        question="Check quote",
+        gold_quotes=[raw_doc],
+    )
+    assert (
+        is_quote_supported(
+            code_item,
+            "baseline_gemini",
+            refused=False,
+            quotes=[stripped],
+            corpus_norm=norm_doc,
+        )
+        is True
+    )
+    assert (
+        is_quote_supported(
+            code_item, "docchat", refused=False, quotes=[stripped], corpus_norm=norm_doc
+        )
+        is True
+    )
+    assert (
+        is_hallucination(
+            code_item, refused=False, quotes=[broken_code], corpus_norm=norm_doc
+        )
+        is True
+    )
 
     assert is_hallucination(unans, refused=True, quotes=[], corpus_norm=corpus_norm) is False
     assert is_hallucination(unans, refused=False, quotes=[], corpus_norm=corpus_norm) is True

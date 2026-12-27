@@ -5,19 +5,19 @@
 - **Model**: `gemini-3.5-flash-lite`
 - **Commit**: `6c3d85f`
 
-## Test Split (30 questions)
+## Test Split (30 questions: 23 answerable, 7 unanswerable)
 
-| System | Answer correctness | Supported-quote rate | Refusal correctness | Hallucination rate | Avg latency | LLM calls / q |
-| --- | --- | --- | --- | --- | --- | --- |
-| DocChat (`POST /chat`) | 100.0% | 100.0% | 100.0% | 0.0% | 4984.3 ms | 1.37 |
-| Gemini baseline (full text) | 100.0% | 69.6% | 100.0% | 23.3% | 5730.1 ms | 1.0 |
+| System | Answer correctness | Supported-quote rate (New vs Old) | Refusal correctness | False refusal (ans) | Hallucination rate (New vs Old) | Avg latency | LLM calls / q |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| DocChat (`POST /chat`) | 100.0% (n=23) | 100.0% vs 100.0% (n=23) | 100.0% (7/7) | 0.0% (0/23) | 0.0% vs 0.0% (n=30) | 4984.3 ms (n=30) | 1.37 (n=30) |
+| Gemini baseline (full text) | 100.0% (n=23) | 100.0% vs 69.6% (n=23) | 100.0% (7/7) | 0.0% (0/23) | 0.0% vs 23.3% (n=30) | 5730.1 ms (n=30) | 1.0 (n=30) |
 
-## Dev Split (10 questions)
+## Dev Split (10 questions: 7 answerable, 3 unanswerable)
 
-| System | Answer correctness | Supported-quote rate | Refusal correctness | Hallucination rate | Avg latency | LLM calls / q |
-| --- | --- | --- | --- | --- | --- | --- |
-| DocChat (`POST /chat`) | 85.7% | 85.7% | 100.0% | 0.0% | 4662.2 ms | 1.5 |
-| Gemini baseline (full text) | 100.0% | 71.4% | 100.0% | 20.0% | 2968.8 ms | 1.0 |
+| System | Answer correctness | Supported-quote rate (New vs Old) | Refusal correctness | False refusal (ans) | Hallucination rate (New vs Old) | Avg latency | LLM calls / q |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| DocChat (`POST /chat`) | 85.7% (n=7) | 85.7% vs 85.7% (n=7) | 100.0% (3/3) | 14.3% (1/7) | 0.0% vs 0.0% (n=10) | 4662.2 ms (n=10) | 1.5 (n=10) |
+| Gemini baseline (full text) | 100.0% (n=7) | 100.0% vs 71.4% (n=7) | 100.0% (3/3) | 0.0% (0/7) | 0.0% vs 20.0% (n=10) | 2968.8 ms (n=10) | 1.0 (n=10) |
 
 ## Limitations
 

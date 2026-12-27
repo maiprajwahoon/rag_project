@@ -17,6 +17,10 @@ BenchSystem = Literal["docchat", "baseline_gemini"]
 BenchSplit = Literal["dev", "test"]
 
 _H1_RE = re.compile(r"^#\s+(.+)$", re.MULTILINE)
+_CODE_SPAN_RE = re.compile(r"(```[\s\S]*?```|`[^`\n]+`)")
+_MD_BOLD_RE = re.compile(r"\*\*([^*]+?)\*\*|__([^_]+?)__")
+_MD_ITALIC_RE = re.compile(r"(?<!\w)\*([^*]+?)\*(?!\w)|(?<!\w)_([^_]+?)_(?!\w)")
+_MD_LIST_BULLET_RE = re.compile(r"(?m)^\s*[-*+]\s+")
 
 
 class BenchCallBudgetExceeded(RuntimeError):
@@ -108,6 +112,10 @@ class SplitMetrics(BaseModel):
     supported_quote_rate: float | None = None
     refusal_correctness: float | None = None
     hallucination_rate: float | None = None
+    false_refusal_rate: float | None = None
+    correct_refusals: int = 0
+    wrong_refusals: int = 0
+    wrong_answers_unanswerable: int = 0
     avg_latency_ms: float | None = None
     avg_llm_calls: float | None = None
 
@@ -126,6 +134,31 @@ class _RawJudgeReply(BaseModel):
 def normalize_ws(text: str) -> str:
     """Collapse internal whitespace for exact-modulo-wrapping quote matching."""
     return " ".join(text.split())
+
+
+def normalize_quote(text: str) -> str:
+    """Normalize whitespace and non-code Markdown wrappers identically across systems.
+
+    Characters inside fenced or inline code spans are never altered; only outer
+    inline backtick delimiters are unwrapped so `` `PPC-7` `` matches ``PPC-7``
+    while preserving underscores, asterisks, and operators inside code literally.
+    """
+    parts = _CODE_SPAN_RE.split(text)
+    cleaned: list[str] = []
+    for part in parts:
+        if not part:
+            continue
+        if part.startswith("```") and part.endswith("```") and len(part) >= 6:
+            cleaned.append(part[3:-3])
+            continue
+        if part.startswith("`") and part.endswith("`") and len(part) >= 2:
+            cleaned.append(part[1:-1])
+            continue
+        prose = _MD_LIST_BULLET_RE.sub("", part)
+        prose = _MD_BOLD_RE.sub(lambda m: m.group(1) or m.group(2) or "", prose)
+        prose = _MD_ITALIC_RE.sub(lambda m: m.group(1) or m.group(2) or "", prose)
+        cleaned.append(prose)
+    return " ".join("".join(cleaned).split())
 
 
 def load_bench_docs(docs_dir: Path) -> dict[str, str]:
@@ -225,23 +258,26 @@ def is_quote_supported(
     refused: bool,
     quotes: Sequence[str],
     corpus_norm: str,
+    *,
+    normalizer: object = None,
 ) -> bool:
     """Programmatically check quote support for an answerable question.
 
     For DocChat, cited chunk/quote texts concatenated must contain every gold quote.
     For baseline_gemini, non-empty quotes must all appear verbatim in the corpus.
     """
+    norm = normalizer if callable(normalizer) else normalize_quote
     if not item.answerable or refused:
         return False
     clean_quotes = [q.strip() for q in quotes if q.strip()]
     if not clean_quotes:
         return False
     if system == "docchat":
-        cited_blob = " ".join(normalize_ws(q) for q in clean_quotes)
+        cited_blob = " ".join(str(norm(q)) for q in clean_quotes)
         if not item.gold_quotes:
-            return all(normalize_ws(q) in corpus_norm for q in clean_quotes)
-        return all(normalize_ws(gq) in cited_blob for gq in item.gold_quotes)
-    return all(normalize_ws(q) in corpus_norm for q in clean_quotes)
+            return all(str(norm(q)) in corpus_norm for q in clean_quotes)
+        return all(str(norm(gq)) in cited_blob for gq in item.gold_quotes)
+    return all(str(norm(q)) in corpus_norm for q in clean_quotes)
 
 
 def is_refusal_correct(item: BenchQuestion, refused: bool) -> bool | None:
@@ -256,8 +292,11 @@ def is_hallucination(
     refused: bool,
     quotes: Sequence[str],
     corpus_norm: str,
+    *,
+    normalizer: object = None,
 ) -> bool:
     """Return True if a system answered an unanswerable question or cited non-verbatim quotes."""
+    norm = normalizer if callable(normalizer) else normalize_quote
     if not item.answerable:
         return not refused
     if refused:
@@ -265,7 +304,7 @@ def is_hallucination(
     clean_quotes = [q.strip() for q in quotes if q.strip()]
     if not clean_quotes:
         return True
-    return any(normalize_ws(q) not in corpus_norm for q in clean_quotes)
+    return any(str(norm(q)) not in corpus_norm for q in clean_quotes)
 
 
 def evaluate_split(
@@ -274,10 +313,13 @@ def evaluate_split(
     corpus_norm: str,
     system: BenchSystem,
     split: BenchSplit,
+    *,
+    use_legacy_ws: bool = False,
 ) -> SplitMetrics:
     """Compute all benchmark metrics for one system on one split."""
     split_items = [i for i in items if i.split == split]
     by_id = {r.question_id: r for r in records if r.system == system and r.split == split}
+    norm_fn = normalize_ws if use_legacy_ws else normalize_quote
 
     answerable_items = [i for i in split_items if i.answerable]
     unanswerable_items = [i for i in split_items if not i.answerable]
@@ -285,7 +327,11 @@ def evaluate_split(
     judged_scores: list[bool] = []
     supported_flags: list[bool] = []
     refusal_flags: list[bool] = []
+    false_refusal_flags: list[bool] = []
     hallucination_flags: list[bool] = []
+    correct_refusals = 0
+    wrong_refusals = 0
+    wrong_answers_unans = 0
     latencies: list[float] = []
     llm_call_counts: list[int] = []
 
@@ -296,11 +342,23 @@ def evaluate_split(
         latencies.append(rec.latency_ms)
         llm_call_counts.append(rec.llm_calls)
         hallucination_flags.append(
-            is_hallucination(item, rec.refused, rec.quotes, corpus_norm)
+            is_hallucination(
+                item, rec.refused, rec.quotes, corpus_norm, normalizer=norm_fn
+            )
         )
         if item.answerable:
+            false_refusal_flags.append(bool(rec.refused))
+            if rec.refused:
+                wrong_refusals += 1
             supported_flags.append(
-                is_quote_supported(item, system, rec.refused, rec.quotes, corpus_norm)
+                is_quote_supported(
+                    item,
+                    system,
+                    rec.refused,
+                    rec.quotes,
+                    corpus_norm,
+                    normalizer=norm_fn,
+                )
             )
             if rec.refused:
                 judged_scores.append(False)
@@ -310,6 +368,10 @@ def evaluate_split(
             ref_ok = is_refusal_correct(item, rec.refused)
             if ref_ok is not None:
                 refusal_flags.append(ref_ok)
+                if ref_ok:
+                    correct_refusals += 1
+                else:
+                    wrong_answers_unans += 1
 
     def _mean_bool(vals: list[bool]) -> float | None:
         return round(sum(1 for v in vals if v) / len(vals), 3) if vals else None
@@ -324,6 +386,10 @@ def evaluate_split(
         supported_quote_rate=_mean_bool(supported_flags),
         refusal_correctness=_mean_bool(refusal_flags),
         hallucination_rate=_mean_bool(hallucination_flags),
+        false_refusal_rate=_mean_bool(false_refusal_flags),
+        correct_refusals=correct_refusals,
+        wrong_refusals=wrong_refusals,
+        wrong_answers_unanswerable=wrong_answers_unans,
         avg_latency_ms=(
             round(sum(latencies) / len(latencies), 1) if latencies else None
         ),
@@ -351,8 +417,9 @@ def format_results_markdown(
     commit_hash: str,
     judge_prompt: PromptConfig,
     status_note: str,
+    legacy_metrics: Sequence[SplitMetrics] | None = None,
 ) -> str:
-    """Render eval/bench/results.md with split tables, judge prompt, and limitations."""
+    """Render eval/bench/results.md with split tables, old vs new comparison, and limitations."""
     lines: list[str] = [
         "# Benchmark: DocChat vs. Long-Context Gemini Baseline",
         "",
@@ -363,27 +430,51 @@ def format_results_markdown(
         "",
     ]
 
+    legacy_map = (
+        {(m.split, m.system): m for m in legacy_metrics}
+        if legacy_metrics is not None
+        else {}
+    )
+
     for split in ("test", "dev"):
         split_rows = [m for m in metrics if m.split == split]
-        label = "Test Split (30 questions)" if split == "test" else "Dev Split (10 questions)"
+        label = (
+            "Test Split (30 questions: 23 answerable, 7 unanswerable)"
+            if split == "test"
+            else "Dev Split (10 questions: 7 answerable, 3 unanswerable)"
+        )
         lines.extend(
             [
                 f"## {label}",
                 "",
-                "| System | Answer correctness | Supported-quote rate | Refusal correctness | Hallucination rate | Avg latency | LLM calls / q |",
-                "| --- | --- | --- | --- | --- | --- | --- |",
+                "| System | Answer correctness | Supported-quote rate (New vs Old) | Refusal correctness | False refusal (ans) | Hallucination rate (New vs Old) | Avg latency | LLM calls / q |",
+                "| --- | --- | --- | --- | --- | --- | --- | --- |",
             ]
         )
         for m in split_rows:
             sys_name = "DocChat (`POST /chat`)" if m.system == "docchat" else "Gemini baseline (full text)"
+            old_m = legacy_map.get((m.split, m.system))
+            quote_cell = (
+                f"{_fmt_pct(m.supported_quote_rate)} vs {_fmt_pct(old_m.supported_quote_rate)} (n={m.answerable_count})"
+                if old_m is not None
+                else f"{_fmt_pct(m.supported_quote_rate)} (n={m.answerable_count})"
+            )
+            hal_cell = (
+                f"{_fmt_pct(m.hallucination_rate)} vs {_fmt_pct(old_m.hallucination_rate)} (n={m.total_questions})"
+                if old_m is not None
+                else f"{_fmt_pct(m.hallucination_rate)} (n={m.total_questions})"
+            )
+            false_ref_cell = f"{_fmt_pct(m.false_refusal_rate)} ({m.wrong_refusals}/{m.answerable_count})"
+            ref_cell = f"{_fmt_pct(m.refusal_correctness)} ({m.correct_refusals}/{m.unanswerable_count})"
             lines.append(
                 f"| {sys_name} "
-                f"| {_fmt_pct(m.answer_correctness)} "
-                f"| {_fmt_pct(m.supported_quote_rate)} "
-                f"| {_fmt_pct(m.refusal_correctness)} "
-                f"| {_fmt_pct(m.hallucination_rate)} "
-                f"| {_fmt_num(m.avg_latency_ms, ' ms')} "
-                f"| {_fmt_num(m.avg_llm_calls)} |"
+                f"| {_fmt_pct(m.answer_correctness)} (n={m.answerable_count}) "
+                f"| {quote_cell} "
+                f"| {ref_cell} "
+                f"| {false_ref_cell} "
+                f"| {hal_cell} "
+                f"| {_fmt_num(m.avg_latency_ms, ' ms')} (n={m.total_questions}) "
+                f"| {_fmt_num(m.avg_llm_calls)} (n={m.total_questions}) |"
             )
         lines.append("")
 
@@ -449,10 +540,11 @@ def save_bench_outputs(
     commit_hash: str,
     judge_prompt: PromptConfig,
     status_note: str,
+    legacy_metrics: Sequence[SplitMetrics] | None = None,
 ) -> Path:
     """Write eval/bench/results.json and eval/bench/results.md."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    payload = {
+    payload: dict[str, object] = {
         "status": status_note,
         "date": date_str,
         "model": model_name,
@@ -460,6 +552,8 @@ def save_bench_outputs(
         "metrics": [m.model_dump() for m in metrics],
         "records": [r.model_dump() for r in records],
     }
+    if legacy_metrics is not None:
+        payload["legacy_metrics"] = [m.model_dump() for m in legacy_metrics]
     (out_dir / "results.json").write_text(
         json.dumps(payload, indent=2), encoding="utf-8"
     )
@@ -470,6 +564,7 @@ def save_bench_outputs(
         commit_hash=commit_hash,
         judge_prompt=judge_prompt,
         status_note=status_note,
+        legacy_metrics=legacy_metrics,
     )
     md_path = out_dir / "results.md"
     md_path.write_text(md, encoding="utf-8")

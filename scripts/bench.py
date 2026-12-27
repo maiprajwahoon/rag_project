@@ -28,6 +28,7 @@ from rag_project.evaluation.bench import (
     judge_bench_answer,
     load_bench_docs,
     load_bench_questions,
+    normalize_quote,
     normalize_ws,
     run_baseline_question,
     save_bench_outputs,
@@ -144,6 +145,11 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Write placeholder 'not yet run' results and README section without calling LLMs.",
     )
+    parser.add_argument(
+        "--rescore",
+        action="store_true",
+        help="Recompute metrics on saved eval/bench/results.json records with 0 LLM calls.",
+    )
     return parser.parse_args()
 
 
@@ -159,10 +165,51 @@ def main() -> int:
     docs = load_bench_docs(_BENCH_DIR / "docs")
     questions: list[BenchQuestion] = load_bench_questions(_BENCH_DIR / "questions.jsonl")
     corpus_prompt = build_corpus_prompt(docs)
-    corpus_norm = normalize_ws("\n".join(docs.values()))
+    corpus_legacy = normalize_ws("\n".join(docs.values()))
+    corpus_norm = normalize_quote("\n".join(docs.values()))
     judge_prompt = load_prompt("bench_judge_v1")
     date_str = datetime.now(UTC).strftime("%Y-%m-%d")
     commit_hash = _git_commit_short()
+
+    if args.rescore:
+        existing_payload = json.loads(
+            (_BENCH_DIR / "results.json").read_text(encoding="utf-8")
+        )
+        all_records = [
+            BenchRunRecord.model_validate(r)
+            for r in existing_payload.get("records", [])
+        ]
+        legacy_metrics = [
+            evaluate_split(
+                questions,
+                all_records,
+                corpus_legacy,
+                sys_name,
+                split,
+                use_legacy_ws=True,
+            )
+            for split in ("test", "dev")
+            for sys_name in ("docchat", "baseline_gemini")
+        ]
+        metrics = [
+            evaluate_split(questions, all_records, corpus_norm, sys_name, split)
+            for split in ("test", "dev")
+            for sys_name in ("docchat", "baseline_gemini")
+        ]
+        md_path = save_bench_outputs(
+            _BENCH_DIR,
+            records=all_records,
+            metrics=metrics,
+            legacy_metrics=legacy_metrics,
+            date_str=str(existing_payload.get("date", date_str)),
+            model_name=str(existing_payload.get("model", args.model)),
+            commit_hash=str(existing_payload.get("commit", commit_hash)),
+            judge_prompt=judge_prompt,
+            status_note=str(existing_payload.get("status", "Rescored (0 LLM calls)")),
+        )
+        update_readme_benchmark(Path("README.md"), md_path.read_text(encoding="utf-8"))
+        print(f"Rescored {len(all_records)} records -> {md_path} and README.md")
+        return 0
 
     runs_cache_path = _CACHE_DIR / "bench_runs.json"
     runs = _load_cached_runs(runs_cache_path)
