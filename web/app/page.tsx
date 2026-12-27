@@ -252,6 +252,7 @@ export default function HomePage() {
                     citation={activeCitation?.citation ?? null}
                     citationIndex={activeCitation?.index ?? null}
                     layoutId={activeCitation?.layoutId}
+                    sessionId={sessionId}
                     onClose={() => setActiveCitation(null)}
                   />
                 </div>

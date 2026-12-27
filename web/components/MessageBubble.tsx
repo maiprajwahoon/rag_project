@@ -468,6 +468,10 @@ export function MessageBubble({
                       />
                       <span className="truncate">
                         [{idx + 1}] {citation.source_path}
+                        {" · "}
+                        {typeof citation.page_number === "number"
+                          ? `Page ${citation.page_number}`
+                          : "page unavailable"}
                         {citation.heading_path
                           ? ` · ${citation.heading_path}`
                           : ""}

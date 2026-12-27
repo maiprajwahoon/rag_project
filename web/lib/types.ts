@@ -50,6 +50,36 @@ export interface Citation {
   heading_path: string;
   text: string;
   score?: number | null;
+  page_number?: number | null;
+  char_start?: number | null;
+  char_end?: number | null;
+}
+
+export interface SourceChunkSpan {
+  chunk_id: string;
+  chunk_index: number;
+  heading_path: string;
+  page_number?: number | null;
+  char_start?: number | null;
+  char_end?: number | null;
+  local_start: number;
+  local_end: number;
+  text: string;
+}
+
+export interface DocumentSourceBlock {
+  key: string;
+  page_number?: number | null;
+  heading_path: string;
+  text: string;
+  chunks: SourceChunkSpan[];
+}
+
+export interface DocumentSourceResponse {
+  doc_id: string;
+  filename: string;
+  has_pages: boolean;
+  blocks: DocumentSourceBlock[];
 }
 
 export interface ChatRequestPayload {

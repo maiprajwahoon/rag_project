@@ -91,6 +91,9 @@ def _citation_payload(
         "heading_path": chunk.heading_path,
         "text": chunk.text,
         "score": score,
+        "page_number": chunk.page_number,
+        "char_start": chunk.char_start,
+        "char_end": chunk.char_end,
     }
 
 

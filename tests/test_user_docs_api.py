@@ -142,6 +142,19 @@ class FakeUserDocStore:
         for cid in to_delete:
             del self.points[cid]
 
+    def session_chunks(
+        self, session_id: str, doc_ids: list[str] | None = None
+    ) -> list[Chunk]:
+        self._maybe_fail()
+        items = [
+            item.chunk
+            for item in self.points.values()
+            if item.payload.get("session_id") == session_id
+            and (doc_ids is None or item.payload.get("doc_id") in doc_ids)
+        ]
+        items.sort(key=lambda c: (c.doc_id or "", c.chunk_index, c.chunk_id))
+        return items
+
 
 class FakeFastAPIStore:
     """Fake searcher for the fastapi_docs workspace."""
@@ -761,3 +774,55 @@ def test_allow_general_fallback_answers_without_docs_and_streams() -> None:
     assert '"refused": false' in raw2
     assert '"search_mode": "general"' in raw2
     assert any("Current local date:" in u for u in seen_users)
+
+
+def test_document_source_endpoint_pages_sections_and_session_isolation() -> None:
+    """GET /documents/{doc_id}/source reconstructs pages/sections with spans and session isolation."""
+    import pymupdf
+
+    client = _make_client(runtime=_make_runtime())
+    headers_a = {"X-Session-Id": str(uuid.uuid4())}
+    headers_b = {"X-Session-Id": str(uuid.uuid4())}
+
+    pdf_doc = pymupdf.open()
+    p1 = pdf_doc.new_page()
+    p1.insert_text((72, 72), "Quarterly Operating Report\n\nRevenue reached 14 million dollars in Q2.")
+    p2 = pdf_doc.new_page()
+    p2.insert_text((72, 72), "Customer Retention\n\nNet dollar retention held steady at 118 percent.")
+    pdf_bytes = pdf_doc.tobytes()
+    pdf_doc.close()
+
+    r_pdf = client.post(
+        "/documents",
+        headers=headers_a,
+        files={"file": ("report.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert r_pdf.status_code == 200
+    pdf_id = r_pdf.json()["doc_id"]
+
+    r_txt = client.post(
+        "/documents",
+        headers=headers_a,
+        files={"file": ("notes.txt", b"Plain text notes without page boundaries.", "text/plain")},
+    )
+    assert r_txt.status_code == 200
+    txt_id = r_txt.json()["doc_id"]
+
+    src_pdf = client.get(f"/documents/{pdf_id}/source", headers=headers_a)
+    assert src_pdf.status_code == 200
+    body_pdf = src_pdf.json()
+    assert body_pdf["has_pages"] is True
+    assert [b["page_number"] for b in body_pdf["blocks"]] == [1, 2]
+    first_block = body_pdf["blocks"][0]
+    first_span = first_block["chunks"][0]
+    assert first_block["text"][first_span["local_start"] : first_span["local_end"]] == first_span["text"]
+
+    src_txt = client.get(f"/documents/{txt_id}/source", headers=headers_a)
+    assert src_txt.status_code == 200
+    body_txt = src_txt.json()
+    assert body_txt["has_pages"] is False
+    assert body_txt["blocks"][0]["page_number"] is None
+
+    # Another session cannot read session A's source document.
+    forbidden = client.get(f"/documents/{pdf_id}/source", headers=headers_b)
+    assert forbidden.status_code == 404

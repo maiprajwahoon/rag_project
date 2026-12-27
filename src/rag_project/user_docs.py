@@ -34,8 +34,11 @@ from rag_project.api_models import (
     ChatRequest,
     ChatResponse,
     DocumentIndexingStatus,
+    DocumentSourceBlock,
+    DocumentSourceResponse,
     DocumentSummary,
     IndexingStatusResponse,
+    SourceChunkSpan,
     UploadResponse,
 )
 from rag_project.cache import (
@@ -85,6 +88,8 @@ _CHAT_RATE_LIMIT = 20
 _CHAT_WINDOW_SECONDS = 60
 _UPLOAD_RATE_LIMIT = 10
 _UPLOAD_WINDOW_SECONDS = 3600
+_READ_RATE_LIMIT = 60
+_READ_WINDOW_SECONDS = 60
 _UPLOADS_TOP_K = 10
 
 _H1_PATTERN = re.compile(r"^#\s+(.+)$", re.MULTILINE)
@@ -869,6 +874,162 @@ def get_document_status(
     )
 
 
+def _stitch_chunks_into_block(
+    key: str,
+    page_number: int | None,
+    heading_path: str,
+    chunks: list[Chunk],
+) -> DocumentSourceBlock:
+    """Reconstruct ordered page/section text and local highlight spans for chunks."""
+    parts: list[str] = []
+    spans: list[SourceChunkSpan] = []
+    cursor_text = ""
+    prev_end: int | None = None
+
+    for chunk in chunks:
+        text = chunk.text
+        overlap_len = 0
+        if (
+            prev_end is not None
+            and chunk.char_start is not None
+            and chunk.char_start < prev_end
+            and cursor_text
+        ):
+            candidate_overlap = prev_end - chunk.char_start
+            if 0 < candidate_overlap <= len(text) and cursor_text.endswith(
+                text[:candidate_overlap]
+            ):
+                overlap_len = candidate_overlap
+
+        if overlap_len > 0:
+            local_start = len(cursor_text) - overlap_len
+            addition = text[overlap_len:]
+            cursor_text += addition
+            parts.append(addition)
+            local_end = local_start + len(text)
+        else:
+            if parts:
+                cursor_text += "\n\n"
+                parts.append("\n\n")
+            local_start = len(cursor_text)
+            cursor_text += text
+            parts.append(text)
+            local_end = local_start + len(text)
+
+        prev_end = chunk.char_end
+        spans.append(
+            SourceChunkSpan(
+                chunk_id=chunk.chunk_id,
+                chunk_index=chunk.chunk_index,
+                heading_path=chunk.heading_path,
+                page_number=chunk.page_number,
+                char_start=chunk.char_start,
+                char_end=chunk.char_end,
+                local_start=local_start,
+                local_end=local_end,
+                text=text,
+            )
+        )
+
+    return DocumentSourceBlock(
+        key=key,
+        page_number=page_number,
+        heading_path=heading_path,
+        text="".join(parts),
+        chunks=spans,
+    )
+
+
+def _build_document_source(
+    doc_id: str,
+    filename: str,
+    chunks: list[Chunk],
+) -> DocumentSourceResponse:
+    """Group a document's ordered chunks into pages (for PDFs) or sections."""
+    ordered = sorted(chunks, key=lambda c: (c.chunk_index, c.chunk_id))
+    has_pages = any(c.page_number is not None for c in ordered)
+    blocks: list[DocumentSourceBlock] = []
+    current_key: str | None = None
+    current_page: int | None = None
+    current_heading = ""
+    current_group: list[Chunk] = []
+
+    for chunk in ordered:
+        key = (
+            f"page:{chunk.page_number}"
+            if chunk.page_number is not None
+            else f"sec:{chunk.heading_path or 'body'}"
+        )
+        if current_key is not None and key != current_key and current_group:
+            blocks.append(
+                _stitch_chunks_into_block(
+                    current_key, current_page, current_heading, current_group
+                )
+            )
+            current_group = []
+        if not current_group:
+            current_key = key
+            current_page = chunk.page_number
+            current_heading = chunk.heading_path
+        current_group.append(chunk)
+
+    if current_group and current_key is not None:
+        blocks.append(
+            _stitch_chunks_into_block(
+                current_key, current_page, current_heading, current_group
+            )
+        )
+
+    return DocumentSourceResponse(
+        doc_id=doc_id,
+        filename=filename,
+        has_pages=has_pages,
+        blocks=blocks,
+    )
+
+
+@router.get("/documents/{doc_id}/source", response_model=DocumentSourceResponse)
+def get_document_source(
+    doc_id: str,
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+) -> DocumentSourceResponse:
+    """Return reconstructed pages/sections and chunk spans for source tracing."""
+    retry_after = limiter.check_and_record(
+        "read", session_id, _READ_RATE_LIMIT, _READ_WINDOW_SECONDS
+    )
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many source requests. Try again shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    try:
+        docs = runtime.user_store.list_documents(session_id)
+        doc_meta = next((d for d in docs if str(d.get("doc_id")) == doc_id), None)
+        if doc_meta is None:
+            raise HTTPException(status_code=404, detail="Document not found")
+        session_chunks_fn = getattr(runtime.user_store, "session_chunks", None)
+        chunks: list[Chunk] = (
+            list(session_chunks_fn(session_id, [doc_id]))
+            if callable(session_chunks_fn)
+            else []
+        )
+    except HTTPException:
+        raise
+    except ResponseHandlingException as exc:
+        logger.error("vector store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+
+    if not chunks:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    filename = str(doc_meta.get("filename") or chunks[0].source_path)
+    return _build_document_source(doc_id, filename, chunks)
+
+
 @router.delete("/documents/{doc_id}")
 def delete_session_document(
     doc_id: str,
@@ -1180,6 +1341,9 @@ def chat(
                 heading_path=c.heading_path,
                 text=c.text,
                 score=citation_scores.get(c.chunk_id),
+                page_number=c.page_number,
+                char_start=c.char_start,
+                char_end=c.char_end,
             )
             for c in result.citations
         ],

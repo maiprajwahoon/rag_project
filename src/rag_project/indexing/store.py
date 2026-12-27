@@ -54,6 +54,9 @@ def _chunk_id_to_point_id(chunk_id: str) -> str:
 def _payload_to_chunk(payload: dict[str, Any]) -> Chunk:
     """Rebuild a Chunk from a stored Qdrant payload."""
     raw_doc_id = payload.get("doc_id")
+    raw_page = payload.get("page_number")
+    raw_start = payload.get("char_start")
+    raw_end = payload.get("char_end")
     return Chunk(
         chunk_id=str(payload["chunk_id"]),
         source_path=str(payload["source_path"]),
@@ -64,6 +67,9 @@ def _payload_to_chunk(payload: dict[str, Any]) -> Chunk:
         text=str(payload["text"]),
         token_count=int(payload["token_count"]),
         doc_id=str(raw_doc_id) if raw_doc_id is not None else None,
+        page_number=int(raw_page) if raw_page is not None else None,
+        char_start=int(raw_start) if raw_start is not None else None,
+        char_end=int(raw_end) if raw_end is not None else None,
     )
 
 
@@ -164,6 +170,12 @@ class QdrantStore:
             }
             if chunk.doc_id is not None:
                 payload["doc_id"] = chunk.doc_id
+            if chunk.page_number is not None:
+                payload["page_number"] = chunk.page_number
+            if chunk.char_start is not None:
+                payload["char_start"] = chunk.char_start
+            if chunk.char_end is not None:
+                payload["char_end"] = chunk.char_end
             if extra_payload:
                 payload.update(extra_payload)
             points.append(

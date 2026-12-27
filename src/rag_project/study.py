@@ -91,6 +91,9 @@ def _to_citation_out(chunk: Chunk) -> StudyCitationOut:
         source_path=chunk.source_path,
         heading_path=chunk.heading_path,
         text=chunk.text,
+        page_number=chunk.page_number,
+        char_start=chunk.char_start,
+        char_end=chunk.char_end,
     )
 
 

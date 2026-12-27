@@ -79,3 +79,15 @@ class Chunk(BaseModel):
         default=None,
         description="Optional unique document identifier (e.g. uuid4 hex for uploads).",
     )
+    page_number: int | None = Field(
+        default=None,
+        description="1-based PDF page number when extracted from a paged document, else None.",
+    )
+    char_start: int | None = Field(
+        default=None,
+        description="0-based inclusive start character offset within the extracted document text.",
+    )
+    char_end: int | None = Field(
+        default=None,
+        description="0-based exclusive end character offset within the extracted document text.",
+    )

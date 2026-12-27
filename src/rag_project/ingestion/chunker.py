@@ -536,6 +536,44 @@ def _postprocess_section_chunks(
     return [c for c in result if c.strip() and not _is_dropped_chunk(c)]
 
 
+def _extract_pdf_page_number(source_path: str, heading_path: str) -> int | None:
+    """Return 1-based page number from PDF 'Page N' heading provenance, else None."""
+    if not source_path.lower().endswith(".pdf"):
+        return None
+    match = re.match(r"^Page\s+(\d+)(?:\s*>|$)", heading_path.strip())
+    return int(match.group(1)) if match else None
+
+
+def _locate_chunk_span(
+    doc_text: str, chunk_text: str, cursor: int
+) -> tuple[int | None, int | None, int]:
+    """Locate approximate 0-based [char_start, char_end) of chunk_text in doc_text."""
+    if not doc_text or not chunk_text:
+        return None, None, cursor
+    exact = doc_text.find(chunk_text, cursor)
+    if exact != -1:
+        return exact, exact + len(chunk_text), exact + 1
+
+    # Handle overlap or fenced code splits by anchoring on substantive lines.
+    lines = [
+        line
+        for line in chunk_text.splitlines()
+        if line.strip() and not line.strip().startswith(("```", "~~~"))
+    ]
+    if not lines:
+        return None, None, cursor
+    first_pos = doc_text.find(lines[0], cursor)
+    if first_pos == -1:
+        first_pos = doc_text.find(lines[0])
+    if first_pos == -1:
+        return None, None, cursor
+    last_line = lines[-1]
+    last_pos = doc_text.find(last_line, first_pos)
+    if last_pos == -1:
+        return first_pos, first_pos + len(lines[0]), first_pos + 1
+    return first_pos, last_pos + len(last_line), first_pos + 1
+
+
 def chunk_documents(
     docs: Sequence[Document],
     max_tokens: int = 450,
@@ -569,6 +607,7 @@ def chunk_documents(
         id_prefix = doc.doc_id if doc.doc_id is not None else source_path
         sections = _split_document_by_headings(doc.text)
         chunk_index = 0
+        span_cursor = 0
 
         for heading_path, anchor, section_text in sections:
             sec_tokens = count_tokens(section_text)
@@ -581,10 +620,14 @@ def chunk_documents(
             chunk_texts = _postprocess_section_chunks(
                 raw_chunk_texts, max_tokens, min_tokens
             )
+            page_number = _extract_pdf_page_number(source_path, heading_path)
 
             for text in chunk_texts:
                 token_count = count_tokens(text)
                 chunk_id = f"{id_prefix}::{chunk_index:04d}"
+                char_start, char_end, span_cursor = _locate_chunk_span(
+                    doc.text, text, span_cursor
+                )
                 all_chunks.append(
                     Chunk(
                         chunk_id=chunk_id,
@@ -596,6 +639,9 @@ def chunk_documents(
                         token_count=token_count,
                         anchor=anchor,
                         doc_id=doc.doc_id,
+                        page_number=page_number,
+                        char_start=char_start,
+                        char_end=char_end,
                     )
                 )
                 chunk_index += 1

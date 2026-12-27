@@ -376,3 +376,39 @@ def test_large_code_block_splits_into_balanced_chunks() -> None:
         assert fence_count % 2 == 0, (
             f"Chunk {chunk.chunk_id} has unbalanced fences ({fence_count}):\n{chunk.text!r}"
         )
+
+
+def test_chunk_documents_records_pdf_page_numbers_and_char_offsets() -> None:
+    """PDF chunks get exact page_number and char spans; unpaged formats stay None."""
+    pdf_doc = Document(
+        source_path="notes.pdf",
+        title="Notes",
+        text=(
+            "## Page 1\n\nFirst page overview explains widgets.\n\n"
+            "## Page 2\n\n### Pricing\n\nEnterprise tier costs 420 USD per year."
+        ),
+        doc_id="a" * 32,
+    )
+    md_doc = Document(
+        source_path="readme.md",
+        title="Readme",
+        text="# Overview\n\n## Page 9\n\nMarkdown files never guess PDF page numbers.",
+        doc_id="b" * 32,
+    )
+
+    pdf_chunks = chunk_documents([pdf_doc], max_tokens=200, min_tokens=5)
+    assert len(pdf_chunks) == 2
+    assert pdf_chunks[0].page_number == 1
+    assert pdf_chunks[1].page_number == 2
+    for chunk in pdf_chunks:
+        assert chunk.char_start is not None
+        assert chunk.char_end is not None
+        assert chunk.char_end > chunk.char_start
+        assert chunk.text in pdf_doc.text[chunk.char_start : chunk.char_end]
+
+    md_chunks = chunk_documents([md_doc], max_tokens=200, min_tokens=5)
+    assert md_chunks
+    for chunk in md_chunks:
+        assert chunk.page_number is None
+        assert chunk.char_start is not None
+        assert chunk.char_end is not None

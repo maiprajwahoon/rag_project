@@ -5,6 +5,7 @@ import type {
   ChatUiError,
   Citation,
   ClaimVerification,
+  DocumentSourceResponse,
   DocumentSummary,
   HealthResponse,
   IndexingStatusResponse,
@@ -639,6 +640,23 @@ export async function generateStudyQuiz(
     baseUrl: options?.baseUrl,
     fetcher: options?.fetcher,
   });
+}
+
+export async function fetchDocumentSource(
+  sessionId: string,
+  docId: string,
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<DocumentSourceResponse> {
+  return requestJson<DocumentSourceResponse>(
+    `/documents/${encodeURIComponent(docId)}/source`,
+    {
+      method: "GET",
+      sessionId,
+      signal: options?.signal,
+      baseUrl: options?.baseUrl,
+      fetcher: options?.fetcher,
+    }
+  );
 }
 
 export async function generateStudyFlashcards(

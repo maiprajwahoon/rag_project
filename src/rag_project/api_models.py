@@ -85,6 +85,42 @@ class ChatCitationOut(BaseModel):
     heading_path: str
     text: str
     score: float | None = None
+    page_number: int | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+
+
+class SourceChunkSpan(BaseModel):
+    """A chunk positioned inside its reconstructed page or section text."""
+
+    chunk_id: str
+    chunk_index: int
+    heading_path: str
+    page_number: int | None = None
+    char_start: int | None = None
+    char_end: int | None = None
+    local_start: int
+    local_end: int
+    text: str
+
+
+class DocumentSourceBlock(BaseModel):
+    """One logical page (for PDFs) or section (for unpaged files) of a source doc."""
+
+    key: str
+    page_number: int | None = None
+    heading_path: str
+    text: str
+    chunks: list[SourceChunkSpan] = Field(default_factory=list)
+
+
+class DocumentSourceResponse(BaseModel):
+    """Full source view payload for 'Open source' passage highlighting."""
+
+    doc_id: str
+    filename: str
+    has_pages: bool
+    blocks: list[DocumentSourceBlock] = Field(default_factory=list)
 
 
 class ChatRequest(BaseModel):

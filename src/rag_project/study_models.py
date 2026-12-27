@@ -14,6 +14,9 @@ class StudyCitationOut(BaseModel):
     source_path: str
     heading_path: str
     text: str
+    page_number: int | None = None
+    char_start: int | None = None
+    char_end: int | None = None
 
 
 class StudyPointOut(BaseModel):
