@@ -10,7 +10,6 @@ import {
   PanelLeftOpen,
   Pencil,
   Plus,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -34,11 +33,13 @@ import type {
 
 import { DocumentsPanel } from "./DocumentsPanel";
 import { HealthBadge } from "./HealthBadge";
+import { PixelCatLogo } from "./PixelCatLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  onGoHome?: () => void;
   conversations: Conversation[];
   activeConversationId: string | null;
   workspace: SidebarWorkspace;
@@ -67,6 +68,7 @@ interface SidebarProps {
 export function Sidebar({
   mobileOpen,
   onCloseMobile,
+  onGoHome,
   conversations,
   activeConversationId,
   workspace,
@@ -112,17 +114,32 @@ export function Sidebar({
         className="flex items-center justify-between border-b px-4 py-3.5"
         style={{ borderColor: "var(--border-hairline)" }}
       >
-        <div className="flex items-center gap-2.5">
-          <span className="accent-gradient inline-flex h-7 w-7 items-center justify-center rounded-xl text-white shadow-xs">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => {
+            onGoHome?.();
+            onCloseMobile();
+          }}
+          title="Back to Meow Doc landing"
+          className="flex items-center gap-2.5 rounded-xl px-1 py-1 text-left transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
+          <span
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow-xs"
+            style={{
+              backgroundColor: "var(--bg-video-paper)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <PixelCatLogo className="h-4 w-4" />
           </span>
           <span
-            className="text-sm font-semibold tracking-tight"
+            className="font-pixel text-xs font-bold uppercase tracking-wide"
             style={{ color: "var(--text-primary)" }}
           >
             {APP_NAME}
           </span>
-        </div>
+        </button>
 
         {isMobile ? (
           <button

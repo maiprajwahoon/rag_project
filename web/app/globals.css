@@ -24,6 +24,7 @@
   --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.1), 0 24px 60px rgba(15, 23, 42, 0.08);
   --scrollbar-thumb: rgba(24, 24, 27, 0.18);
   --scrollbar-thumb-hover: rgba(24, 24, 27, 0.32);
+  --bg-video-paper: #edefec;
 }
 
 .dark {
@@ -44,6 +45,7 @@
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45), 0 28px 72px rgba(0, 0, 0, 0.4);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+  --bg-video-paper: #121413;
 }
 
 @theme inline {
@@ -51,6 +53,11 @@
   --color-foreground: var(--text-primary);
   --font-sans: var(--font-ui-sans);
   --font-mono: var(--font-ui-mono);
+  --font-pixel: var(--font-pixel-display);
+}
+
+.font-pixel {
+  font-family: var(--font-pixel-display), var(--font-ui-mono), ui-monospace, monospace;
 }
 
 html,

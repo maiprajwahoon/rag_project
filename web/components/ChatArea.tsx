@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Sparkles, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Square } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -28,6 +28,7 @@ import type {
 } from "@/lib/types";
 
 import { MessageBubble } from "./MessageBubble";
+import { PixelCatLogo } from "./PixelCatLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface ChatAreaProps {
@@ -270,20 +271,25 @@ export function ChatArea({
               />
 
               <div
-                className="accent-gradient relative flex h-14 w-14 items-center justify-center rounded-2xl text-white"
-                style={{ boxShadow: "var(--shadow-md)" }}
+                className="relative flex h-14 w-14 items-center justify-center rounded-2xl border"
+                style={{
+                  backgroundColor: "var(--bg-video-paper)",
+                  borderColor: "var(--border-hairline)",
+                  color: "var(--text-primary)",
+                  boxShadow: "var(--shadow-md)",
+                }}
               >
-                <Sparkles className="h-6 w-6" aria-hidden="true" />
+                <PixelCatLogo className="h-7 w-7" />
               </div>
 
               <h2
-                className="relative mt-5 text-3xl font-semibold tracking-[-0.03em]"
+                className="font-pixel relative mt-5 text-3xl font-bold uppercase tracking-tight"
                 style={{ color: "var(--text-primary)" }}
               >
                 {APP_NAME}
               </h2>
               <p
-                className="relative mt-2.5 max-w-md text-sm leading-relaxed"
+                className="relative mt-2.5 max-w-md font-mono text-xs leading-relaxed sm:text-sm"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {workspace === "uploads"

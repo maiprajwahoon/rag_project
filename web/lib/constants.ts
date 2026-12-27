@@ -1,6 +1,6 @@
 import type { Workspace } from "./types";
 
-export const APP_NAME = "DocChat";
+export const APP_NAME = "Meow Doc";
 
 export const SESSION_STORAGE_KEY = "docchat.session_id";
 export const CONVERSATIONS_STORAGE_KEY = "docchat.conversations";
