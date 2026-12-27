@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 
 import * as apiModule from "@/lib/api";
 import { streamChat, type StreamChatEvent } from "@/lib/api";
+import { MessageBubble } from "@/components/MessageBubble";
 import { useChat } from "@/hooks/useChat";
 import { useDocuments } from "@/hooks/useDocuments";
 import type { Conversation, StoredMessage } from "@/lib/types";
@@ -119,6 +120,8 @@ describe("Streaming SSE client and background indexing", () => {
 
       const lastMsg = updates[updates.length - 1];
       expect(lastMsg?.isStreaming).toBe(false);
+      expect(lastMsg?.isVerifying).toBe(false);
+      expect(lastMsg?.aborted).toBe(true);
       expect(lastMsg?.error).toBeUndefined();
       expect(result.current.isSending).toBe(false);
     } finally {
@@ -206,5 +209,66 @@ describe("Streaming SSE client and background indexing", () => {
       vi.useRealTimers();
       vi.stubGlobal("fetch", originalFetch);
     }
+  });
+
+  it("shows verifying indicator, flags unsupported claims, and marks stopped answers unverified", () => {
+    const { rerender } = render(
+      <MessageBubble
+        message={{
+          id: "m1",
+          role: "assistant",
+          content: "Draft text",
+          isStreaming: false,
+          isVerifying: true,
+          createdAt: "2026-12-27T00:00:00Z",
+        }}
+        animateReveal={false}
+        onSelectCitation={() => {}}
+      />
+    );
+    expect(screen.getByText(/Verifying claims/i)).toBeInTheDocument();
+
+    rerender(
+      <MessageBubble
+        message={{
+          id: "m1",
+          role: "assistant",
+          content: "Supported sentence. Invented unsupported figure 99%.",
+          isStreaming: false,
+          isVerifying: false,
+          groundednessScore: 0.5,
+          claims: [
+            { sentence: "Supported sentence.", score: 0.9, supported: true },
+            {
+              sentence: "Invented unsupported figure 99%.",
+              score: 0.1,
+              supported: false,
+            },
+          ],
+          createdAt: "2026-12-27T00:00:00Z",
+        }}
+        animateReveal={false}
+        onSelectCitation={() => {}}
+      />
+    );
+    expect(screen.getByText(/50% grounded · 1 unsupported/i)).toBeInTheDocument();
+    expect(screen.getByText("Invented unsupported figure 99%.")).toBeInTheDocument();
+    expect(screen.getByText(/Unsupported \(10%\)/i)).toBeInTheDocument();
+
+    rerender(
+      <MessageBubble
+        message={{
+          id: "m2",
+          role: "assistant",
+          content: "Partial text before cancel",
+          isStreaming: false,
+          aborted: true,
+          createdAt: "2026-12-27T00:00:00Z",
+        }}
+        animateReveal={false}
+        onSelectCitation={() => {}}
+      />
+    );
+    expect(screen.getByText(/Stopped · unverified/i)).toBeInTheDocument();
   });
 });

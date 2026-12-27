@@ -246,6 +246,10 @@ def stream_rag_events(
         )
         attempts = 1
 
+    yield format_sse(
+        "status",
+        {"stage": "verifying", "message": "Verifying claims..."},
+    )
     with timed_stage("verify", {"citations": len(cited_chunks)}) as rec_v:
         report = compute_groundedness(final_answer, cited_chunks)
         rec_v({"score": report.score})

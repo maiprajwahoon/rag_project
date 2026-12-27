@@ -78,6 +78,8 @@ export function useChat({
       updateMessage(active.convId, active.msgId, (m) => ({
         ...m,
         isStreaming: false,
+        isVerifying: false,
+        aborted: true,
         streamStatus: undefined,
       }));
     }
@@ -209,6 +211,7 @@ export function useChat({
               if (ev.stage === "generating") setThinkingPhase("writing");
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
+                isVerifying: ev.stage === "verifying" ? true : m.isVerifying,
                 streamStatus: ev.message,
               }));
             } else if (ev.type === "token") {
@@ -227,6 +230,7 @@ export function useChat({
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 citations: ev.citations,
+                isVerifying: true,
               }));
             } else if (ev.type === "replace") {
               updateMessage(convId, assistantId, (m) => ({
@@ -235,11 +239,13 @@ export function useChat({
                 refused: ev.refused,
                 refusalReason: ev.refusal_reason,
                 citations: ev.citations,
+                isVerifying: !ev.refused && ev.citations.length > 0,
                 streamStatus: undefined,
               }));
             } else if (ev.type === "verify") {
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
+                isVerifying: false,
                 groundednessScore: ev.groundedness_score,
                 claims: ev.claims,
               }));
@@ -247,6 +253,7 @@ export function useChat({
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 isStreaming: false,
+                isVerifying: false,
                 streamStatus: undefined,
                 refused: ev.refused,
                 refusalReason: ev.refusal_reason,
@@ -259,6 +266,7 @@ export function useChat({
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 isStreaming: false,
+                isVerifying: false,
                 streamStatus: undefined,
                 error: apiErr.toChatUiError(),
               }));
@@ -266,13 +274,17 @@ export function useChat({
           },
         });
         updateMessage(convId, assistantId, (m) =>
-          m.isStreaming ? { ...m, isStreaming: false, streamStatus: undefined } : m
+          m.isStreaming || m.isVerifying
+            ? { ...m, isStreaming: false, isVerifying: false, streamStatus: undefined }
+            : m
         );
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           updateMessage(convId, assistantId, (m) => ({
             ...m,
             isStreaming: false,
+            isVerifying: false,
+            aborted: true,
             streamStatus: undefined,
           }));
           return;

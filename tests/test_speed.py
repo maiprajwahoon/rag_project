@@ -262,9 +262,19 @@ def test_sse_stream_event_order_valid_citations() -> None:
     assert resp.status_code == 200
     events = _parse_sse(resp.text)
     names = [name for name, _ in events]
-    assert names == ["status", "status", "token", "token", "citations", "verify", "done"]
+    assert names == [
+        "status",
+        "status",
+        "token",
+        "token",
+        "citations",
+        "status",
+        "verify",
+        "done",
+    ]
     assert events[4][1]["citations"][0]["chunk_id"] == "doc1::0000"
-    assert events[6][1]["refused"] is False
+    assert events[5][1]["stage"] == "verifying"
+    assert events[7][1]["refused"] is False
 
 
 def test_sse_stream_invalid_citation_emits_replace_event() -> None:

@@ -364,6 +364,11 @@ export function MessageBubble({
   }
 
   const citations = message.citations ?? [];
+  const unsupportedClaims = (message.claims ?? []).filter((c) => !c.supported);
+  const hasUnsupported = unsupportedClaims.length > 0;
+  const lowGroundedness =
+    typeof message.groundednessScore === "number" &&
+    (hasUnsupported || message.groundednessScore < 0.7);
 
   return (
     <motion.div
@@ -473,6 +478,29 @@ export function MessageBubble({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {message.isVerifying && typeof message.groundednessScore !== "number" && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--border-hairline)",
+                    }}
+                  >
+                    <ShieldCheck className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                    <span>Verifying claims...</span>
+                  </span>
+                )}
+                {message.aborted && typeof message.groundednessScore !== "number" && (
+                  <span
+                    role="status"
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                  >
+                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                    <span>Stopped · unverified</span>
+                  </span>
+                )}
                 {typeof message.groundednessScore === "number" && (
                   <motion.button
                     type="button"
@@ -485,15 +513,32 @@ export function MessageBubble({
                         setShowClaims((prev) => !prev);
                       }
                     }}
-                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                    style={{
-                      backgroundColor: "var(--bg-elevated)",
-                      borderColor: "var(--border-hairline)",
-                    }}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      lowGroundedness
+                        ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                        : "text-emerald-600 dark:text-emerald-400"
+                    }`}
+                    style={
+                      lowGroundedness
+                        ? undefined
+                        : {
+                            backgroundColor: "var(--bg-elevated)",
+                            borderColor: "var(--border-hairline)",
+                          }
+                    }
                     title="Share of answer claims lexically verified in cited chunks"
                   >
-                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                    <span>{Math.round(message.groundednessScore * 100)}% grounded</span>
+                    {lowGroundedness ? (
+                      <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>
+                      {Math.round(message.groundednessScore * 100)}% grounded
+                      {hasUnsupported
+                        ? ` · ${unsupportedClaims.length} unsupported`
+                        : ""}
+                    </span>
                   </motion.button>
                 )}
                 {message.searchMode === "exhaustive" && (
@@ -551,8 +596,11 @@ export function MessageBubble({
         </AnimatePresence>
 
         <AnimatePresence>
-          {showClaims && message.claims && message.claims.length > 0 && (
+          {(showClaims || hasUnsupported) &&
+            message.claims &&
+            message.claims.length > 0 && (
             <motion.ul
+              aria-label="Claim verification details"
               initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
@@ -560,21 +608,38 @@ export function MessageBubble({
               className="space-y-1.5 overflow-hidden border-t pt-2.5 text-xs"
               style={{ borderColor: "var(--border-hairline)" }}
             >
-              {message.claims.map((claim, cIdx) => (
+              {(showClaims ? message.claims : unsupportedClaims).map((claim, cIdx) => (
                 <li
                   key={cIdx}
-                  className="flex items-start justify-between gap-2 rounded-lg px-2 py-1"
-                  style={{ backgroundColor: "var(--bg-elevated)" }}
+                  className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                    claim.supported
+                      ? "border-transparent"
+                      : "border-amber-500/30 bg-amber-500/10"
+                  }`}
+                  style={
+                    claim.supported
+                      ? { backgroundColor: "var(--bg-elevated)" }
+                      : undefined
+                  }
                 >
-                  <span style={{ color: "var(--text-secondary)" }}>
+                  <span
+                    style={{
+                      color: claim.supported
+                        ? "var(--text-secondary)"
+                        : "var(--text-primary)",
+                    }}
+                  >
                     {claim.sentence}
                   </span>
                   <span
                     className={`shrink-0 font-semibold ${
-                      claim.supported ? "text-emerald-500" : "text-amber-500"
+                      claim.supported
+                        ? "text-emerald-500"
+                        : "text-amber-600 dark:text-amber-400"
                     }`}
                   >
-                    {claim.supported ? "Verified" : "Weak"} ({Math.round(claim.score * 100)}%)
+                    {claim.supported ? "Verified" : "Unsupported"} (
+                    {Math.round(claim.score * 100)}%)
                   </span>
                 </li>
               ))}

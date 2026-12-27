@@ -112,6 +112,8 @@ export interface StoredMessage {
   claims?: ClaimVerification[];
   searchMode?: string;
   isStreaming?: boolean;
+  isVerifying?: boolean;
+  aborted?: boolean;
   streamStatus?: string;
   error?: ChatUiError;
   createdAt: string;
