@@ -10,12 +10,17 @@ from rag_project.ingestion.models import Chunk
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+_CITATION_MARKER_RE = re.compile(
+    r"\[[a-zA-Z0-9_.:/\-]+(?:\s*,\s*[a-zA-Z0-9_.:/\-]+)*\]"
+)
 
 _STOPWORDS = frozenset(
     {
         "a",
+        "about",
         "an",
         "and",
+        "answer",
         "are",
         "as",
         "at",
@@ -25,32 +30,55 @@ _STOPWORDS = frozenset(
         "being",
         "by",
         "can",
+        "contain",
+        "contains",
         "could",
+        "cover",
+        "covered",
+        "covers",
         "did",
         "do",
+        "document",
+        "documents",
         "does",
+        "explains",
+        "finding",
+        "first",
         "for",
         "from",
         "had",
         "has",
         "have",
         "in",
+        "include",
+        "including",
         "into",
         "is",
         "it",
         "its",
         "may",
+        "mention",
+        "mentioned",
+        "mentions",
         "more",
         "most",
         "of",
         "on",
         "or",
+        "proper",
         "provided",
+        "question",
+        "questions",
+        "regarding",
         "retrieved",
+        "second",
+        "section",
         "sections",
         "several",
         "should",
+        "shows",
         "such",
+        "text",
         "than",
         "that",
         "the",
@@ -61,6 +89,9 @@ _STOPWORDS = frozenset(
         "they",
         "this",
         "to",
+        "topic",
+        "topics",
+        "uploaded",
         "was",
         "were",
         "which",
@@ -110,15 +141,21 @@ def compute_groundedness(
             score=0.0, verified_claims=0, total_claims=0, citation_scores={}
         )
 
+    cleaned_answer = _CITATION_MARKER_RE.sub("", answer).strip()
+    if not cleaned_answer:
+        return GroundednessReport(
+            score=0.0, verified_claims=0, total_claims=0, citation_scores={}
+        )
+
     chunk_tokens_by_id = {
         c.chunk_id: _content_tokens(f"{c.heading_path}\n{c.text}") for c in citations
     }
     union_tokens: set[str] = set().union(*chunk_tokens_by_id.values())
-    answer_tokens = _content_tokens(answer)
+    answer_tokens = _content_tokens(cleaned_answer)
 
     claims = [
         line.strip(" -*\t")
-        for line in _SENTENCE_SPLIT_RE.split(answer)
+        for line in _SENTENCE_SPLIT_RE.split(cleaned_answer)
         if len(_content_tokens(line)) >= 2
     ]
 

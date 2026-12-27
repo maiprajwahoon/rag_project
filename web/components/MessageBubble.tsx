@@ -46,6 +46,51 @@ interface Segment {
   codeDelay: number;
 }
 
+function formatInlineCitations(
+  text: string,
+  citations: Citation[],
+  isStreaming: boolean
+): string {
+  const indexById = new Map<string, number>();
+  citations.forEach((cit, idx) => {
+    indexById.set(cit.chunk_id, idx + 1);
+  });
+
+  // Replace complete [chunk_id] or [id1, id2] markers with clean numbered markers [1] / [1, 2].
+  let formatted = text.replace(/\[([^\[\]]+)\]/g, (full, inner: string) => {
+    const parts = inner.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length === 0) return full;
+
+    const mappedNums: number[] = [];
+    let looksLikeChunkId = false;
+    for (const part of parts) {
+      const idx = indexById.get(part);
+      if (idx !== undefined) {
+        mappedNums.push(idx);
+        looksLikeChunkId = true;
+      } else if (/^[0-9a-f]{12,}::\d+$/i.test(part) || /^[a-z0-9_.-]+::\d+$/i.test(part)) {
+        looksLikeChunkId = true;
+      }
+    }
+
+    if (mappedNums.length > 0) {
+      const unique = Array.from(new Set(mappedNums));
+      return `[${unique.join(", ")}]`;
+    }
+    if (looksLikeChunkId) {
+      return "";
+    }
+    return full;
+  });
+
+  // While tokens stream in, hide an incomplete trailing "[67ab74..." hex chunk ID until it closes.
+  if (isStreaming) {
+    formatted = formatted.replace(/\[[0-9a-f:,\s-]{8,}$/i, "");
+  }
+
+  return formatted.replace(/[ \t]{2,}/g, " ");
+}
+
 function buildSegments(content: string): { segments: Segment[]; totalWords: number } {
   const parts = content.split(/(```[\s\S]*?```)/g).filter((part) => part.length > 0);
   let wordIndex = 0;
@@ -164,7 +209,16 @@ export function MessageBubble({
     };
   }, [message.content, message.isStreaming]);
 
-  const renderedContent = message.isStreaming ? throttledContent : message.content;
+  const rawDisplayed = message.isStreaming ? throttledContent : message.content;
+  const renderedContent = useMemo(
+    () =>
+      formatInlineCitations(
+        rawDisplayed,
+        message.citations ?? [],
+        Boolean(message.isStreaming)
+      ),
+    [rawDisplayed, message.citations, message.isStreaming]
+  );
 
   const { segments, totalWords } = useMemo(
     () => buildSegments(renderedContent),
@@ -267,7 +321,12 @@ export function MessageBubble({
 
   const handleCopyAnswer = async () => {
     try {
-      await navigator.clipboard.writeText(message.content);
+      const cleanText = formatInlineCitations(
+        message.content,
+        message.citations ?? [],
+        false
+      );
+      await navigator.clipboard.writeText(cleanText);
       setCopiedAnswer(true);
       setTimeout(() => setCopiedAnswer(false), 1800);
     } catch {

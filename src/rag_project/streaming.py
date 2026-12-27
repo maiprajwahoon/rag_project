@@ -21,7 +21,7 @@ from rag_project.tracing import record_stage_metric, timed_stage
 
 REFUSAL_SENTINEL = "[[REFUSED]]"
 
-_BRACKET_CITATION_RE = re.compile(r"(?<!!)\[([^\s\[\]]+)\](?!\()")
+_BRACKET_CITATION_RE = re.compile(r"(?<!!)\[([^\[\]]+)\](?!\()")
 
 
 def format_sse(event: str, data: dict[str, Any]) -> str:
@@ -30,15 +30,19 @@ def format_sse(event: str, data: dict[str, Any]) -> str:
 
 
 def extract_inline_citations(text: str) -> list[str]:
-    """Extract non-numeric inline [chunk_id] markers in order of first appearance."""
+    """Extract non-numeric inline [chunk_id] or [id1, id2] markers in order."""
     found: list[str] = []
     seen: set[str] = set()
     for match in _BRACKET_CITATION_RE.finditer(text):
-        cid = match.group(1).strip()
-        if not cid or cid.isdigit() or cid in seen:
+        inner = match.group(1).strip()
+        if not inner:
             continue
-        seen.add(cid)
-        found.append(cid)
+        for raw_part in inner.split(","):
+            cid = raw_part.strip()
+            if not cid or cid.isdigit() or " " in cid or cid in seen:
+                continue
+            seen.add(cid)
+            found.append(cid)
     return found
 
 

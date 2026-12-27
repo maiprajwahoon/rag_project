@@ -279,3 +279,39 @@ def test_generation_quality_metrics_and_relevance_parser() -> None:
     assert summary.answer_relevance == pytest.approx(1.0)
     assert summary.faithfulness_verifier is not None and summary.faithfulness_verifier > 0.5
     assert summary.avg_llm_calls == pytest.approx(1.0)
+
+
+def test_verifier_strips_inline_hex_citations_and_grouped_stream_ids() -> None:
+    from rag_project.generation.verifier import compute_groundedness
+    from rag_project.streaming import (
+        extract_inline_citations,
+        validate_streamed_citations,
+    )
+
+    cid1 = "67ab7429fa304ad0bc261e1706d11327::0001"
+    cid2 = "67ab7429fa304ad0bc261e1706d11327::0003"
+    extracted = extract_inline_citations(
+        f"Artists reveal political sentiments [{cid1}]. Covers VARC and Quant [{cid1}, {cid2}]."
+    )
+    assert extracted == [cid1, cid2]
+    ok, valid_ids = validate_streamed_citations(f"Summary [{cid1}, {cid2}].", {cid1, cid2})
+    assert ok is True
+    assert valid_ids == [cid1, cid2]
+
+    c1 = _chunk(
+        cid1,
+        "paper.pdf",
+        "Rearrange sentences 1 2 3 4 into a coherent paragraph about artists making political sentiments known.",
+    )
+    c2 = _chunk(
+        cid2,
+        "paper.pdf",
+        "VARC reading comprehension passages and Quant arithmetic percentage algebra distance speed time.",
+    )
+    ans = (
+        f"The first question is about finding the sequence of sentences regarding artists making political sentiments known [{cid1}]. "
+        f"The exam covers VARC reading comprehension passages and Quant arithmetic percentage problems [{cid1}, {cid2}]."
+    )
+    report = compute_groundedness(ans, [c1, c2])
+    assert report.score >= 0.75
+    assert report.verified_claims == 2
