@@ -549,6 +549,19 @@ export function MessageBubble({
                     Deep scan
                   </span>
                 )}
+                {message.searchMode === "general" && !message.refused && (
+                  <span
+                    className="rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-secondary)",
+                    }}
+                    title="Answered using general knowledge rather than uploaded documents"
+                  >
+                    General knowledge · not from your documents
+                  </span>
+                )}
                 <motion.button
                   type="button"
                   whileTap={reduced ? undefined : PRESS_TAP}

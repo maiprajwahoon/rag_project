@@ -692,3 +692,47 @@ def test_citation_followup_rewrite_and_neighbor_expansion() -> None:
     )
     expanded = _expand_split_neighbors([c0], [c0, c1])
     assert [c.chunk_id for c in expanded] == ["d::0000", "d::0001"]
+
+
+def test_allow_general_fallback_answers_without_docs_and_streams() -> None:
+    class _GeneralLLM(FakeChatLLM):
+        def complete(self, system: str, user: str) -> str:
+            if "direct" in system.lower() or "general knowledge" in system.lower():
+                return "Hello! Ask me anything about your docs or general topics."
+            return super().complete(system, user)
+
+        def stream_text(self, system: str, user: str):
+            yield "[[GENERAL]]\nHello! Ask me anything."
+
+    client = _make_client(runtime=_make_runtime(llm=_GeneralLLM()))
+    headers = {"X-Session-Id": str(uuid.uuid4())}
+
+    # Strict mode (allow_general=False default) still enforces 409 no_documents
+    assert (
+        client.post("/chat", headers=headers, json={"question": "hi"}).status_code == 409
+    )
+
+    # allow_general=True works even with 0 docs and short "hi"
+    r_gen = client.post(
+        "/chat",
+        headers=headers,
+        json={"question": "hi", "allow_general": True},
+    )
+    assert r_gen.status_code == 200
+    body = r_gen.json()
+    assert body["refused"] is False
+    assert body["search_mode"] == "general"
+    assert body["citations"] == []
+    assert "Hello!" in body["answer"]
+
+    # Streaming general mode strips [[GENERAL]] and sets search_mode="general"
+    r_stream = client.post(
+        "/chat/stream",
+        headers=headers,
+        json={"question": "hi", "allow_general": True},
+    )
+    assert r_stream.status_code == 200
+    raw = r_stream.text
+    assert "[[GENERAL]]" not in raw
+    assert "Hello!" in raw
+    assert '"search_mode": "general"' in raw

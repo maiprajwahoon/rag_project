@@ -155,7 +155,7 @@ export function ChatArea({
 
   const handleSubmit = () => {
     const trimmed = input.trim();
-    if (trimmed.length < 3 || isSending) return;
+    if (trimmed.length < 1 || isSending) return;
     setInput("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -179,8 +179,8 @@ export function ChatArea({
   const messages = conversation?.messages ?? [];
   const examples = EXAMPLE_QUESTIONS[workspace];
   const trimmedLength = input.trim().length;
-  const isTooShort = trimmedLength > 0 && trimmedLength < 3;
-  const isReadyToSend = !isSending && trimmedLength >= 3;
+  const isTooShort = false;
+  const isReadyToSend = !isSending && trimmedLength >= 1;
 
   const thinkingLabel =
     thinkingPhase === "writing"
@@ -587,13 +587,10 @@ export function ChatArea({
             )}
 
             <p
-              className={`text-[11px] ${isTooShort ? "font-medium text-amber-500 dark:text-amber-400" : ""
-                }`}
-              style={isTooShort ? undefined : { color: "var(--text-tertiary)" }}
+              className="text-[11px]"
+              style={{ color: "var(--text-tertiary)" }}
             >
-              {isTooShort
-                ? `Questions must be at least 3 characters (${trimmedLength}/3)`
-                : "Enter to send · Shift+Enter for new line"}
+              Enter to send · Shift+Enter for new line
             </p>
           </div>
         </div>

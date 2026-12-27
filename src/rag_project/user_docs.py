@@ -98,6 +98,11 @@ _REWRITE_SYSTEM = (
     "worked solution, or supporting evidence from the documents. Output only the rewritten question."
 )
 
+_GENERAL_CHAT_SYSTEM = (
+    "You are Meow Doc, a helpful and concise AI assistant. Answer the user's question "
+    "directly from general knowledge without inventing or citing document chunk IDs."
+)
+
 
 class DocumentEmbedder(Protocol):
     """Protocol for embedding both documents and queries."""
@@ -975,11 +980,16 @@ def chat(
             },
         ) as record:
             docs_fp = "fastapi"
+            has_uploads_docs = True
             if request.workspace == "uploads":
                 docs = runtime.user_store.list_documents(session_id)
                 if not docs:
-                    raise HTTPException(status_code=409, detail="no_documents")
-                docs_fp = fingerprint_session_docs(docs)
+                    if not request.allow_general:
+                        raise HTTPException(status_code=409, detail="no_documents")
+                    has_uploads_docs = False
+                    docs_fp = "no_docs"
+                else:
+                    docs_fp = fingerprint_session_docs(docs)
 
             max_rw = get_settings().rewrite_max_words
             rewritten_used = needs_rewrite(
@@ -993,7 +1003,7 @@ def chat(
 
             settings = get_settings()
             prompt_ver = (
-                runtime.uploads_generator._prompt.version
+                f"{runtime.uploads_generator._prompt.version}::gen={request.allow_general}"
                 if request.workspace == "uploads"
                 else runtime.fastapi_generator._prompt.version
             )
@@ -1010,7 +1020,7 @@ def chat(
                     mode=request.mode,
                     settings_fingerprint=settings_cache_fingerprint(settings),
                 )
-                if not request.history or not rewritten_used
+                if not request.history
                 else None
             )
             if ans_cache_key is not None and runtime.answer_cache is not None:
@@ -1024,30 +1034,74 @@ def chat(
             query_embedder = _CachedQueryEmbedder(runtime)
 
             if request.workspace == "uploads":
-                use_exhaustive = request.mode == "exhaustive" or (
-                    request.mode == "auto" and is_exhaustive_query(standalone_question)
-                )
-                session_chunks_fn = getattr(
-                    runtime.user_store, "session_chunks", None
-                )
-                if use_exhaustive and callable(session_chunks_fn):
-                    all_chunks: list[Chunk] = session_chunks_fn(
-                        session_id, request.doc_ids
+                if not has_uploads_docs and request.allow_general:
+                    hist_prefix = (
+                        "Conversation history:\n"
+                        + "\n".join(
+                            f"{m.role.capitalize()}: {m.content[:400]}"
+                            for m in request.history[-4:]
+                        )
+                        + "\n\n"
+                        if request.history
+                        else ""
                     )
-                    if len(all_chunks) > _UPLOADS_TOP_K:
-                        with timed_stage("generate", {"exhaustive": len(all_chunks)}):
-                            t_ex = time.perf_counter()
-                            result = exhaustive_answer(
-                                standalone_question,
-                                all_chunks,
-                                _fast_llm(runtime),
-                                runtime.uploads_generator,
+                    general_ans = runtime.llm.complete(
+                        _GENERAL_CHAT_SYSTEM, f"{hist_prefix}Question: {standalone_question}"
+                    ).strip()
+                    from rag_project.generation.schema import AnswerResult
+
+                    result = AnswerResult(
+                        question=standalone_question,
+                        answer=general_ans,
+                        refused=False,
+                        refusal_reason=None,
+                        attempts=1,
+                        citations=[],
+                        retrieval_scores=[],
+                        search_mode="general",
+                    )
+                else:
+                    use_exhaustive = request.mode == "exhaustive" or (
+                        request.mode == "auto" and is_exhaustive_query(standalone_question)
+                    )
+                    session_chunks_fn = getattr(
+                        runtime.user_store, "session_chunks", None
+                    )
+                    if use_exhaustive and callable(session_chunks_fn):
+                        all_chunks: list[Chunk] = session_chunks_fn(
+                            session_id, request.doc_ids
+                        )
+                        if len(all_chunks) > _UPLOADS_TOP_K:
+                            with timed_stage("generate", {"exhaustive": len(all_chunks)}):
+                                t_ex = time.perf_counter()
+                                result = exhaustive_answer(
+                                    standalone_question,
+                                    all_chunks,
+                                    _fast_llm(runtime),
+                                    runtime.uploads_generator,
+                                )
+                                record_stage_metric(
+                                    "ttft", (time.perf_counter() - t_ex) * 1000.0
+                                )
+                        else:
+                            searcher: ChunkSearcher = _build_uploads_searcher(
+                                runtime,
+                                session_id=session_id,
+                                doc_ids=request.doc_ids,
+                                question=standalone_question,
                             )
-                            record_stage_metric(
-                                "ttft", (time.perf_counter() - t_ex) * 1000.0
+                            service = RagService(
+                                query_embedder,
+                                searcher,
+                                runtime.uploads_generator,
+                                k=_UPLOADS_TOP_K,
+                            )
+                            result = service.ask(standalone_question)
+                            result.search_mode = (
+                                "exhaustive" if request.mode == "exhaustive" else "hybrid"
                             )
                     else:
-                        searcher: ChunkSearcher = _build_uploads_searcher(
+                        searcher = _build_uploads_searcher(
                             runtime,
                             session_id=session_id,
                             doc_ids=request.doc_ids,
@@ -1060,24 +1114,28 @@ def chat(
                             k=_UPLOADS_TOP_K,
                         )
                         result = service.ask(standalone_question)
-                        result.search_mode = (
-                            "exhaustive" if request.mode == "exhaustive" else "hybrid"
+                        result.search_mode = "hybrid"
+
+                    if result.refused and request.allow_general:
+                        hist_prefix = (
+                            "Conversation history:\n"
+                            + "\n".join(
+                                f"{m.role.capitalize()}: {m.content[:400]}"
+                                for m in request.history[-4:]
+                            )
+                            + "\n\n"
+                            if request.history
+                            else ""
                         )
-                else:
-                    searcher = _build_uploads_searcher(
-                        runtime,
-                        session_id=session_id,
-                        doc_ids=request.doc_ids,
-                        question=standalone_question,
-                    )
-                    service = RagService(
-                        query_embedder,
-                        searcher,
-                        runtime.uploads_generator,
-                        k=_UPLOADS_TOP_K,
-                    )
-                    result = service.ask(standalone_question)
-                    result.search_mode = "hybrid"
+                        general_ans = runtime.llm.complete(
+                            _GENERAL_CHAT_SYSTEM,
+                            f"{hist_prefix}Question: {standalone_question}",
+                        ).strip()
+                        result.answer = general_ans
+                        result.refused = False
+                        result.refusal_reason = None
+                        result.citations = []
+                        result.search_mode = "general"
             else:
                 service = RagService(
                     query_embedder,
@@ -1149,6 +1207,7 @@ def chat_stream(
         )
 
     docs_fp = "fastapi"
+    has_uploads_docs = True
     if request.workspace == "uploads":
         try:
             docs = runtime.user_store.list_documents(session_id)
@@ -1158,8 +1217,12 @@ def chat_stream(
                 status_code=503, detail="vector store unavailable"
             ) from exc
         if not docs:
-            raise HTTPException(status_code=409, detail="no_documents")
-        docs_fp = fingerprint_session_docs(docs)
+            if not request.allow_general:
+                raise HTTPException(status_code=409, detail="no_documents")
+            has_uploads_docs = False
+            docs_fp = "no_docs"
+        else:
+            docs_fp = fingerprint_session_docs(docs)
 
     def _event_iterator() -> Iterator[str]:
         try:
@@ -1189,7 +1252,11 @@ def chat_stream(
 
                 model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
                 stream_prompt_ver = (
-                    "uploads_stream_v2"
+                    (
+                        "uploads_hybrid_stream_v1"
+                        if request.allow_general
+                        else "uploads_stream_v2"
+                    )
                     if request.workspace == "uploads"
                     else f"{runtime.fastapi_generator._prompt.version}::stream"
                 )
@@ -1226,31 +1293,38 @@ def chat_stream(
                 query_embedder = _CachedQueryEmbedder(runtime)
 
                 if request.workspace == "uploads":
-                    with timed_stage(
-                        "embed_query", {"question_len": len(standalone_question)}
-                    ) as rec_emb:
-                        vector = query_embedder.embed_query(standalone_question)
-                        rec_emb({"dim": len(vector)})
+                    if not has_uploads_docs and request.allow_general:
+                        chunks = []
+                        scores = []
+                        fallback_gen = runtime.uploads_generator
+                        refusal_text = UPLOADS_REFUSAL_TEXT
+                        search_mode = "general"
+                    else:
+                        with timed_stage(
+                            "embed_query", {"question_len": len(standalone_question)}
+                        ) as rec_emb:
+                            vector = query_embedder.embed_query(standalone_question)
+                            rec_emb({"dim": len(vector)})
 
-                    stream_searcher = _build_uploads_searcher(
-                        runtime,
-                        session_id=session_id,
-                        doc_ids=request.doc_ids,
-                        question=standalone_question,
-                    )
-                    hits = stream_searcher.search(vector, _UPLOADS_TOP_K)
-                    chunks = [c for c, _ in hits]
-                    session_chunks_fn = getattr(
-                        runtime.user_store, "session_chunks", None
-                    )
-                    if callable(session_chunks_fn):
-                        chunks = _expand_split_neighbors(
-                            chunks, session_chunks_fn(session_id, request.doc_ids)
+                        stream_searcher = _build_uploads_searcher(
+                            runtime,
+                            session_id=session_id,
+                            doc_ids=request.doc_ids,
+                            question=standalone_question,
                         )
-                    scores = [s for _, s in hits]
-                    fallback_gen = runtime.uploads_generator
-                    refusal_text = UPLOADS_REFUSAL_TEXT
-                    search_mode = "hybrid"
+                        hits = stream_searcher.search(vector, _UPLOADS_TOP_K)
+                        chunks = [c for c, _ in hits]
+                        session_chunks_fn = getattr(
+                            runtime.user_store, "session_chunks", None
+                        )
+                        if callable(session_chunks_fn):
+                            chunks = _expand_split_neighbors(
+                                chunks, session_chunks_fn(session_id, request.doc_ids)
+                            )
+                        scores = [s for _, s in hits]
+                        fallback_gen = runtime.uploads_generator
+                        refusal_text = UPLOADS_REFUSAL_TEXT
+                        search_mode = "hybrid"
                 else:
                     with timed_stage(
                         "embed_query", {"question_len": len(standalone_question)}
@@ -1280,6 +1354,7 @@ def chat_stream(
                     fallback_generator=fallback_gen,
                     refusal_text=refusal_text,
                     history_text=history_text if request.workspace == "uploads" else "",
+                    allow_general=request.allow_general and request.workspace == "uploads",
                 ):
                     collected_out.append(frame)
                     yield frame

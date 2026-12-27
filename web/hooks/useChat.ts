@@ -114,7 +114,7 @@ export function useChat({
     ) => {
       if (!sessionId || !activeConversation || isSending) return;
       const question = rawQuestion.trim();
-      if (question.length < 3) return;
+      if (question.length < 1) return;
 
       const convId = activeConversation.id;
       const workspace: Workspace =
@@ -159,6 +159,7 @@ export function useChat({
             : undefined,
         history: recentHistory,
         mode: workspace === "uploads" ? searchMode : ("standard" as const),
+        allow_general: workspace === "uploads",
       };
 
       // Exhaustive Deep scan uses multi-batch map-reduce; standard/auto streams over SSE.
@@ -252,7 +253,7 @@ export function useChat({
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 citations: ev.citations,
-                isVerifying: true,
+                isVerifying: ev.citations.length > 0,
               }));
             } else if (ev.type === "replace") {
               updateMessage(convId, assistantId, (m) => ({

@@ -90,11 +90,12 @@ class ChatCitationOut(BaseModel):
 class ChatRequest(BaseModel):
     """A chat request against either uploaded documents or FastAPI docs."""
 
-    question: str = Field(min_length=3, max_length=1000)
+    question: str = Field(min_length=1, max_length=1000)
     workspace: Literal["uploads", "fastapi"] = "uploads"
     doc_ids: list[str] | None = None
     history: list[ChatMessage] = Field(default_factory=list, max_length=6)
     mode: Literal["auto", "standard", "exhaustive"] = "auto"
+    allow_general: bool = False
 
 
 class ChatResponse(BaseModel):

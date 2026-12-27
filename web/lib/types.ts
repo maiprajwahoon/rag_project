@@ -58,6 +58,7 @@ export interface ChatRequestPayload {
   doc_ids?: string[];
   history?: HistoryMessage[];
   mode?: SearchMode;
+  allow_general?: boolean;
 }
 
 export interface ChatResponse {
