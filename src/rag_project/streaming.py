@@ -121,7 +121,7 @@ def stream_rag_events(
         )
         return
 
-    cfg = stream_prompt or load_prompt("uploads_stream_v1")
+    cfg = stream_prompt or load_prompt("uploads_stream_v2")
     user_prompt = cfg.user_template.format(
         context=format_context(chunk_list), question=question
     )

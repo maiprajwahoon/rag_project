@@ -34,6 +34,28 @@ interface UseChatOptions {
   ) => void;
 }
 
+function formatHistoryContent(message: StoredMessage): string {
+  if (message.role !== "assistant" || !message.citations?.length) {
+    return message.content;
+  }
+  const indexById = new Map<string, number>();
+  message.citations.forEach((cit, idx) => {
+    indexById.set(cit.chunk_id, idx + 1);
+  });
+  const normalized = message.content.replace(/\[([^\[\]]+)\]/g, (full, inner: string) => {
+    const nums = inner
+      .split(",")
+      .map((part) => indexById.get(part.trim()))
+      .filter((num): num is number => num !== undefined);
+    return nums.length > 0 ? `[${Array.from(new Set(nums)).join(", ")}]` : full;
+  });
+  const sourceLines = message.citations.slice(0, 5).map((cit, idx) => {
+    const snippet = cit.text.replace(/\s+/g, " ").trim().slice(0, 140);
+    return `[${idx + 1}] ${cit.source_path} (${cit.heading_path}): "${snippet}"`;
+  });
+  return `${normalized}\n[Cited sources: ${sourceLines.join(" | ")}]`;
+}
+
 export function useChat({
   sessionId,
   activeConversation,
@@ -101,7 +123,7 @@ export function useChat({
       const recentHistory: HistoryMessage[] = activeConversation.messages
         .filter((m) => !m.error && m.content.trim().length > 0)
         .slice(-MAX_HISTORY_MESSAGES)
-        .map((m) => ({ role: m.role, content: m.content }));
+        .map((m) => ({ role: m.role, content: formatHistoryContent(m) }));
 
       if (!options?.skipUserAppend) {
         appendMessage(convId, {

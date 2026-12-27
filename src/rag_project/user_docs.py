@@ -91,7 +91,9 @@ _H1_PATTERN = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 
 _REWRITE_SYSTEM = (
     "You rewrite a follow-up question into a self-contained standalone question "
-    "using the conversation history. Output only the rewritten question and nothing else."
+    "using the conversation history. If the follow-up references numbered citations "
+    "such as [1] or [2], resolve them using the [Cited sources] details in history "
+    "into explicit document names, sections, or topics. Output only the rewritten question."
 )
 
 
@@ -373,6 +375,34 @@ _ELLIPTICAL_SHORT = frozenset(
     {"why?", "when?", "where?", "explain more", "tell me more", "more details"}
 )
 _MID_ENTITY_RE = re.compile(r"\b[A-Z][a-z0-9]{2,}\b|\b[A-Z]{2,}[-\dA-Za-z]*\b")
+_CITATION_REF_RE = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
+
+
+def _expand_split_neighbors(
+    chunks: list[Chunk],
+    session_chunks: Sequence[Chunk],
+    *,
+    max_extras: int = 2,
+) -> list[Chunk]:
+    """Append immediate next sibling chunk when a top chunk appears split mid-sentence."""
+    if not chunks or not session_chunks:
+        return chunks
+    by_doc_idx: dict[tuple[str, int], Chunk] = {
+        (c.doc_id or c.source_path, c.chunk_index): c for c in session_chunks
+    }
+    seen_ids = {c.chunk_id for c in chunks}
+    extras: list[Chunk] = []
+    for chunk in chunks[:3]:
+        tail = chunk.text.rstrip()
+        if not tail or tail[-1] in ".!?:`)]\"'":
+            continue
+        nxt = by_doc_idx.get((chunk.doc_id or chunk.source_path, chunk.chunk_index + 1))
+        if nxt is not None and nxt.chunk_id not in seen_ids:
+            seen_ids.add(nxt.chunk_id)
+            extras.append(nxt)
+            if len(extras) >= max_extras:
+                break
+    return [*chunks, *extras]
 
 
 def needs_rewrite(
@@ -387,6 +417,8 @@ def needs_rewrite(
     stripped = question.strip()
     if not stripped:
         return False
+    if _CITATION_REF_RE.search(stripped):
+        return True
     lower = stripped.lower()
     if any(lower.startswith(prefix) for prefix in _CONTINUATION_PREFIXES):
         return True
@@ -1155,7 +1187,7 @@ def chat_stream(
 
                 model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
                 stream_prompt_ver = (
-                    "uploads_stream_v1"
+                    "uploads_stream_v2"
                     if request.workspace == "uploads"
                     else f"{runtime.fastapi_generator._prompt.version}::stream"
                 )
@@ -1206,6 +1238,13 @@ def chat_stream(
                     )
                     hits = stream_searcher.search(vector, _UPLOADS_TOP_K)
                     chunks = [c for c, _ in hits]
+                    session_chunks_fn = getattr(
+                        runtime.user_store, "session_chunks", None
+                    )
+                    if callable(session_chunks_fn):
+                        chunks = _expand_split_neighbors(
+                            chunks, session_chunks_fn(session_id, request.doc_ids)
+                        )
                     scores = [s for _, s in hits]
                     fallback_gen = runtime.uploads_generator
                     refusal_text = UPLOADS_REFUSAL_TEXT

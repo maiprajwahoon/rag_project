@@ -654,3 +654,41 @@ def test_upload_corrupt_zipbomb_pagecap_and_prompt_injection_handling(
         json={"question": "What is the budget amount?"},
     )
     assert any("<document_data" in user for _, user in seen_prompts)
+
+
+def test_citation_followup_rewrite_and_neighbor_expansion() -> None:
+    from rag_project.api_models import ChatMessage
+    from rag_project.ingestion.models import Chunk
+    from rag_project.user_docs import _expand_split_neighbors, needs_rewrite
+
+    history = [
+        ChatMessage(
+            role="assistant",
+            content='Brinda meets Ajay at fraction PQ [1]\n[Cited sources: [1] paper.pdf (Page 17): "Ajay and Brinda"]',
+        )
+    ]
+    assert needs_rewrite("wtf is [1]", history) is True
+    assert needs_rewrite("Please explain what [1] refers to in detail across all pages", history) is True
+
+    c0 = Chunk(
+        chunk_id="d::0000",
+        doc_id="d",
+        source_path="paper.pdf",
+        title="paper",
+        heading_path="Page 17",
+        chunk_index=0,
+        text="47. If speed is x times, then fraction is",
+        token_count=10,
+    )
+    c1 = Chunk(
+        chunk_id="d::0001",
+        doc_id="d",
+        source_path="paper.pdf",
+        title="paper",
+        heading_path="Page 18",
+        chunk_index=1,
+        text="A) 2/(x+1) B) 1/(x+1).",
+        token_count=10,
+    )
+    expanded = _expand_split_neighbors([c0], [c0, c1])
+    assert [c.chunk_id for c in expanded] == ["d::0000", "d::0001"]
