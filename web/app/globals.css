@@ -45,7 +45,7 @@
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.45), 0 28px 72px rgba(0, 0, 0, 0.4);
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
-  --bg-video-paper: #121413;
+  --bg-video-paper: #edefec;
 }
 
 @theme inline {
@@ -58,6 +58,8 @@
 
 .font-pixel {
   font-family: var(--font-pixel-display), var(--font-ui-mono), ui-monospace, monospace;
+  font-weight: 400;
+  font-synthesis: none;
 }
 
 html,

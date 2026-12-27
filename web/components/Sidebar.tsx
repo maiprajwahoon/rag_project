@@ -134,7 +134,7 @@ export function Sidebar({
             <PixelCatLogo className="h-4 w-4" />
           </span>
           <span
-            className="font-pixel text-xs font-bold uppercase tracking-wide"
+            className="font-pixel text-xs uppercase tracking-[0.05em]"
             style={{ color: "var(--text-primary)" }}
           >
             {APP_NAME}
@@ -216,10 +216,10 @@ export function Sidebar({
               style={
                 workspace === item.id
                   ? {
-                      backgroundColor: "var(--bg-surface-solid)",
-                      color: "var(--text-primary)",
-                      boxShadow: "var(--shadow-sm)",
-                    }
+                    backgroundColor: "var(--bg-surface-solid)",
+                    color: "var(--text-primary)",
+                    boxShadow: "var(--shadow-sm)",
+                  }
                   : { color: "var(--text-secondary)" }
               }
             >

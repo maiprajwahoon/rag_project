@@ -283,7 +283,7 @@ export function ChatArea({
               </div>
 
               <h2
-                className="font-pixel relative mt-5 text-3xl font-bold uppercase tracking-tight"
+                className="font-pixel relative mt-5 text-3xl uppercase tracking-[0.04em]"
                 style={{ color: "var(--text-primary)" }}
               >
                 {APP_NAME}
@@ -494,19 +494,18 @@ export function ChatArea({
               }
               aria-label={isSending && onStopStreaming ? "Stop generating" : "Send question"}
               title={isSending && onStopStreaming ? "Stop generating" : "Send question"}
-              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[40px] sm:min-w-[40px] ${
-                isSending && onStopStreaming
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[40px] sm:min-w-[40px] ${isSending && onStopStreaming
                   ? "bg-rose-500 text-white hover:bg-rose-600"
                   : isReadyToSend || isSending
                     ? "accent-gradient text-white hover:brightness-105"
                     : "cursor-not-allowed opacity-45"
-              }`}
+                }`}
               style={
                 !isReadyToSend && !isSending
                   ? {
-                      backgroundColor: "var(--bg-elevated)",
-                      color: "var(--text-tertiary)",
-                    }
+                    backgroundColor: "var(--bg-elevated)",
+                    color: "var(--text-tertiary)",
+                  }
                   : { boxShadow: "var(--shadow-sm)" }
               }
             >
@@ -575,10 +574,10 @@ export function ChatArea({
                     style={
                       searchMode === opt.id
                         ? {
-                            backgroundColor: "var(--bg-surface-solid)",
-                            color: "var(--text-primary)",
-                            boxShadow: "var(--shadow-sm)",
-                          }
+                          backgroundColor: "var(--bg-surface-solid)",
+                          color: "var(--text-primary)",
+                          boxShadow: "var(--shadow-sm)",
+                        }
                         : { color: "var(--text-tertiary)" }
                     }
                   >
@@ -591,9 +590,8 @@ export function ChatArea({
             )}
 
             <p
-              className={`text-[11px] ${
-                isTooShort ? "font-medium text-amber-500 dark:text-amber-400" : ""
-              }`}
+              className={`text-[11px] ${isTooShort ? "font-medium text-amber-500 dark:text-amber-400" : ""
+                }`}
               style={isTooShort ? undefined : { color: "var(--text-tertiary)" }}
             >
               {isTooShort

@@ -20,7 +20,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 const silkscreen = Silkscreen({
   variable: "--font-pixel-display",
-  weight: ["400", "700"],
+  weight: "400",
   subsets: ["latin"],
   display: "swap",
 });
