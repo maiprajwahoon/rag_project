@@ -67,6 +67,36 @@ jobs:
       - name: Retrieval quality gate
         run: uv run python scripts/ci_gate.py
 
+  hybrid-retrieval-gate:
+    name: Hybrid retrieval quality gate (golden_v2 test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      QDRANT_URL: http://localhost:6333
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.20.2
+        ports:
+          - 6333:6333
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - run: uv sync --locked
+      - name: Fetch FastAPI docs at the pinned commit
+        run: |
+          git clone --filter=blob:none https://github.com/fastapi/fastapi data/raw/fastapi
+          git -C data/raw/fastapi checkout "$FASTAPI_DOCS_SHA"
+      - name: Wait for Qdrant
+        run: curl --retry 20 --retry-delay 2 --retry-connrefused -sf http://localhost:6333/readyz
+      - name: Hybrid retrieval quality gate (v2 TEST split)
+        run: uv run python scripts/ci_gate_v2.py
+
   web:
     name: Web UI
     runs-on: ubuntu-latest
