@@ -430,3 +430,14 @@ def test_golden_v3_confirm_no_overlap_with_v1_or_v2() -> None:
         for item in v3:
             for page in item.pages:
                 assert (docs_root / page).is_file(), f"Missing page {page}"
+
+
+def test_verifier_merges_colon_leadin_with_body() -> None:
+    from rag_project.generation.verifier import compute_groundedness
+
+    chunk = _chunk("q47::0", "cat.pdf", "47. Ajay and Brinda answer is option A 2/(x+1).")
+    ans = "The correct option is:\nA. 2/(x+1) for Brinda [q47::0]"
+    report = compute_groundedness(ans, [chunk])
+    assert report.verified_claims == report.total_claims
+    assert all(c.supported for c in report.claims)
+    assert report.score >= 0.45

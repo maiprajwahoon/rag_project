@@ -96,6 +96,7 @@ def stream_rag_events(
     fallback_generator: Generator,
     refusal_text: str = UPLOADS_REFUSAL_TEXT,
     stream_prompt: PromptConfig | None = None,
+    history_text: str = "",
 ) -> Iterator[str]:
     """Stream answer tokens, validate inline citations post-stream, and emit verification."""
     chunk_list = list(chunks)
@@ -122,9 +123,17 @@ def stream_rag_events(
         return
 
     cfg = stream_prompt or load_prompt("uploads_stream_v2")
-    user_prompt = cfg.user_template.format(
-        context=format_context(chunk_list), question=question
-    )
+    history_block = f"Conversation history:\n{history_text}\n\n" if history_text else ""
+    try:
+        user_prompt = cfg.user_template.format(
+            context=format_context(chunk_list),
+            question=question,
+            history_block=history_block,
+        )
+    except KeyError:
+        user_prompt = cfg.user_template.format(
+            context=format_context(chunk_list), question=question
+        )
     yield format_sse(
         "status",
         {"stage": "generating", "message": "Writing grounded answer..."},

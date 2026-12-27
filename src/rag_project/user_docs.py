@@ -91,9 +91,11 @@ _H1_PATTERN = re.compile(r"^#\s+(.+)$", re.MULTILINE)
 
 _REWRITE_SYSTEM = (
     "You rewrite a follow-up question into a self-contained standalone question "
-    "using the conversation history. If the follow-up references numbered citations "
-    "such as [1] or [2], resolve them using the [Cited sources] details in history "
-    "into explicit document names, sections, or topics. Output only the rewritten question."
+    "using the conversation history. Resolve pronouns ('it', 'that') and numbered citations "
+    "([1], [2]) using [Cited sources] in history into specific topic names, question numbers, "
+    "and entities. For meta/verification questions (e.g., 'how sure are you about the correct "
+    "answer?', 'explain why'), keep the underlying problem topic and ask for its answer key, "
+    "worked solution, or supporting evidence from the documents. Output only the rewritten question."
 )
 
 
@@ -1203,7 +1205,7 @@ def chat_stream(
                         mode="stream",
                         settings_fingerprint=settings_cache_fingerprint(settings),
                     )
-                    if not request.history or not rewritten_used
+                    if not request.history
                     else None
                 )
                 if stream_key is not None and runtime.answer_cache is not None:
@@ -1264,6 +1266,10 @@ def chat_stream(
                     refusal_text = REFUSAL_TEXT
                     search_mode = "vector"
 
+                history_text = "\n".join(
+                    f"{msg.role.capitalize()}: {msg.content[:600]}"
+                    for msg in request.history[-4:]
+                )
                 collected_out: list[str] = []
                 for frame in stream_rag_events(
                     question=standalone_question,
@@ -1273,6 +1279,7 @@ def chat_stream(
                     llm=runtime.llm,
                     fallback_generator=fallback_gen,
                     refusal_text=refusal_text,
+                    history_text=history_text if request.workspace == "uploads" else "",
                 ):
                     collected_out.append(frame)
                     yield frame

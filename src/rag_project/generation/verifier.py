@@ -153,9 +153,11 @@ def compute_groundedness(
     union_tokens: set[str] = set().union(*chunk_tokens_by_id.values())
     answer_tokens = _content_tokens(cleaned_answer)
 
+    # Keep colon lead-ins (e.g. "The correct option is:\nA...") attached to their body.
+    normalized_answer = re.sub(r":\s*\n+", ": ", cleaned_answer)
     claims = [
         line.strip(" -*\t")
-        for line in _SENTENCE_SPLIT_RE.split(cleaned_answer)
+        for line in _SENTENCE_SPLIT_RE.split(normalized_answer)
         if len(_content_tokens(line)) >= 2
     ]
 
