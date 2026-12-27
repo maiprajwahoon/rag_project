@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { ChevronRight } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
@@ -8,6 +7,7 @@ import { APP_NAME } from "@/lib/constants";
 import { PRESS_TAP, REDUCED_FADE_TRANSITION, SPRING_GENTLE } from "@/lib/motion";
 import type { SidebarWorkspace, ThemePreference } from "@/lib/types";
 
+import { CatVideoBackdrop } from "./CatVideoBackdrop";
 import { PixelCatLogo } from "./PixelCatLogo";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -15,12 +15,14 @@ interface LandingHeroProps {
   onEnterWorkspace: (workspace?: SidebarWorkspace) => void;
   themePreference: ThemePreference;
   onCycleTheme: () => void;
+  withBackground?: boolean;
 }
 
 export function LandingHero({
   onEnterWorkspace,
   themePreference,
   onCycleTheme,
+  withBackground = true,
 }: LandingHeroProps) {
   const motionReduced = useReducedMotion();
   const prefersReduced =
@@ -28,59 +30,16 @@ export function LandingHero({
     (typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
       Boolean(window.matchMedia("(prefers-reduced-motion: reduce)").matches));
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    const vid = videoRef.current;
-    if (!vid) return;
-    if (prefersReduced) {
-      vid.pause();
-      return;
-    }
-    const playPromise = vid.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        // Browser autoplay policy fallback; poster remains visible.
-      });
-    }
-  }, [prefersReduced]);
 
   return (
     <div
       className="relative flex min-h-dvh w-full flex-col justify-between overflow-hidden"
       style={{
-        backgroundColor: "#edefec",
+        backgroundColor: withBackground ? "#edefec" : "transparent",
         color: "#0e0f0e",
       }}
     >
-      {/* Looping scanline cat background in original untouched palette */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-        style={{ backgroundColor: "#edefec" }}
-      >
-        <div className="relative h-full w-full md:[mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_100%)]">
-          <video
-            ref={videoRef}
-            src="/videos/meow-cat-loop.mp4"
-            poster="/videos/meow-cat-poster.png"
-            autoPlay={!prefersReduced}
-            loop
-            muted
-            playsInline
-            preload="auto"
-            className="h-full w-full object-contain object-bottom md:object-right"
-          />
-        </div>
-        {/* Subtle bottom-left scrim on narrow mobile screens for crisp readability */}
-        <div
-          className="absolute inset-0 md:hidden"
-          style={{
-            background:
-              "linear-gradient(to top, rgba(237, 239, 236, 0.92) 14%, rgba(237, 239, 236, 0.52) 52%, rgba(237, 239, 236, 0.25) 100%)",
-          }}
-        />
-      </div>
+      {withBackground && <CatVideoBackdrop />}
 
       {/* Minimal top bar */}
       <header className="relative z-10 mx-auto flex w-full max-w-[1360px] items-center justify-between px-6 py-5 sm:px-10 sm:py-7">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Menu, Paperclip, Sparkles, Square } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -192,10 +192,7 @@ export function ChatArea({
         : "Searching FastAPI docs...";
 
   return (
-    <div
-      className="relative flex min-w-0 flex-1 flex-col"
-      style={{ backgroundColor: "var(--bg-canvas)" }}
-    >
+    <div className="relative flex min-w-0 flex-1 flex-col bg-transparent">
       <header className="glass-surface sticky top-0 z-20 flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <motion.button
@@ -495,10 +492,10 @@ export function ChatArea({
               aria-label={isSending && onStopStreaming ? "Stop generating" : "Send question"}
               title={isSending && onStopStreaming ? "Stop generating" : "Send question"}
               className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[40px] sm:min-w-[40px] ${isSending && onStopStreaming
-                  ? "bg-rose-500 text-white hover:bg-rose-600"
-                  : isReadyToSend || isSending
-                    ? "accent-gradient text-white hover:brightness-105"
-                    : "cursor-not-allowed opacity-45"
+                ? "bg-rose-500 text-white hover:bg-rose-600"
+                : isReadyToSend || isSending
+                  ? "accent-gradient text-white hover:brightness-105"
+                  : "cursor-not-allowed opacity-45"
                 }`}
               style={
                 !isReadyToSend && !isSending

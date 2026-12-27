@@ -4,10 +4,11 @@ import dynamic from "next/dynamic";
 import { useCallback, useState } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
 
+import { CatVideoBackdrop } from "@/components/CatVideoBackdrop";
 import { ChatArea } from "@/components/ChatArea";
 import { LandingHero } from "@/components/LandingHero";
 import { Sidebar } from "@/components/Sidebar";
-import { REDUCED_FADE_TRANSITION } from "@/lib/motion";
+import { SPRING_GENTLE } from "@/lib/motion";
 import { useChat } from "@/hooks/useChat";
 import { useConversations } from "@/hooks/useConversations";
 import { useDocuments } from "@/hooks/useDocuments";
@@ -142,112 +143,122 @@ export default function HomePage() {
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup>
-        <AnimatePresence mode="wait" initial={false}>
-          {showLanding ? (
-            <motion.div
-              key="landing-view"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={REDUCED_FADE_TRANSITION}
-              className="w-full"
-            >
-              <LandingHero
-                onEnterWorkspace={handleEnterWorkspace}
-                themePreference={themePreference}
-                onCycleTheme={cycleTheme}
-              />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="workspace-view"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={REDUCED_FADE_TRANSITION}
-              className="flex h-dvh w-full overflow-hidden"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <Sidebar
-                mobileOpen={mobileSidebarOpen}
-                onCloseMobile={() => setMobileSidebarOpen(false)}
-                onGoHome={() => setShowLanding(true)}
-                conversations={conversations}
-                activeConversationId={activeConversation?.id ?? null}
-                workspace={sidebarWorkspace}
-                onNewChat={() => {
-                  setStudyMode(false);
-                  createConversation();
-                }}
-                onSelectConversation={(id) => {
-                  setStudyMode(false);
-                  selectConversation(id);
-                }}
-                onRenameConversation={renameConversation}
-                onDeleteConversation={deleteConversation}
-                onChangeWorkspace={handleChangeWorkspace}
-                documents={documents}
-                selectedDocIds={selectedDocIds}
-                uploads={uploads}
-                docsLoading={docsLoading}
-                docsError={docsError}
-                onUploadFiles={uploadFiles}
-                onDismissUpload={dismissUpload}
-                onToggleDocSelection={toggleDocSelection}
-                onClearDocSelection={clearSelection}
-                onDeleteDocument={removeDocument}
-                onDeleteAllData={handleDeleteAllData}
-                healthStatus={healthStatus}
-                onRefreshHealth={refreshHealth}
-                themePreference={themePreference}
-                onCycleTheme={cycleTheme}
-              />
+        <div
+          className="relative min-h-dvh w-full overflow-hidden"
+          style={{ backgroundColor: "#edefec", color: "var(--text-primary)" }}
+        >
+          {/* Persistent live looping cat background across hero and mirror workspace */}
+          <CatVideoBackdrop dimmed={!showLanding} />
 
-              {studyMode ? (
-                <StudyWorkspace
-                  sessionId={sessionId}
-                  hasDocuments={documents.length > 0}
-                  selectedDocIds={selectedDocIds}
+          <AnimatePresence mode="wait" initial={false}>
+            {showLanding ? (
+              <motion.div
+                key="landing-view"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0, scale: 0.985 }}
+                transition={SPRING_GENTLE}
+                className="relative z-10 w-full"
+              >
+                <LandingHero
+                  withBackground={false}
+                  onEnterWorkspace={handleEnterWorkspace}
                   themePreference={themePreference}
                   onCycleTheme={cycleTheme}
-                  onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-                  onSelectCitation={handleSelectCitation}
-                  onAskAnyway={handleAskAnyway}
                 />
-              ) : (
-                <ChatArea
-                  conversation={activeConversation}
-                  selectedDocCount={selectedDocIds.length}
-                  searchMode={searchMode}
-                  onChangeSearchMode={setSearchMode}
-                  isSending={isSending}
-                  thinkingPhase={thinkingPhase}
-                  isColdStart={isColdStart}
-                  animatedMessageId={animatedMessageId}
-                  activeCitationLayoutId={activeCitation?.layoutId ?? null}
-                  themePreference={themePreference}
-                  onCycleTheme={cycleTheme}
-                  onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-                  onUploadFiles={uploadFiles}
-                  onSendQuestion={(q) => void sendQuestion(q)}
-                  onStopStreaming={stopStreaming}
-                  onRetryLast={retryLast}
-                  onSelectCitation={handleSelectCitation}
-                />
-              )}
+              </motion.div>
+            ) : (
+              <motion.div
+                key="workspace-view"
+                initial={{ opacity: 0, scale: 0.98, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.98, y: 10 }}
+                transition={SPRING_GENTLE}
+                className="relative z-10 flex h-dvh w-full p-0 sm:p-3 lg:p-4"
+              >
+                <div
+                  className="mirror-glass flex h-full w-full overflow-hidden sm:rounded-2xl sm:border"
+                  style={{ borderColor: "var(--border-hairline)" }}
+                >
+                  <Sidebar
+                    mobileOpen={mobileSidebarOpen}
+                    onCloseMobile={() => setMobileSidebarOpen(false)}
+                    onGoHome={() => setShowLanding(true)}
+                    conversations={conversations}
+                    activeConversationId={activeConversation?.id ?? null}
+                    workspace={sidebarWorkspace}
+                    onNewChat={() => {
+                      setStudyMode(false);
+                      createConversation();
+                    }}
+                    onSelectConversation={(id) => {
+                      setStudyMode(false);
+                      selectConversation(id);
+                    }}
+                    onRenameConversation={renameConversation}
+                    onDeleteConversation={deleteConversation}
+                    onChangeWorkspace={handleChangeWorkspace}
+                    documents={documents}
+                    selectedDocIds={selectedDocIds}
+                    uploads={uploads}
+                    docsLoading={docsLoading}
+                    docsError={docsError}
+                    onUploadFiles={uploadFiles}
+                    onDismissUpload={dismissUpload}
+                    onToggleDocSelection={toggleDocSelection}
+                    onClearDocSelection={clearSelection}
+                    onDeleteDocument={removeDocument}
+                    onDeleteAllData={handleDeleteAllData}
+                    healthStatus={healthStatus}
+                    onRefreshHealth={refreshHealth}
+                    themePreference={themePreference}
+                    onCycleTheme={cycleTheme}
+                  />
 
-              <CitationDrawer
-                citation={activeCitation?.citation ?? null}
-                citationIndex={activeCitation?.index ?? null}
-                layoutId={activeCitation?.layoutId}
-                onClose={() => setActiveCitation(null)}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+                  {studyMode ? (
+                    <StudyWorkspace
+                      sessionId={sessionId}
+                      hasDocuments={documents.length > 0}
+                      selectedDocIds={selectedDocIds}
+                      themePreference={themePreference}
+                      onCycleTheme={cycleTheme}
+                      onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+                      onSelectCitation={handleSelectCitation}
+                      onAskAnyway={handleAskAnyway}
+                    />
+                  ) : (
+                    <ChatArea
+                      conversation={activeConversation}
+                      selectedDocCount={selectedDocIds.length}
+                      searchMode={searchMode}
+                      onChangeSearchMode={setSearchMode}
+                      isSending={isSending}
+                      thinkingPhase={thinkingPhase}
+                      isColdStart={isColdStart}
+                      animatedMessageId={animatedMessageId}
+                      activeCitationLayoutId={activeCitation?.layoutId ?? null}
+                      themePreference={themePreference}
+                      onCycleTheme={cycleTheme}
+                      onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+                      onUploadFiles={uploadFiles}
+                      onSendQuestion={(q) => void sendQuestion(q)}
+                      onStopStreaming={stopStreaming}
+                      onRetryLast={retryLast}
+                      onSelectCitation={handleSelectCitation}
+                    />
+                  )}
+
+                  <CitationDrawer
+                    citation={activeCitation?.citation ?? null}
+                    citationIndex={activeCitation?.index ?? null}
+                    layoutId={activeCitation?.layoutId}
+                    onClose={() => setActiveCitation(null)}
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </LayoutGroup>
     </MotionConfig>
   );

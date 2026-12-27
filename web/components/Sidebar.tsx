@@ -126,9 +126,9 @@ export function Sidebar({
           <span
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow-xs"
             style={{
-              backgroundColor: "var(--bg-video-paper)",
+              backgroundColor: "#edefec",
               borderColor: "var(--border-hairline)",
-              color: "var(--text-primary)",
+              color: "#0e0f0e",
             }}
           >
             <PixelCatLogo className="h-4 w-4" />
