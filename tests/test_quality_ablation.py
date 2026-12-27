@@ -315,3 +315,51 @@ def test_verifier_strips_inline_hex_citations_and_grouped_stream_ids() -> None:
     report = compute_groundedness(ans, [c1, c2])
     assert report.score >= 0.75
     assert report.verified_claims == 2
+
+
+def test_verifier_blind_labels_and_metrics_calculation(tmp_path: Path) -> None:
+    import sys
+
+    sys.path.insert(0, str(Path("scripts").resolve()))
+    import eval_verifier
+
+    labels_file = Path("eval/verifier_labels.jsonl")
+    items = eval_verifier.load_label_items(labels_file)
+    assert len(items) == 50
+    raw_lines = labels_file.read_text(encoding="utf-8").splitlines()
+    for line in raw_lines:
+        obj = json.loads(line)
+        assert "predicted_supported" not in obj
+        assert "score" not in obj
+        assert obj["label"] is None
+
+    assert Path("eval/verifier_predictions.jsonl").exists()
+
+    sample = [
+        eval_verifier.VerifierLabelItem(
+            id="s1", source_text="A", claim="A", label=True
+        ),
+        eval_verifier.VerifierLabelItem(
+            id="s2", source_text="B", claim="B", label=True
+        ),
+        eval_verifier.VerifierLabelItem(
+            id="s3", source_text="C", claim="X", label=False
+        ),
+        eval_verifier.VerifierLabelItem(
+            id="s4", source_text="D", claim="D", label=False
+        ),
+    ]
+    preds = {"s1": True, "s2": False, "s3": False, "s4": True}
+    # tp=1 (s1), fn=1 (s2), tn=1 (s3), fp=1 (s4) -> agreement=0.5, precision=0.5, recall=0.5, kappa=0.0
+    m = eval_verifier.score_verifier_labels(sample, preds)
+    assert m.n_labeled == 4
+    assert m.agreement == pytest.approx(0.5)
+    assert m.precision == pytest.approx(0.5)
+    assert m.recall == pytest.approx(0.5)
+    assert m.cohens_kappa == pytest.approx(0.0)
+    assert m.tp == 1 and m.fp == 1 and m.tn == 1 and m.fn == 1
+
+    # write_predictions_file writes separate JSONL without mutating labels file
+    out_preds = tmp_path / "preds.jsonl"
+    eval_verifier.write_predictions_file(sample[:2], out_preds)
+    assert len(out_preds.read_text(encoding="utf-8").splitlines()) == 2
