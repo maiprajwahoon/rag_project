@@ -88,8 +88,8 @@ class Settings(BaseSettings):
     bg_index_threshold_bytes: int = 262_144
     """Byte threshold above which uploads are indexed in a background task."""
 
-    enable_contextual_prefix: bool = False
-    """Prepend document/section/context lines when indexing chunks."""
+    enable_contextual_prefix: bool = True
+    """Prepend document/section/context lines when indexing chunks (adopted default)."""
 
     enable_reranker: bool = False
     """Lazily enable cross-encoder reranking during retrieval."""

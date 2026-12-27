@@ -157,6 +157,11 @@ curl -X POST http://127.0.0.1:8000/chat \
 | `USER_COLLECTION` | `user_docs` | Qdrant collection used for uploaded documents |
 | `ENABLE_VISION_OCR` | `true` | Enable Gemini Vision OCR fallback on scanned or garbled PDF pages |
 | `MAX_OCR_PAGES` | `12` | Maximum PDF pages per upload routed to multimodal OCR |
+| `ENABLE_CONTEXTUAL_PREFIX` | `true` | Prepend document/section context header to indexed chunks (adopted default) |
+| `ENABLE_RERANKER` | `false` | Lazy-load CrossEncoder reranker for top-k rescoring (rejected default) |
+| `ENABLE_PARENT_CHILD` | `false` | Expand retrieved chunks with sibling neighbor chunks (rejected default) |
+| `ENABLE_QUERY_DECOMPOSITION` | `false` | Decompose flagged multi-hop questions before retrieval (rejected default) |
+| `ENABLE_MMR` | `false` | Apply Maximal Marginal Relevance diversification over candidates (rejected default) |
 
 ## Tracing with Langfuse
 
@@ -309,6 +314,25 @@ Budget check on the 30-question streamed run (`gemini-3.5-flash-lite`, Commit `b
 - **Total answer p50**: **2.142 s** (target `< 5.0 s` — **PASS**, `-45.7%` vs `3.941 s` baseline).
 - **Total answer p95**: **6.932 s** (target `< 10.0 s` — **PASS**, `-56.8%` vs `16.043 s` baseline).
 - **End-to-end TTFT p50**: **1.678 s** (target `< 1.5 s` — **MISSED by 0.178 s**; upstream Gemini API prefill/network latency over ~10 context chunks accounts for ~1.1–1.7 s even with `thinking_level="minimal"` and `rewrite` skipped, while TTFT p95 improved `-43.1%` from `11.895 s` to `6.762 s`).
+
+## What worked and what didn't
+
+Evaluated across 100 questions in [eval/golden_v2.jsonl](eval/golden_v2.jsonl) (`30` `dev` split for tuning, `70` `test` split held out for final reporting; `60` answerable + `10` unanswerable in `test`), without altering the legacy vector index (`fastapi_docs`) or [eval/golden.jsonl](eval/golden.jsonl). See [eval/ablation/results.md](eval/ablation/results.md) and [eval/ablation/generation.md](eval/ablation/generation.md).
+
+**Adoption rule:** adopt a technique as a default ONLY if it improves `Recall@5` or `MRR` on the TEST split by `>= +2.0` points without adding `> 300 ms` p50 retrieval latency, OR improves generation faithfulness or refusal accuracy by `>= +5.0` points vs the default baseline (`hybrid_plain` / `default_hybrid`). Everything else remains disabled by default behind `Settings` flags.
+
+| Technique (`Settings` flag) | TEST Retrieval vs `hybrid_plain` (`0.992` / `0.865`, `64.9 ms`) | Generation vs `default_hybrid` (`0.870` faith, `0.829` refusal) | Latency / Memory Cost | Verdict |
+| --- | --- | --- | --- | --- |
+| Contextual chunk prefix (`ENABLE_CONTEXTUAL_PREFIX`) | Recall@5 `0.983` (`-0.9` pts), **MRR `0.921` (`+5.6` pts)**, nDCG@10 `0.931` (`+4.2` pts) | Faith `0.855` (`-1.5` pts), Rel `1.000`, Refusal `0.800` (`-2.9` pts) | `+5.1 ms` retrieval (`70.0 ms` p50), `-431.8 ms` e2e p50 | **Adopted** (`true`) — clears `+2.0` MRR within `300 ms` |
+| Cross-encoder rerank (`ENABLE_RERANKER`) | `hybrid_rerank_plain`: MRR `0.892` (`+2.7` pts), Recall@5 `0.950` (`-4.2` pts); `hybrid_rerank_ctx`: MRR `0.893` (`-2.8` vs `ctx`) | Not run on full test (failed latency rule) | **`+2,651.8 ms` p50** (`2,716.7 ms`), `3,828.3 ms` cold load | **Rejected** (`false`) — exceeds `+300 ms` budget by ~9x |
+| Parent-child neighbors (`ENABLE_PARENT_CHILD`) | `hybrid_parent_child_plain`: Recall@5 `0.900` (`-9.2` pts), MRR `0.814` (`-5.1` pts); with `ctx`: `0.908` / `0.896` | Not run (regression on retrieval) | `-12.6 ms` (`52.3 ms` p50); displaces distinct pages in top-5 | **Rejected** (`false`) — hurts Recall@5 and MRR |
+| Multi-hop decomposition (`ENABLE_QUERY_DECOMPOSITION`) | `hybrid_decomp_plain`: Recall@5 `0.975` (`-1.7` pts), MRR `0.840` (`-2.5` pts); with `ctx`: `0.958` / `0.901` | Not run (regression on retrieval) | `+20.6 ms` p50, **`6,004.0 ms` p95** + extra fast-LLM call on flagged queries | **Rejected** (`false`) — hurts Recall@5 and MRR |
+| Maximal Marginal Relevance (`ENABLE_MMR`) | Solo (`hybrid_mmr_plain`): Recall@5 `0.983` (`-0.9`), MRR `0.861` (`-0.4`); Paired (`hybrid_mmr_ctx`): **Recall@5 `1.000` (`+0.8`), MRR `0.928` (`+6.3`)** | Paired (`candidate_ctx_mmr`): Faith `0.864` (`-0.6`), Rel `1.000`, Refusal `0.857` (`+2.8` vs `default`, `+5.7` vs `ctx`) | `+33.4 ms` solo (`98.3 ms`), `+22.1 ms` over `ctx` (`92.1 ms`) | **Rejected default** (`false`) — solo misses `+2.0` retrieval & `+5.0` vs baseline (opt-in available) |
+
+### Quality Gates (CI)
+
+- **Legacy vector gate** (`scripts/ci_gate.py`, job `retrieval-gate`): kept completely unchanged (`hit_rate: 0.933`, `mrr: 0.750` on `eval/golden.jsonl`) until the v2 hybrid gate passes on three consecutive CI runs.
+- **Real-path hybrid gate** (`scripts/ci_gate_v2.py`, job `hybrid-retrieval-gate`, timeout `6 min`): evaluates the API's active hybrid + contextual configuration on the held-out `eval/golden_v2.jsonl` TEST split against `Recall@5 >= 0.93`, `MRR >= 0.87`, and `nDCG@10 >= 0.88` (measured `0.983 / 0.921 / 0.931` minus a `0.05` safety margin).
 
 ## Project layout
 
