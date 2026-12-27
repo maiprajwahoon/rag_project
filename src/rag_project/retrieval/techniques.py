@@ -54,10 +54,12 @@ def _current_rss_mb() -> float:
 
         counters = _ProcessMemoryCounters()
         counters.cb = ctypes.sizeof(_ProcessMemoryCounters)
-        handle = ctypes.windll.kernel32.GetCurrentProcess()  # type: ignore[attr-defined]
-        if ctypes.windll.psapi.GetProcessMemoryInfo(  # type: ignore[attr-defined]
-            handle, ctypes.byref(counters), counters.cb
-        ):
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = k32.GetCurrentProcess()
+        fn = getattr(k32, "K32GetProcessMemoryInfo", None)
+        if fn is None:
+            fn = ctypes.windll.psapi.GetProcessMemoryInfo  # type: ignore[attr-defined]
+        if fn(handle, ctypes.byref(counters), counters.cb):
             return counters.WorkingSetSize / (1024.0 * 1024.0)
         return 0.0
 
@@ -137,12 +139,10 @@ def mmr_diversify(
         return candidates[: max(0, k)]
 
     raw_scores = [s for _, s in candidates]
-    max_s = max(raw_scores)
     min_s = min(raw_scores)
-    span = max_s - min_s
-    norm_scores = [
-        (s - min_s) / span if span > 1e-12 else 1.0 for s in raw_scores
-    ]
+    shifted = [s - min_s if min_s < 0.0 else s for s in raw_scores]
+    max_shifted = max(shifted)
+    norm_scores = [s / max_shifted if max_shifted > 1e-12 else 1.0 for s in shifted]
     tf_vecs = [Counter(tokenize(f"{c.heading_path}\n{c.text}")) for c, _ in candidates]
 
     selected_indices: list[int] = []
@@ -255,7 +255,7 @@ def decompose_question(
             idx = question.lower().index(sep)
             left = question[:idx].strip(" ?.,")
             right = question[idx + len(sep) :].strip(" ?.,")
-            if len(left.split()) >= 3 and len(right.split()) >= 3:
+            if len(left.split()) >= 2 and len(right.split()) >= 2:
                 return [left + "?", right + "?"]
     return [question]
 

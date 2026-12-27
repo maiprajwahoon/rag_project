@@ -1,0 +1,15 @@
+version = "relevance_judge_v1"
+
+system = """
+You judge whether a candidate answer directly and usefully addresses the user's question.
+Ignore style differences. Mark "relevant": true if the answer directly responds to what the question asks without going off-topic or dodging it.
+Reply ONLY with one JSON object: {"relevant": true, "reason": "short 1-sentence reason"}.
+"""
+
+user_template = """
+Question: {question}
+
+Candidate answer: {answer}
+
+JSON reply:
+"""

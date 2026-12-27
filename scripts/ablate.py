@@ -15,13 +15,15 @@ from rag_project.evaluation.ablation import (
     evaluate_variant,
     format_ablation_markdown,
 )
+from rag_project.evaluation.generation_eval import CachedLLM
 from rag_project.evaluation.golden import load_golden
+from rag_project.generation.llm import GeminiClient
 from rag_project.indexing.embedder import Embedder
 from rag_project.indexing.pipeline import build_index
 from rag_project.indexing.store import QdrantStore
 from rag_project.retrieval.bm25 import BM25Index
-from rag_project.retrieval.reranker import CrossEncoderReranker
 from rag_project.retrieval.retriever import HybridRetriever, Mode
+from rag_project.retrieval.techniques import LazyReranker
 
 _PLAIN_COLLECTION = "fastapi_docs_ablate"
 _CTX_COLLECTION = "fastapi_docs_ctx"
@@ -45,6 +47,11 @@ def _parse_args() -> argparse.Namespace:
         "--reindex",
         action="store_true",
         help="Rebuild ablation collections even if they already exist.",
+    )
+    parser.add_argument(
+        "--no-llm-decomp",
+        action="store_true",
+        help="Skip LLM decomposition and use deterministic query splitter.",
     )
     return parser.parse_args()
 
@@ -94,58 +101,213 @@ def main() -> int:
     plain_chunks = plain_store.all_chunks()
     ctx_chunks = ctx_store.all_chunks()
 
-    reranker = CrossEncoderReranker()
+    reranker = LazyReranker()
     reranker.rerank("warmup", plain_chunks[:2], 2)
 
-    retrievers: dict[bool, HybridRetriever] = {
-        False: HybridRetriever(
-            embedder=embedder,
-            store=plain_store,
-            keyword=BM25Index(plain_chunks, use_contextual_prefix=False),
-            reranker=reranker,
-            candidate_k=20,
-            k=10,
+    decomp_llm: CachedLLM | None = None
+    settings = get_settings()
+    if not args.no_llm_decomp and settings.llm_api_key.get_secret_value():
+        decomp_llm = CachedLLM(
+            GeminiClient(
+                model=settings.llm_model_fast,
+                thinking_budget=settings.llm_thinking_budget,
+                max_output_tokens=128,
+            ),
+            Path("eval/cache/llm_cache.json"),
+            min_interval=4.2,
+            namespace=f"decomp::{settings.llm_model_fast}",
+        )
+
+    bm25_plain = BM25Index(plain_chunks, use_contextual_prefix=False)
+    bm25_ctx = BM25Index(ctx_chunks, use_contextual_prefix=True)
+
+    variant_configs: list[tuple[str, Mode, bool, HybridRetriever]] = [
+        (
+            "vector_plain",
+            "vector",
+            False,
+            HybridRetriever(
+                embedder, plain_store, bm25_plain, reranker, candidate_k=20, k=10
+            ),
         ),
-        True: HybridRetriever(
-            embedder=embedder,
-            store=ctx_store,
-            keyword=BM25Index(ctx_chunks, use_contextual_prefix=True),
-            reranker=reranker,
-            candidate_k=20,
-            k=10,
+        (
+            "bm25_plain",
+            "bm25",
+            False,
+            HybridRetriever(
+                embedder, plain_store, bm25_plain, reranker, candidate_k=20, k=10
+            ),
         ),
-    }
+        (
+            "hybrid_plain",
+            "hybrid",
+            False,
+            HybridRetriever(
+                embedder, plain_store, bm25_plain, reranker, candidate_k=20, k=10
+            ),
+        ),
+        (
+            "hybrid_rerank_plain",
+            "hybrid_rerank",
+            False,
+            HybridRetriever(
+                embedder, plain_store, bm25_plain, reranker, candidate_k=20, k=10
+            ),
+        ),
+        (
+            "vector_ctx",
+            "vector",
+            True,
+            HybridRetriever(
+                embedder, ctx_store, bm25_ctx, reranker, candidate_k=20, k=10
+            ),
+        ),
+        (
+            "bm25_ctx",
+            "bm25",
+            True,
+            HybridRetriever(
+                embedder, ctx_store, bm25_ctx, reranker, candidate_k=20, k=10
+            ),
+        ),
+        (
+            "hybrid_ctx",
+            "hybrid",
+            True,
+            HybridRetriever(
+                embedder, ctx_store, bm25_ctx, reranker, candidate_k=20, k=10
+            ),
+        ),
+        (
+            "hybrid_rerank_ctx",
+            "hybrid_rerank",
+            True,
+            HybridRetriever(
+                embedder, ctx_store, bm25_ctx, reranker, candidate_k=20, k=10
+            ),
+        ),
+        (
+            "hybrid_mmr_plain",
+            "hybrid",
+            False,
+            HybridRetriever(
+                embedder,
+                plain_store,
+                bm25_plain,
+                reranker,
+                candidate_k=20,
+                k=10,
+                enable_mmr=True,
+            ),
+        ),
+        (
+            "hybrid_mmr_ctx",
+            "hybrid",
+            True,
+            HybridRetriever(
+                embedder,
+                ctx_store,
+                bm25_ctx,
+                reranker,
+                candidate_k=20,
+                k=10,
+                enable_mmr=True,
+            ),
+        ),
+        (
+            "hybrid_parent_child_plain",
+            "hybrid",
+            False,
+            HybridRetriever(
+                embedder,
+                plain_store,
+                bm25_plain,
+                reranker,
+                candidate_k=20,
+                k=10,
+                all_chunks=plain_chunks,
+                enable_parent_child=True,
+            ),
+        ),
+        (
+            "hybrid_parent_child_ctx",
+            "hybrid",
+            True,
+            HybridRetriever(
+                embedder,
+                ctx_store,
+                bm25_ctx,
+                reranker,
+                candidate_k=20,
+                k=10,
+                all_chunks=ctx_chunks,
+                enable_parent_child=True,
+            ),
+        ),
+        (
+            "hybrid_decomp_plain",
+            "hybrid",
+            False,
+            HybridRetriever(
+                embedder,
+                plain_store,
+                bm25_plain,
+                reranker,
+                candidate_k=20,
+                k=10,
+                enable_query_decomposition=True,
+                decomposition_llm=decomp_llm,
+            ),
+        ),
+        (
+            "hybrid_decomp_ctx",
+            "hybrid",
+            True,
+            HybridRetriever(
+                embedder,
+                ctx_store,
+                bm25_ctx,
+                reranker,
+                candidate_k=20,
+                k=10,
+                enable_query_decomposition=True,
+                decomposition_llm=decomp_llm,
+            ),
+        ),
+    ]
 
     items = load_golden(Path(args.golden))
-    modes: tuple[Mode, ...] = ("vector", "bm25", "hybrid", "hybrid_rerank")
     splits: tuple[Literal["dev", "test"], ...] = ("dev", "test")
 
     all_results: list[AblationResult] = []
     for split in splits:
-        for contextual in (False, True):
-            retriever = retrievers[contextual]
-            suffix = "ctx" if contextual else "plain"
-            for mode in modes:
-                variant = f"{mode}_{suffix}"
-                print(f"[ablate] split={split} variant={variant} ...", flush=True)
-                res = evaluate_variant(
-                    variant=variant,
-                    mode=mode,
-                    contextual=contextual,
-                    split=split,
-                    items=items,
-                    retrieve_fn=lambda q, r=retriever, m=mode: r.retrieve(q, m),  # type: ignore[misc]
-                )
-                all_results.append(res)
-                print(
-                    f"  -> Recall@5={res.recall_at_5:.3f} MRR={res.mrr:.3f} "
-                    f"nDCG@10={res.ndcg_at_10:.3f} p50={res.p50_ms:.1f}ms",
-                    flush=True,
-                )
+        for variant, mode, contextual, retriever in variant_configs:
+            print(f"[ablate] split={split} variant={variant} ...", flush=True)
+            res = evaluate_variant(
+                variant=variant,
+                mode=mode,
+                contextual=contextual,
+                split=split,
+                items=items,
+                retrieve_fn=lambda q, r=retriever, m=mode: r.retrieve(q, m),  # type: ignore[misc]
+            )
+            all_results.append(res)
+            print(
+                f"  -> Recall@5={res.recall_at_5:.3f} MRR={res.mrr:.3f} "
+                f"nDCG@10={res.ndcg_at_10:.3f} p50={res.p50_ms:.1f}ms",
+                flush=True,
+            )
 
     date_str = datetime.now(UTC).strftime("%Y-%m-%d")
     md = format_ablation_markdown(
         all_results, title=f"Retrieval Ablation Results ({date_str})"
+    )
+    md += (
+        "\n## Reranker Lazy-Load Overhead\n\n"
+        f"- Cold load latency: `{reranker.load_ms:.1f} ms`\n"
+        f"- RSS memory delta: `{reranker.rss_delta_mb} MiB`\n"
+        if reranker.load_ms is not None
+        else ""
     )
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,7 +316,14 @@ def main() -> int:
     json_path = Path(args.json_out)
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(
-        json.dumps([r.model_dump() for r in all_results], indent=2),
+        json.dumps(
+            {
+                "reranker_load_ms": reranker.load_ms,
+                "reranker_rss_delta_mb": reranker.rss_delta_mb,
+                "results": [r.model_dump() for r in all_results],
+            },
+            indent=2,
+        ),
         encoding="utf-8",
     )
     print(f"Wrote {out_path} and {json_path}")

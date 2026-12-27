@@ -12,10 +12,12 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field
 
+from rag_project.evaluation.ablation import percentile
 from rag_project.evaluation.golden import GoldenItem
 from rag_project.generation.generator import LLMClient, format_context
 from rag_project.generation.prompts import load_prompt
 from rag_project.generation.schema import AnswerResult
+from rag_project.generation.verifier import compute_groundedness
 
 
 class Asker(Protocol):
@@ -49,6 +51,8 @@ class CachedLLM:
         if cache_path.exists():
             self._cache = json.loads(cache_path.read_text(encoding="utf-8"))
         self.real_calls = 0
+        self.total_calls = 0
+        self.total_sleep_s = 0.0
 
     def _key(self, system: str, user: str) -> str:
         raw = f"{self._namespace}\x00{system}\x00{user}"
@@ -56,6 +60,7 @@ class CachedLLM:
 
     def complete(self, system: str, user: str) -> str:
         """Return a cached reply, or call the model (throttled) and cache it."""
+        self.total_calls += 1
         key = self._key(system, user)
         if key in self._cache:
             return self._cache[key]
@@ -63,6 +68,7 @@ class CachedLLM:
             wait = self._min_interval - (self._clock() - self._last_call)
             if wait > 0:
                 self._sleep(wait)
+                self.total_sleep_s += wait
         reply = self._inner.complete(system, user)
         self._last_call = self._clock()
         self.real_calls += 1
@@ -252,3 +258,143 @@ def save_generation_report(report: GenerationReport, directory: Path) -> Path:
     path = directory / f"generation_{stamp}.json"
     path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
     return path
+
+
+class RelevanceVerdict(BaseModel):
+    """Answer relevance verdict from the relevance judge."""
+
+    relevant: bool
+    reason: str = ""
+
+
+def parse_relevance_verdict(raw: str) -> RelevanceVerdict:
+    """Extract and validate JSON relevance verdict from LLM judge reply."""
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("no JSON object found in relevance judge reply")
+    return RelevanceVerdict.model_validate_json(raw[start : end + 1])
+
+
+def judge_relevance(
+    llm: LLMClient, question: str, answer: str
+) -> RelevanceVerdict | None:
+    """Ask LLM judge whether non-refused answer directly addresses question."""
+    prompt = load_prompt("relevance_judge_v1")
+    user = prompt.user_template.format(question=question, answer=answer)
+    try:
+        return parse_relevance_verdict(llm.complete(prompt.system, user))
+    except ValueError:
+        return None
+
+
+class QualityConfigResult(BaseModel):
+    """Step 4 generation quality metrics for one configuration and split."""
+
+    config: str
+    split: str
+    n_total: int
+    n_answerable: int
+    n_unanswerable: int
+    faithfulness_verifier: float | None
+    answer_relevance: float | None
+    refusal_accuracy: float | None
+    unanswerable_refusal_rate: float | None
+    answered_when_answerable: float | None
+    cited_page_hit_rate: float | None
+    avg_llm_calls: float
+    avg_latency_ms: float
+    p50_latency_ms: float
+
+
+def evaluate_generation_quality(
+    *,
+    config_name: str,
+    split: str,
+    asker: Asker,
+    items: Sequence[GoldenItem],
+    relevance_judge: LLMClient | None = None,
+    llm_call_counter: Callable[[], int] | None = None,
+    sleep_seconds_counter: Callable[[], float] | None = None,
+    progress: Callable[[int, int, str, bool], None] | None = None,
+) -> QualityConfigResult:
+    """Measure claim-verifier faithfulness, answer relevance, refusal accuracy, LLM calls, and latency."""
+    claim_scores: list[float] = []
+    relevance_hits: list[bool] = []
+    answered_ok = 0
+    refused_ok = 0
+    page_hits: list[bool] = []
+    latencies_ms: list[float] = []
+    llm_call_counts: list[int] = []
+
+    answerable_count = sum(1 for i in items if i.answerable)
+    unanswerable_count = len(items) - answerable_count
+
+    for idx, item in enumerate(items, start=1):
+        calls_before = llm_call_counter() if llm_call_counter is not None else 0
+        sleep_before = (
+            sleep_seconds_counter() if sleep_seconds_counter is not None else 0.0
+        )
+        t0 = time.perf_counter()
+        result = asker.ask(item.question)
+        raw_elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        sleep_after = (
+            sleep_seconds_counter() if sleep_seconds_counter is not None else 0.0
+        )
+        calls_after = llm_call_counter() if llm_call_counter is not None else result.attempts
+
+        active_ms = max(0.0, raw_elapsed_ms - (sleep_after - sleep_before) * 1000.0)
+        latencies_ms.append(active_ms)
+        llm_call_counts.append(
+            max(0, calls_after - calls_before)
+            if llm_call_counter is not None
+            else result.attempts
+        )
+
+        if item.answerable and not result.refused:
+            answered_ok += 1
+            page_hits.append(any(c.source_path in item.pages for c in result.citations))
+        elif not item.answerable and result.refused:
+            refused_ok += 1
+
+        if not result.refused and result.citations:
+            verifier_report = compute_groundedness(result.answer, result.citations)
+            claim_scores.append(verifier_report.score)
+
+        if not result.refused and relevance_judge is not None:
+            verdict = judge_relevance(relevance_judge, item.question, result.answer)
+            if verdict is not None:
+                relevance_hits.append(verdict.relevant)
+
+        if progress is not None:
+            progress(idx, len(items), item.id, result.refused)
+
+    n_total = len(items)
+    return QualityConfigResult(
+        config=config_name,
+        split=split,
+        n_total=n_total,
+        n_answerable=answerable_count,
+        n_unanswerable=unanswerable_count,
+        faithfulness_verifier=(
+            sum(claim_scores) / len(claim_scores) if claim_scores else None
+        ),
+        answer_relevance=(
+            sum(1 for r in relevance_hits if r) / len(relevance_hits)
+            if relevance_hits
+            else None
+        ),
+        refusal_accuracy=_rate(answered_ok + refused_ok, n_total),
+        unanswerable_refusal_rate=_rate(refused_ok, unanswerable_count),
+        answered_when_answerable=_rate(answered_ok, answerable_count),
+        cited_page_hit_rate=(
+            sum(1 for h in page_hits if h) / len(page_hits) if page_hits else None
+        ),
+        avg_llm_calls=(
+            sum(llm_call_counts) / len(llm_call_counts) if llm_call_counts else 0.0
+        ),
+        avg_latency_ms=(
+            sum(latencies_ms) / len(latencies_ms) if latencies_ms else 0.0
+        ),
+        p50_latency_ms=percentile(latencies_ms, 50.0),
+    )
