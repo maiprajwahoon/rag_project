@@ -1045,8 +1045,10 @@ def chat(
                         if request.history
                         else ""
                     )
+                    today_str = datetime.now().astimezone().strftime("%A, %B %d, %Y")
                     general_ans = runtime.llm.complete(
-                        _GENERAL_CHAT_SYSTEM, f"{hist_prefix}Question: {standalone_question}"
+                        _GENERAL_CHAT_SYSTEM,
+                        f"Current local date: {today_str}.\n\n{hist_prefix}Question: {standalone_question}",
                     ).strip()
                     from rag_project.generation.schema import AnswerResult
 
@@ -1127,9 +1129,10 @@ def chat(
                             if request.history
                             else ""
                         )
+                        today_str = datetime.now().astimezone().strftime("%A, %B %d, %Y")
                         general_ans = runtime.llm.complete(
                             _GENERAL_CHAT_SYSTEM,
-                            f"{hist_prefix}Question: {standalone_question}",
+                            f"Current local date: {today_str}.\n\n{hist_prefix}Question: {standalone_question}",
                         ).strip()
                         result.answer = general_ans
                         result.refused = False

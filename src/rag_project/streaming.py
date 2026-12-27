@@ -6,6 +6,7 @@ import json
 import re
 import time
 from collections.abc import Iterator, Sequence
+from datetime import datetime
 from typing import Any
 
 from rag_project.generation.generator import (
@@ -138,16 +139,29 @@ def stream_rag_events(
         else "(No uploaded documents yet. Answer directly using Mode B with [[GENERAL]].)"
     )
     history_block = f"Conversation history:\n{history_text}\n\n" if history_text else ""
+    current_date_line = (
+        f"Current local date: {datetime.now().astimezone().strftime('%A, %B %d, %Y')}.\n\n"
+        if allow_general
+        else ""
+    )
     try:
         user_prompt = cfg.user_template.format(
             context=context_text,
             question=question,
             history_block=history_block,
+            current_date_line=current_date_line,
         )
     except KeyError:
-        user_prompt = cfg.user_template.format(
-            context=context_text, question=question
-        )
+        try:
+            user_prompt = cfg.user_template.format(
+                context=context_text,
+                question=question,
+                history_block=history_block,
+            )
+        except KeyError:
+            user_prompt = cfg.user_template.format(
+                context=context_text, question=question
+            )
     yield format_sse(
         "status",
         {"stage": "generating", "message": "Writing grounded answer..."},

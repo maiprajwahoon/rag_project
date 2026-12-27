@@ -695,13 +695,17 @@ def test_citation_followup_rewrite_and_neighbor_expansion() -> None:
 
 
 def test_allow_general_fallback_answers_without_docs_and_streams() -> None:
+    seen_users: list[str] = []
+
     class _GeneralLLM(FakeChatLLM):
         def complete(self, system: str, user: str) -> str:
+            seen_users.append(user)
             if "direct" in system.lower() or "general knowledge" in system.lower():
                 return "Hello! Ask me anything about your docs or general topics."
             return super().complete(system, user)
 
         def stream_text(self, system: str, user: str):
+            seen_users.append(user)
             yield "[[GENERAL]]\nHello! Ask me anything."
 
     client = _make_client(runtime=_make_runtime(llm=_GeneralLLM()))
@@ -756,3 +760,4 @@ def test_allow_general_fallback_answers_without_docs_and_streams() -> None:
     assert "event: replace" not in raw2
     assert '"refused": false' in raw2
     assert '"search_mode": "general"' in raw2
+    assert any("Current local date:" in u for u in seen_users)
