@@ -179,7 +179,6 @@ export function ChatArea({
   const messages = conversation?.messages ?? [];
   const examples = EXAMPLE_QUESTIONS[workspace];
   const trimmedLength = input.trim().length;
-  const isTooShort = false;
   const isReadyToSend = !isSending && trimmedLength >= 1;
 
   const thinkingLabel =
