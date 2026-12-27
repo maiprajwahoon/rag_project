@@ -407,3 +407,26 @@ def test_wilson_and_bootstrap_ci_and_refusal_counts() -> None:
     assert res.refusal_accuracy_ci is not None
     assert res.unanswerable_refusal_ci is not None
     assert res.p50_latency_ci_ms is not None
+
+
+def test_golden_v3_confirm_no_overlap_with_v1_or_v2() -> None:
+    from rag_project.evaluation.golden import load_golden
+
+    v1 = load_golden(Path("eval/golden.jsonl"))
+    v2 = load_golden(Path("eval/golden_v2.jsonl"))
+    v3 = load_golden(Path("eval/golden_v3_confirm.jsonl"))
+    assert len(v3) == 35
+    assert sum(1 for i in v3 if i.answerable) == 28
+    assert sum(1 for i in v3 if not i.answerable) == 7
+
+    prior_pages = {p for item in (*v1, *v2) for p in item.pages}
+    prior_questions = {item.question.strip().lower() for item in (*v1, *v2)}
+    for item in v3:
+        assert item.question.strip().lower() not in prior_questions
+        assert not (set(item.pages) & prior_pages)
+
+    docs_root = Path("data/raw/fastapi/docs/en/docs")
+    if docs_root.exists():
+        for item in v3:
+            for page in item.pages:
+                assert (docs_root / page).is_file(), f"Missing page {page}"
