@@ -40,7 +40,13 @@ def extract_inline_citations(text: str) -> list[str]:
             continue
         for raw_part in inner.split(","):
             cid = raw_part.strip()
-            if not cid or cid.isdigit() or " " in cid or cid in seen:
+            if (
+                not cid
+                or cid.isdigit()
+                or " " in cid
+                or cid in {"GENERAL", "REFUSED"}
+                or cid in seen
+            ):
                 continue
             seen.add(cid)
             found.append(cid)
@@ -230,6 +236,7 @@ def stream_rag_events(
 
     if allow_general and full_raw.startswith(GENERAL_SENTINEL):
         is_general_stream = True
+        full_raw = full_raw[len(GENERAL_SENTINEL) :].lstrip()
     extracted = extract_inline_citations(full_raw)
     if is_general_stream and not extracted:
         yield format_sse("citations", {"citations": []})

@@ -725,7 +725,7 @@ def test_allow_general_fallback_answers_without_docs_and_streams() -> None:
     assert body["citations"] == []
     assert "Hello!" in body["answer"]
 
-    # Streaming general mode strips [[GENERAL]] and sets search_mode="general"
+    # Streaming general mode strips [[GENERAL]] and sets search_mode="general" without replace/refusal
     r_stream = client.post(
         "/chat/stream",
         headers=headers,
@@ -734,5 +734,25 @@ def test_allow_general_fallback_answers_without_docs_and_streams() -> None:
     assert r_stream.status_code == 200
     raw = r_stream.text
     assert "[[GENERAL]]" not in raw
+    assert "event: replace" not in raw
     assert "Hello!" in raw
+    assert '"refused": false' in raw
     assert '"search_mode": "general"' in raw
+
+    # Also works when a document IS uploaded and model uses Mode B ([[GENERAL]])
+    client.post(
+        "/documents",
+        headers=headers,
+        files={"file": ("notes.txt", b"Quarterly revenue was 5M USD.", "text/plain")},
+    )
+    r_stream_with_doc = client.post(
+        "/chat/stream",
+        headers=headers,
+        json={"question": "who are you?", "allow_general": True},
+    )
+    assert r_stream_with_doc.status_code == 200
+    raw2 = r_stream_with_doc.text
+    assert "[[GENERAL]]" not in raw2
+    assert "event: replace" not in raw2
+    assert '"refused": false' in raw2
+    assert '"search_mode": "general"' in raw2
