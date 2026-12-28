@@ -1,7 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   ArrowLeft,
   BookOpen,
   Check,
@@ -14,7 +16,16 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
-import { fetchDocumentSource, simplifyText } from "@/lib/api";
+import {
+  ApiError,
+  fetchDocumentFileBytes,
+  fetchDocumentSource,
+  simplifyText,
+} from "@/lib/api";
+import {
+  findNormalizedMatch,
+  pickHighlightSentences,
+} from "@/lib/highlightMatcher";
 import {
   PRESS_TAP,
   REDUCED_FADE_TRANSITION,
@@ -27,59 +38,105 @@ import type {
   SimplifyLanguage,
 } from "@/lib/types";
 
+const PdfSourceViewer = dynamic(
+  () => import("./PdfSourceViewer").then((mod) => mod.PdfSourceViewer),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        className="flex items-center justify-center gap-2 rounded-2xl border py-12 text-xs"
+        style={{
+          borderColor: "var(--border-hairline)",
+          color: "var(--text-secondary)",
+        }}
+      >
+        <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" aria-hidden="true" />
+        <span>Loading PDF viewer...</span>
+      </div>
+    ),
+  }
+);
+
 interface CitationDrawerProps {
   citation: Citation | null;
   citationIndex: number | null;
+  answerText?: string | null;
   layoutId?: string;
   sessionId?: string | null;
   onClose: () => void;
 }
 
-function renderHighlightedText(text: string, snippet: string, start?: number, end?: number) {
-  if (
-    typeof start === "number" &&
-    typeof end === "number" &&
-    start >= 0 &&
-    end > start &&
-    end <= text.length
-  ) {
-    return (
-      <>
-        {text.slice(0, start)}
-        <mark className="rounded bg-[var(--accent-soft)] px-0.5 text-[var(--text-primary)] ring-1 ring-[var(--accent)]/40">
-          {text.slice(start, end)}
-        </mark>
-        {text.slice(end)}
-      </>
-    );
+function renderHighlightedTextBlock(
+  text: string,
+  sentences: string[],
+  reducedMotion: boolean,
+  firstMarkRef?: React.Ref<HTMLElement>
+) {
+  if (sentences.length === 0) {
+    return text;
   }
-  const needle = snippet.trim();
-  if (needle) {
-    const idx = text.indexOf(needle);
-    if (idx !== -1) {
-      return (
-        <>
-          {text.slice(0, idx)}
-          <mark className="rounded bg-[var(--accent-soft)] px-0.5 text-[var(--text-primary)] ring-1 ring-[var(--accent)]/40">
-            {text.slice(idx, idx + needle.length)}
-          </mark>
-          {text.slice(idx + needle.length)}
-        </>
-      );
+
+  const hits: Array<{ start: number; end: number }> = [];
+  for (const s of sentences) {
+    const found = findNormalizedMatch(text, s);
+    if (found) {
+      hits.push({ start: found.start, end: found.end });
     }
   }
-  return text;
+  if (hits.length === 0) {
+    return text;
+  }
+
+  hits.sort((a, b) => a.start - b.start);
+  const merged: Array<{ start: number; end: number }> = [];
+  for (const h of hits) {
+    const last = merged[merged.length - 1];
+    if (last && h.start <= last.end) {
+      last.end = Math.max(last.end, h.end);
+    } else {
+      merged.push({ ...h });
+    }
+  }
+
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  merged.forEach((h, idx) => {
+    if (h.start > cursor) {
+      nodes.push(text.slice(cursor, h.start));
+    }
+    nodes.push(
+      <mark
+        key={`hl-${idx}`}
+        ref={idx === 0 ? firstMarkRef : undefined}
+        data-text-highlight="true"
+        className="rounded px-0.5 text-[var(--text-primary)]"
+        style={{
+          backgroundColor: "rgba(250, 204, 21, 0.42)",
+          transition: reducedMotion ? undefined : "background-color 150ms ease",
+        }}
+      >
+        {text.slice(h.start, h.end)}
+      </mark>
+    );
+    cursor = h.end;
+  });
+  if (cursor < text.length) {
+    nodes.push(text.slice(cursor));
+  }
+  return nodes;
 }
 
 export function CitationDrawer({
   citation,
   citationIndex,
+  answerText,
   layoutId,
   sessionId,
   onClose,
 }: CitationDrawerProps) {
-  const reduced = useReducedMotion();
+  const reduced = Boolean(useReducedMotion());
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const firstTextMarkRef = useRef<HTMLElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [openForChunkId, setOpenForChunkId] = useState<string | null>(null);
   const [sourceLoading, setSourceLoading] = useState(false);
@@ -88,6 +145,11 @@ export function CitationDrawer({
     message: string;
   } | null>(null);
   const [sourceDoc, setSourceDoc] = useState<DocumentSourceResponse | null>(null);
+  const [pdfFileState, setPdfFileState] = useState<{
+    docId: string;
+    bytes: Uint8Array | null;
+    missingNotice: string | null;
+  } | null>(null);
   const [simplifyLoading, setSimplifyLoading] = useState(false);
   const [simplifiedExcerpt, setSimplifiedExcerpt] = useState<{
     chunkId: string;
@@ -96,13 +158,13 @@ export function CitationDrawer({
   } | null>(null);
 
   const sourceOpen = Boolean(citation && openForChunkId === citation.chunk_id);
-  const activeSimplified =
-    citation && simplifiedExcerpt?.chunkId === citation.chunk_id
-      ? simplifiedExcerpt
-      : null;
   const sourceError =
     citation && sourceErrorState?.chunkId === citation.chunk_id
       ? sourceErrorState.message
+      : null;
+  const activeSimplified =
+    citation && simplifiedExcerpt?.chunkId === citation.chunk_id
+      ? simplifiedExcerpt
       : null;
 
   useEffect(() => {
@@ -124,6 +186,20 @@ export function CitationDrawer({
     return /^[0-9a-f]{16,}$/i.test(prefix) ? prefix : null;
   }, [citation]);
 
+  const highlightPick = useMemo(() => {
+    if (!citation) return { sentences: [], confident: false };
+    return pickHighlightSentences(
+      citation.text,
+      answerText,
+      citation.chunk_id,
+      citationIndex
+    );
+  }, [citation, answerText, citationIndex]);
+
+  const isPagedSourceName = Boolean(
+    citation && /\.(pdf|docx)$/i.test(citation.source_path)
+  );
+
   const pageLabel =
     citation && typeof citation.page_number === "number"
       ? `Page ${citation.page_number}`
@@ -135,19 +211,43 @@ export function CitationDrawer({
     if (!sessionId || !userDocId) {
       setSourceErrorState({
         chunkId: citation.chunk_id,
-        message: "Full page view is available for uploaded documents in this session.",
+        message: "Full document view is available for uploaded documents in this session.",
       });
       return;
     }
-    if (sourceDoc && sourceDoc.doc_id === userDocId) {
+
+    const alreadyLoadedDoc = sourceDoc && sourceDoc.doc_id === userDocId;
+    const alreadyLoadedPdf = pdfFileState && pdfFileState.docId === userDocId;
+    if (alreadyLoadedDoc && (alreadyLoadedPdf || !isPagedSourceName)) {
       setSourceErrorState(null);
       return;
     }
+
     setSourceLoading(true);
     setSourceErrorState(null);
     try {
-      const data = await fetchDocumentSource(sessionId, userDocId);
-      setSourceDoc(data);
+      const srcData = alreadyLoadedDoc
+        ? sourceDoc
+        : await fetchDocumentSource(sessionId, userDocId);
+      setSourceDoc(srcData);
+
+      const shouldFetchPdf = srcData.has_pdf || isPagedSourceName;
+      if (shouldFetchPdf && !alreadyLoadedPdf) {
+        try {
+          const bytes = await fetchDocumentFileBytes(sessionId, userDocId);
+          setPdfFileState({ docId: userDocId, bytes, missingNotice: null });
+        } catch (pdfErr) {
+          const isMissing =
+            pdfErr instanceof ApiError && pdfErr.status === 404;
+          setPdfFileState({
+            docId: userDocId,
+            bytes: null,
+            missingNotice: isMissing
+              ? "Original PDF file is unavailable for this upload (re-upload this document to view the rendered PDF). Showing indexed text view."
+              : "Could not load original PDF file; showing indexed text view.",
+          });
+        }
+      }
     } catch (err) {
       setSourceErrorState({
         chunkId: citation.chunk_id,
@@ -167,12 +267,19 @@ export function CitationDrawer({
     return exact ?? sourceDoc.blocks[0] ?? null;
   }, [sourceDoc, citation]);
 
-  const targetSpan = useMemo(() => {
-    if (!targetBlock || !citation) return null;
-    return (
-      targetBlock.chunks.find((c) => c.chunk_id === citation.chunk_id) ?? null
-    );
-  }, [targetBlock, citation]);
+  const activePdfState =
+    userDocId && pdfFileState?.docId === userDocId ? pdfFileState : null;
+
+  useEffect(() => {
+    if (!sourceOpen || activePdfState?.bytes || !targetBlock) return;
+    const el = firstTextMarkRef.current;
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({
+        behavior: reduced ? "auto" : "smooth",
+        block: "center",
+      });
+    }
+  }, [sourceOpen, activePdfState?.bytes, targetBlock, reduced]);
 
   const handleSimplifyExcerpt = async (language: SimplifyLanguage) => {
     if (!citation || !sessionId) return;
@@ -222,7 +329,7 @@ export function CitationDrawer({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={REDUCED_FADE_TRANSITION}
-          className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-black/40"
           onClick={onClose}
           role="presentation"
         >
@@ -248,7 +355,7 @@ export function CitationDrawer({
             }
             transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
             className={`glass-surface flex h-full w-full flex-col border-l transition-[max-width] duration-200 ${
-              sourceOpen ? "max-w-2xl" : "max-w-md"
+              sourceOpen ? "max-w-4xl" : "max-w-lg"
             }`}
             style={{ boxShadow: "var(--shadow-lg)" }}
             onClick={(e) => e.stopPropagation()}
@@ -308,9 +415,9 @@ export function CitationDrawer({
               </motion.button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-5">
+            <div className="flex flex-1 flex-col overflow-y-auto px-5 py-4">
               {sourceOpen ? (
-                <div className="space-y-4">
+                <div className="flex flex-1 flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
@@ -325,11 +432,13 @@ export function CitationDrawer({
                       className="text-xs font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      {targetBlock
-                        ? typeof targetBlock.page_number === "number"
-                          ? `Page ${targetBlock.page_number} (highlighted passage)`
-                          : `${targetBlock.heading_path || "Section"} · page unavailable`
-                        : pageLabel}
+                      {activePdfState?.bytes
+                        ? `${citation.source_path} · ${pageLabel}`
+                        : targetBlock
+                          ? typeof targetBlock.page_number === "number"
+                            ? `Page ${targetBlock.page_number}`
+                            : `${targetBlock.heading_path || "Section"} · page unavailable`
+                          : pageLabel}
                     </span>
                   </div>
 
@@ -342,7 +451,7 @@ export function CitationDrawer({
                       }}
                     >
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      <span>Loading original source context...</span>
+                      <span>Loading document viewer...</span>
                     </div>
                   ) : sourceError ? (
                     <div
@@ -355,25 +464,68 @@ export function CitationDrawer({
                     >
                       <p>{sourceError}</p>
                       <div className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[var(--text-primary)]">
-                        {renderHighlightedText(citation.text, citation.text)}
+                        {renderHighlightedTextBlock(
+                          citation.text,
+                          highlightPick.sentences,
+                          reduced
+                        )}
                       </div>
                     </div>
+                  ) : activePdfState?.bytes ? (
+                    <PdfSourceViewer
+                      key={`${userDocId}-${citation.chunk_id}`}
+                      pdfBytes={activePdfState.bytes}
+                      initialPage={citation.page_number ?? 1}
+                      highlightSentences={highlightPick.sentences}
+                      confidentMatch={highlightPick.confident}
+                      reducedMotion={reduced}
+                    />
                   ) : targetBlock ? (
-                    <div
-                      data-testid="source-passage-view"
-                      className="whitespace-pre-wrap rounded-2xl border p-4 font-mono text-xs leading-relaxed"
-                      style={{
-                        backgroundColor: "var(--bg-elevated)",
-                        borderColor: "var(--border-hairline)",
-                        color: "var(--text-primary)",
-                      }}
-                    >
-                      {renderHighlightedText(
-                        targetBlock.text,
-                        citation.text,
-                        targetSpan?.local_start,
-                        targetSpan?.local_end
+                    <div className="space-y-3">
+                      {activePdfState?.missingNotice && (
+                        <div
+                          role="status"
+                          data-testid="missing-pdf-notice"
+                          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                        >
+                          <AlertCircle
+                            className="h-3.5 w-3.5 shrink-0 text-amber-500"
+                            aria-hidden="true"
+                          />
+                          <span>{activePdfState.missingNotice}</span>
+                        </div>
                       )}
+                      {!highlightPick.confident && (
+                        <div
+                          role="status"
+                          data-testid="no-confident-match-notice"
+                          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                        >
+                          <AlertCircle
+                            className="h-3.5 w-3.5 shrink-0 text-amber-500"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            No confident sentence highlight match; showing text without a highlight.
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        data-testid="source-passage-view"
+                        className="whitespace-pre-wrap rounded-2xl border p-4 font-mono text-xs leading-relaxed"
+                        style={{
+                          backgroundColor: "var(--bg-elevated)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-primary)",
+                        }}
+                      >
+                        {renderHighlightedTextBlock(
+                          targetBlock.text,
+                          highlightPick.confident ? highlightPick.sentences : [],
+                          reduced,
+                          firstTextMarkRef
+                        )}
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -434,9 +586,11 @@ export function CitationDrawer({
                       color: "var(--text-primary)",
                     }}
                   >
-                    <mark className="rounded bg-[var(--accent-soft)]/50 px-0.5 text-[var(--text-primary)]">
-                      {citation.text}
-                    </mark>
+                    {renderHighlightedTextBlock(
+                      citation.text,
+                      highlightPick.confident ? highlightPick.sentences : [],
+                      reduced
+                    )}
                   </div>
                   <p
                     className="mt-3 text-[11px]"

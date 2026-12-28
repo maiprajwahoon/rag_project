@@ -82,7 +82,8 @@ interface ChatAreaProps {
   onSelectCitation: (
     citation: Citation,
     index: number,
-    layoutId: string
+    layoutId: string,
+    answerText?: string
   ) => void;
 }
 

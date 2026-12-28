@@ -662,6 +662,40 @@ export async function fetchDocumentSource(
   );
 }
 
+export async function fetchDocumentFileBytes(
+  sessionId: string,
+  docId: string,
+  options?: { baseUrl?: string; fetcher?: typeof fetch; signal?: AbortSignal }
+): Promise<Uint8Array> {
+  const fetcher = options?.fetcher ?? fetch;
+  const url = `${options?.baseUrl ?? getApiBaseUrl()}/documents/${encodeURIComponent(docId)}/file`;
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      method: "GET",
+      headers: { "X-Session-Id": sessionId },
+      signal: options?.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    throw new ApiError({
+      status: 0,
+      detail: err instanceof Error ? err.message : "Network error",
+      kind: "network",
+      message: "Unable to load original PDF file.",
+      retryable: true,
+    });
+  }
+  if (!response.ok) {
+    const detail = await readErrorDetail(response);
+    throw mapHttpError(response.status, detail, response.headers.get("Retry-After"));
+  }
+  const buf = await response.arrayBuffer();
+  return new Uint8Array(buf);
+}
+
 export async function fetchIdeaGalaxy(
   sessionId: string,
   options?: {

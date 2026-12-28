@@ -165,7 +165,8 @@ interface MessageBubbleProps {
   onSelectCitation: (
     citation: Citation,
     index: number,
-    layoutId: string
+    layoutId: string,
+    answerText?: string
   ) => void;
   onRetry?: () => void;
   onOpenUploads?: () => void;
@@ -489,7 +490,7 @@ export function MessageBubble({
                       }
                       onClick={(e) => {
                         e.stopPropagation();
-                        onSelectCitation(citation, idx + 1, chipLayoutId);
+                        onSelectCitation(citation, idx + 1, chipLayoutId, message.content);
                       }}
                       aria-label={`Open citation ${idx + 1}: ${citation.source_path}`}
                       className="inline-flex min-h-[34px] max-w-xs items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"

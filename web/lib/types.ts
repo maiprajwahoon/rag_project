@@ -79,6 +79,7 @@ export interface DocumentSourceResponse {
   doc_id: string;
   filename: string;
   has_pages: boolean;
+  has_pdf?: boolean;
   blocks: DocumentSourceBlock[];
 }
 

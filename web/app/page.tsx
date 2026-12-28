@@ -97,6 +97,7 @@ export default function HomePage() {
     citation: Citation;
     index: number;
     layoutId: string;
+    answerText?: string;
   } | null>(null);
 
   const sidebarWorkspace: SidebarWorkspace = galaxyMode
@@ -153,8 +154,8 @@ export default function HomePage() {
   );
 
   const handleSelectCitation = useCallback(
-    (citation: Citation, index: number, layoutId: string) => {
-      setActiveCitation({ citation, index, layoutId });
+    (citation: Citation, index: number, layoutId: string, answerText?: string) => {
+      setActiveCitation({ citation, index, layoutId, answerText });
     },
     []
   );
@@ -285,6 +286,7 @@ export default function HomePage() {
                   <CitationDrawer
                     citation={activeCitation?.citation ?? null}
                     citationIndex={activeCitation?.index ?? null}
+                    answerText={activeCitation?.answerText}
                     layoutId={activeCitation?.layoutId}
                     sessionId={sessionId}
                     onClose={() => setActiveCitation(null)}

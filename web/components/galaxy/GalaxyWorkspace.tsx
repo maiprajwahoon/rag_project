@@ -34,7 +34,12 @@ interface GalaxyWorkspaceProps {
   themePreference: ThemePreference;
   onCycleTheme: () => void;
   onOpenMobileSidebar: () => void;
-  onSelectCitation: (citation: Citation, index: number, layoutId: string) => void;
+  onSelectCitation: (
+    citation: Citation,
+    index: number,
+    layoutId: string,
+    answerText?: string
+  ) => void;
   onReturnToChat: () => void;
 }
 
@@ -314,7 +319,7 @@ export function GalaxyWorkspace({
       setHoveredStarId(prev.star_id);
     } else if (event.key === "Enter" && activeStar) {
       event.preventDefault();
-      onSelectCitation(starToCitation(activeStar), 1, `galaxy-${activeStar.star_id}`);
+      onSelectCitation(starToCitation(activeStar), 1, `galaxy-${activeStar.star_id}`, activeStar.text);
     } else if (event.key === "Escape") {
       setFocusedStarId(null);
       setHoveredStarId(null);
@@ -498,7 +503,7 @@ export function GalaxyWorkspace({
               onHoverStar={setHoveredStarId}
               onSelectStar={(star) => {
                 setFocusedStarId(star.star_id);
-                onSelectCitation(starToCitation(star), 1, `galaxy-${star.star_id}`);
+                onSelectCitation(starToCitation(star), 1, `galaxy-${star.star_id}`, star.text);
               }}
               onFallbackToChat={onReturnToChat}
               onProjectedCoords={setProjectedCoords}
@@ -554,7 +559,7 @@ export function GalaxyWorkspace({
                       onMouseLeave={() => setHoveredStarId(null)}
                       onClick={() => {
                         setFocusedStarId(item.star.star_id);
-                        onSelectCitation(item.citation, idx + 1, `trace-cit-${idx}`);
+                        onSelectCitation(item.citation, idx + 1, `trace-cit-${idx}`, item.text);
                       }}
                       className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-[var(--bg-elevated)]"
                       style={{ color: "var(--text-secondary)" }}
@@ -604,7 +609,8 @@ export function GalaxyWorkspace({
                   onSelectCitation(
                     starToCitation(activeStar),
                     1,
-                    `hud-${activeStar.star_id}`
+                    `hud-${activeStar.star_id}`,
+                    activeStar.text
                   )
                 }
                 className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
@@ -697,7 +703,8 @@ export function GalaxyWorkspace({
                         onSelectCitation(
                           starToCitation(star),
                           idx + 1,
-                          `galaxy-list-${star.star_id}`
+                          `galaxy-list-${star.star_id}`,
+                          star.text
                         )
                       }
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
