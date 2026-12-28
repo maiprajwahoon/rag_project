@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDown, ArrowUp, Loader2, Menu, Mic, MicOff, Paperclip, Square } from "lucide-react";
 import {
   AnimatePresence,
@@ -56,6 +56,10 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   };
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
+
+const subscribeNoop = () => () => {};
+const getSpeechSupportedClient = () => Boolean(getSpeechRecognitionCtor());
+const getSpeechSupportedServer = () => false;
 
 interface ChatAreaProps {
   sessionId?: string | null;
@@ -141,7 +145,11 @@ export function ChatArea({
   const [input, setInput] = useState("");
   const [isNearBottom, setIsNearBottom] = useState(true);
   const [isListening, setIsListening] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
+  const speechSupported = useSyncExternalStore(
+    subscribeNoop,
+    getSpeechSupportedClient,
+    getSpeechSupportedServer
+  );
   const [micError, setMicError] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -151,11 +159,7 @@ export function ChatArea({
   const inputBeforeSpeechRef = useRef("");
 
   useEffect(() => {
-    const raf = window.requestAnimationFrame(() => {
-      setSpeechSupported(Boolean(getSpeechRecognitionCtor()));
-    });
     return () => {
-      window.cancelAnimationFrame(raf);
       recognitionRef.current?.stop();
     };
   }, []);
