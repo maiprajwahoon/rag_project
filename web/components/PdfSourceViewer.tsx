@@ -166,7 +166,7 @@ export function PdfSourceViewer({
     const el = scrollWrapRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const updateWidth = () => {
-      const nextW = Math.max(260, Math.floor(el.clientWidth - 28));
+      const nextW = Math.max(240, Math.floor(el.clientWidth - 40));
       setContainerWidth(nextW);
       if (el.clientWidth < 600) {
         setFitWidth(true);
@@ -208,7 +208,7 @@ export function PdfSourceViewer({
     !confidentMatch || (matchedOnPage !== null && matchedOnPage === 0);
 
   return (
-    <div className="flex h-full min-h-[380px] flex-col gap-3">
+    <div className="flex h-full min-h-[380px] min-w-0 flex-col gap-3">
       {/* Compact toolbar */}
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs"

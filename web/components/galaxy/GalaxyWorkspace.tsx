@@ -23,6 +23,7 @@ import type {
   ThemePreference,
 } from "@/lib/types";
 
+import { getCleanHeadingPath } from "@/lib/citationLabel";
 import { ThemeToggle } from "../ThemeToggle";
 import { GalaxyCanvas, type ProjectedStarPoint } from "./GalaxyCanvas";
 
@@ -600,9 +601,9 @@ export function GalaxyWorkspace({
                     : "page unavailable"}
                 </span>
               </div>
-              {activeStar.heading_path && (
+              {getCleanHeadingPath(activeStar.heading_path, activeStar.page_number) && (
                 <p className="mt-0.5 truncate text-[11px] text-[var(--accent)]">
-                  {activeStar.heading_path}
+                  {getCleanHeadingPath(activeStar.heading_path, activeStar.page_number)}
                 </p>
               )}
               <p className="mt-1.5 line-clamp-3 text-[11px]" style={{ color: "var(--text-secondary)" }}>
@@ -686,9 +687,9 @@ export function GalaxyWorkspace({
                           : "page unavailable"}
                       </span>
                     </div>
-                    {star.heading_path && (
+                    {getCleanHeadingPath(star.heading_path, star.page_number) && (
                       <p className="mt-0.5 truncate text-[11px] text-[var(--accent)]">
-                        {star.heading_path}
+                        {getCleanHeadingPath(star.heading_path, star.page_number)}
                       </p>
                     )}
                     <p

@@ -148,7 +148,7 @@ export const ChatArea = memo(function ChatArea({
         : "Searching FastAPI docs...";
 
   return (
-    <div className="relative flex min-w-0 flex-1 flex-col bg-transparent">
+    <div className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden bg-transparent">
       <header className="glass-surface sticky top-0 z-20 flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <motion.button
@@ -203,9 +203,9 @@ export const ChatArea = memo(function ChatArea({
       <main
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6"
+        className="relative flex-1 overflow-x-hidden overflow-y-auto px-4 py-6 sm:px-6"
       >
-        <div className="mx-auto flex max-w-[720px] flex-col gap-6">
+        <div className="mx-auto flex w-full min-w-0 max-w-[720px] flex-col gap-6">
           {messages.length === 0 ? (
             <motion.div
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}

@@ -26,6 +26,7 @@ import {
   findNormalizedMatch,
   pickHighlightSentences,
 } from "@/lib/highlightMatcher";
+import { getCleanHeadingPath } from "@/lib/citationLabel";
 import {
   PRESS_TAP,
   REDUCED_FADE_TRANSITION,
@@ -205,6 +206,10 @@ export function CitationDrawer({
       ? `Page ${citation.page_number}`
       : "page unavailable";
 
+  const cleanHeadingPath = citation
+    ? getCleanHeadingPath(citation.heading_path, citation.page_number)
+    : null;
+
   const handleOpenSource = async () => {
     if (!citation) return;
     setOpenForChunkId(citation.chunk_id);
@@ -354,7 +359,7 @@ export function CitationDrawer({
                 : { x: 36, opacity: 0 }
             }
             transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
-            className={`flex h-full w-full flex-col border-l transition-[max-width] duration-200 ${
+            className={`flex h-full w-full min-w-0 flex-col overflow-x-hidden border-l transition-[max-width] duration-200 ${
               sourceOpen ? "max-w-4xl" : "max-w-lg"
             }`}
             style={{
@@ -397,12 +402,12 @@ export function CitationDrawer({
                   />
                   <span className="truncate">{citation.source_path}</span>
                 </h2>
-                {citation.heading_path && (
+                {cleanHeadingPath && (
                   <p
                     className="mt-0.5 text-xs"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    {citation.heading_path}
+                    {cleanHeadingPath}
                   </p>
                 )}
               </div>

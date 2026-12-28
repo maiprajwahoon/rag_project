@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
+import { getCleanHeadingPath } from "@/lib/citationLabel";
 import { PRESS_TAP, REDUCED_FADE_TRANSITION, SPRING_GENTLE } from "@/lib/motion";
 import {
   downloadMarkdownFile,
@@ -313,14 +314,27 @@ export function StudyAnswerCard({
                       <span className="truncate font-medium">
                         [{cIdx + 1}] {cit.source_path}
                       </span>
-                      {cit.heading_path && (
-                        <span
-                          className="hidden truncate sm:inline"
-                          style={{ color: "var(--text-tertiary)" }}
-                        >
-                          · {cit.heading_path}
-                        </span>
-                      )}
+                      {(() => {
+                        const pagePart =
+                          typeof cit.page_number === "number"
+                            ? `Page ${cit.page_number}`
+                            : null;
+                        const cleanHeading = getCleanHeadingPath(
+                          cit.heading_path,
+                          cit.page_number
+                        );
+                        const suffix = [pagePart, cleanHeading]
+                          .filter(Boolean)
+                          .join(" · ");
+                        return suffix ? (
+                          <span
+                            className="hidden truncate sm:inline"
+                            style={{ color: "var(--text-tertiary)" }}
+                          >
+                            · {suffix}
+                          </span>
+                        ) : null;
+                      })()}
                     </motion.button>
                   );
                 })}

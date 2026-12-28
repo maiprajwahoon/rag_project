@@ -57,7 +57,7 @@ function CodeBlockPre({ children }: { children?: ReactNode }) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={REDUCED_FADE_TRANSITION}
-      className="group relative my-3 overflow-hidden rounded-2xl border bg-[#141417] text-zinc-100"
+      className="group relative my-3 max-w-full min-w-0 overflow-hidden rounded-2xl border bg-[#141417] text-zinc-100"
       style={{
         borderColor: "var(--border-strong)",
         boxShadow: "var(--shadow-sm)",
@@ -120,7 +120,7 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={REDUCED_FADE_TRANSITION}
-      className="prose-chat text-[15px] leading-7"
+      className="prose-chat max-w-full min-w-0 break-words [overflow-wrap:anywhere] text-[15px] leading-7"
       style={{ color: "var(--text-primary)" }}
     >
       <ReactMarkdown
@@ -128,6 +128,11 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
         rehypePlugins={[rehypeHighlight]}
         components={{
           pre: ({ children }) => <CodeBlockPre>{children}</CodeBlockPre>,
+          table: ({ children }) => (
+            <div className="w-full max-w-full overflow-x-auto">
+              <table>{children}</table>
+            </div>
+          ),
           code: ({ className, children, ...props }) => {
             const isBlock = Boolean(className && className.includes("language-"));
             if (isBlock) {
@@ -139,7 +144,7 @@ export function MarkdownContent({ content }: MarkdownContentProps) {
             }
             return (
               <code
-                className="rounded-md px-1.5 py-0.5 font-mono text-[13px]"
+                className="break-words [overflow-wrap:anywhere] rounded-md px-1.5 py-0.5 font-mono text-[13px]"
                 style={{
                   backgroundColor: "var(--bg-elevated)",
                   color: "var(--text-primary)",

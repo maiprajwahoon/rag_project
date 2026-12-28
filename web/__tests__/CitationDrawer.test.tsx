@@ -77,7 +77,7 @@ describe("CitationDrawer", () => {
     expect(screen.getByText("Source [2]")).toBeInTheDocument();
     expect(screen.getByText("Page 4")).toBeInTheDocument();
     expect(screen.getByText("quarterly-report.pdf")).toBeInTheDocument();
-    expect(screen.getByText("Page 4 > Financial Summary")).toBeInTheDocument();
+    expect(screen.getByText("Financial Summary")).toBeInTheDocument();
     expect(
       screen.getByText(/Revenue grew by 24% year-over-year in Q3\./)
     ).toBeInTheDocument();

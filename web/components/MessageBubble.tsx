@@ -18,6 +18,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { simplifyText } from "@/lib/api";
+import { formatCitationChipLabel } from "@/lib/citationLabel";
 import {
   getMessageMotionProps,
   PRESS_TAP,
@@ -260,13 +261,15 @@ export const MessageBubble = memo(function MessageBubble({
     return (
       <motion.div
         {...getMessageMotionProps(reduced, 0)}
-        className="flex justify-end"
+        className="flex min-w-0 justify-end"
       >
         <div
-          className="accent-gradient max-w-[85%] rounded-3xl rounded-br-lg px-4 py-3 text-[15px] leading-relaxed text-white sm:max-w-[75%]"
+          className="accent-gradient min-w-0 max-w-[85%] rounded-3xl rounded-br-lg px-4 py-3 text-[15px] leading-relaxed text-white sm:max-w-[75%]"
           style={{ boxShadow: "var(--shadow-sm)" }}
         >
-          <p className="whitespace-pre-wrap">{message.content}</p>
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+            {message.content}
+          </p>
         </div>
       </motion.div>
     );
@@ -277,11 +280,11 @@ export const MessageBubble = memo(function MessageBubble({
     return (
       <motion.div
         {...getMessageMotionProps(reduced, 0.06)}
-        className="flex justify-start"
+        className="flex min-w-0 justify-start"
       >
         <div
           role="alert"
-          className="max-w-[90%] rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3.5 text-sm text-rose-800 dark:text-rose-200 sm:max-w-[80%]"
+          className="min-w-0 max-w-[90%] break-words [overflow-wrap:anywhere] rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3.5 text-sm text-rose-800 dark:text-rose-200 sm:max-w-[80%]"
         >
           <div className="flex items-start gap-2.5">
             <AlertTriangle
@@ -375,10 +378,10 @@ export const MessageBubble = memo(function MessageBubble({
     return (
       <motion.div
         {...getMessageMotionProps(reduced, 0.06)}
-        className="flex justify-start"
+        className="flex min-w-0 justify-start"
       >
         <div
-          className="max-w-[90%] rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3.5 text-sm text-amber-950 dark:text-amber-100 sm:max-w-[80%]"
+          className="min-w-0 max-w-[90%] break-words [overflow-wrap:anywhere] rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3.5 text-sm text-amber-950 dark:text-amber-100 sm:max-w-[80%]"
           style={{ boxShadow: "var(--shadow-sm)" }}
         >
           <div className="flex items-start gap-2.5">
@@ -409,7 +412,7 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <motion.div
       {...getMessageMotionProps(reduced, 0.06)}
-      className="flex justify-start"
+      className="flex min-w-0 justify-start"
     >
       <div
         onClick={() => {
@@ -419,7 +422,7 @@ export const MessageBubble = memo(function MessageBubble({
           }
         }}
         title={!showFullMarkdown ? "Click to show full answer immediately" : undefined}
-        className="w-full max-w-[94%] space-y-3 rounded-3xl border px-5 py-4 sm:max-w-[85%]"
+        className="w-full min-w-0 max-w-[94%] space-y-3 overflow-hidden rounded-3xl border px-5 py-4 sm:max-w-[85%]"
         style={{
           backgroundColor: "var(--bg-surface-solid)",
           borderColor: "var(--border-hairline)",
@@ -464,10 +467,16 @@ export const MessageBubble = memo(function MessageBubble({
               className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5"
               style={{ borderColor: "var(--border-hairline)" }}
             >
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {citations.map((citation, idx) => {
                   const chipLayoutId = `citation-${message.id}-${idx}`;
                   const isOpenInDrawer = activeCitationLayoutId === chipLayoutId;
+                  const chipLabel = formatCitationChipLabel(
+                    idx + 1,
+                    citation.source_path,
+                    citation.page_number,
+                    citation.heading_path
+                  );
                   return (
                     <motion.button
                       key={`${citation.chunk_id}-${idx}`}
@@ -489,7 +498,7 @@ export const MessageBubble = memo(function MessageBubble({
                         onSelectCitation(citation, idx + 1, chipLayoutId, message.content);
                       }}
                       aria-label={`Open citation ${idx + 1}: ${citation.source_path}`}
-                      className="inline-flex min-h-[34px] max-w-xs items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="inline-flex min-h-[34px] max-w-full min-w-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:max-w-xs"
                       style={{
                         backgroundColor: "var(--bg-elevated)",
                         borderColor: "var(--border-hairline)",
@@ -501,16 +510,7 @@ export const MessageBubble = memo(function MessageBubble({
                         className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
                         aria-hidden="true"
                       />
-                      <span className="truncate">
-                        [{idx + 1}] {citation.source_path}
-                        {" · "}
-                        {typeof citation.page_number === "number"
-                          ? `Page ${citation.page_number}`
-                          : "page unavailable"}
-                        {citation.heading_path
-                          ? ` · ${citation.heading_path}`
-                          : ""}
-                      </span>
+                      <span className="truncate">{chipLabel}</span>
                     </motion.button>
                   );
                 })}
