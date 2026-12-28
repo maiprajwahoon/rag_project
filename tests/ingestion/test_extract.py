@@ -8,7 +8,11 @@ import docx
 import pytest
 from pypdf import PdfWriter
 
-from rag_project.ingestion.extract import ExtractionError, extract_text
+from rag_project.ingestion.extract import (
+    ExtractionError,
+    convert_docx_to_pdf,
+    extract_text,
+)
 
 
 def test_extract_txt_and_md() -> None:
@@ -55,3 +59,26 @@ def test_extract_unsupported_or_empty_errors() -> None:
         extract_text("notes.txt", b"")
     with pytest.raises(ExtractionError):
         extract_text("archive.zip", b"PK\x03\x04")
+
+
+def test_convert_docx_to_pdf_renders_paginated_text() -> None:
+    """DOCX files convert cleanly to paginated in-memory PDFs with extractable text."""
+    import pymupdf
+
+    doc = docx.Document()
+    doc.add_heading("Quarterly Results", level=1)
+    doc.add_paragraph("Refusal accuracy reached 0.971 across 35 questions.")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    pdf_bytes = convert_docx_to_pdf(buf.getvalue())
+    assert pdf_bytes.startswith(b"%PDF")
+    opened = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        assert len(opened) >= 1
+        page_text = opened[0].get_text("text")
+        assert "Quarterly Results" in page_text
+        assert "0.971" in page_text
+    finally:
+        opened.close()

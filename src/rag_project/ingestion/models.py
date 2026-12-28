@@ -28,6 +28,10 @@ class Document(BaseModel):
         default=None,
         description="Optional unique document identifier (e.g. uuid4 hex for uploads).",
     )
+    has_pages: bool = Field(
+        default=False,
+        description="True when markdown text preserves '## Page N' sections from a PDF.",
+    )
 
 
 class Chunk(BaseModel):

@@ -536,9 +536,11 @@ def _postprocess_section_chunks(
     return [c for c in result if c.strip() and not _is_dropped_chunk(c)]
 
 
-def _extract_pdf_page_number(source_path: str, heading_path: str) -> int | None:
-    """Return 1-based page number from PDF 'Page N' heading provenance, else None."""
-    if not source_path.lower().endswith(".pdf"):
+def _extract_pdf_page_number(
+    source_path: str, heading_path: str, *, has_pages: bool = False
+) -> int | None:
+    """Return 1-based page number from PDF/converted-PDF 'Page N' heading, else None."""
+    if not (has_pages or source_path.lower().endswith(".pdf")):
         return None
     match = re.match(r"^Page\s+(\d+)(?:\s*>|$)", heading_path.strip())
     return int(match.group(1)) if match else None
@@ -620,7 +622,9 @@ def chunk_documents(
             chunk_texts = _postprocess_section_chunks(
                 raw_chunk_texts, max_tokens, min_tokens
             )
-            page_number = _extract_pdf_page_number(source_path, heading_path)
+            page_number = _extract_pdf_page_number(
+                source_path, heading_path, has_pages=doc.has_pages
+            )
 
             for text in chunk_texts:
                 token_count = count_tokens(text)

@@ -7,6 +7,7 @@ import json
 import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import docx
@@ -16,6 +17,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 
 from rag_project import config as config_module
 from rag_project.api import app
+from rag_project.file_store import SessionFileStore
 from rag_project.generation.generator import (
     REFUSAL_TEXT,
     UPLOADS_REFUSAL_TEXT,
@@ -238,9 +240,13 @@ class FakeChatLLM:
 def _make_runtime(
     user_store: FakeUserDocStore | None = None,
     llm: FakeChatLLM | None = None,
+    file_store: SessionFileStore | None = None,
 ) -> UserDocsRuntime:
+    import tempfile
+
     store = user_store or FakeUserDocStore()
     chat_llm = llm or FakeChatLLM()
+    fstore = file_store or SessionFileStore(Path(tempfile.mkdtemp(prefix="rag_test_files_")))
     uploads_gen = Generator(
         chat_llm,
         prompt=load_prompt("uploads_v1"),
@@ -254,6 +260,7 @@ def _make_runtime(
         llm=chat_llm,
         uploads_generator=uploads_gen,
         fastapi_generator=fastapi_gen,
+        file_store=fstore,
     )
 
 
@@ -917,3 +924,79 @@ def test_galaxy_and_docs_read_rate_limits_return_429(monkeypatch: pytest.MonkeyP
         monkeypatch.delenv("GALAXY_RATE_LIMIT_PER_MIN", raising=False)
         monkeypatch.delenv("READ_RATE_LIMIT_PER_MIN", raising=False)
         config_module.get_settings.cache_clear()
+
+
+def test_private_pdf_storage_serving_deletion_and_docx_conversion(tmp_path: Path) -> None:
+    """Private PDFs/converted DOCX files serve only to owner and delete cleanly."""
+    import pymupdf
+
+    file_store = SessionFileStore(tmp_path / "files")
+    runtime = _make_runtime(file_store=file_store)
+    client = _make_client(runtime=runtime)
+    sid_a = str(uuid.uuid4())
+    sid_b = str(uuid.uuid4())
+    headers_a = {"X-Session-Id": sid_a}
+    headers_b = {"X-Session-Id": sid_b}
+
+    # Upload PDF
+    pdf_doc = pymupdf.open()
+    page = pdf_doc.new_page()
+    page.insert_text((72, 72), "Refusal accuracy: 0.971 across 35 questions.")
+    pdf_bytes = pdf_doc.tobytes()
+    pdf_doc.close()
+
+    r_pdf = client.post(
+        "/documents",
+        headers=headers_a,
+        files={"file": ("project_report.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert r_pdf.status_code == 200
+    pdf_id = r_pdf.json()["doc_id"]
+
+    # Owner gets PDF; another session is denied (404)
+    own_res = client.get(f"/documents/{pdf_id}/file", headers=headers_a)
+    assert own_res.status_code == 200
+    assert own_res.headers["content-type"].startswith("application/pdf")
+    assert own_res.content == pdf_bytes
+    assert client.get(f"/documents/{pdf_id}/file", headers=headers_b).status_code == 404
+
+    # Source metadata confirms has_pdf=True
+    assert client.get(f"/documents/{pdf_id}/source", headers=headers_a).json()["has_pdf"] is True
+
+    # Delete removes private PDF file from disk
+    assert client.delete(f"/documents/{pdf_id}", headers=headers_a).status_code == 200
+    assert file_store.get_pdf_path(sid_a, pdf_id) is None
+
+    # Upload DOCX -> converted to PDF on upload, cites page_number=1, serves PDF
+    wdoc = docx.Document()
+    wdoc.add_heading("Word Summary", level=1)
+    wdoc.add_paragraph("Target service level is 99.9 percent.")
+    wbuf = io.BytesIO()
+    wdoc.save(wbuf)
+
+    r_docx = client.post(
+        "/documents",
+        headers=headers_a,
+        files={
+            "file": (
+                "summary.docx",
+                wbuf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert r_docx.status_code == 200
+    docx_id = r_docx.json()["doc_id"]
+
+    docx_pdf_res = client.get(f"/documents/{docx_id}/file", headers=headers_a)
+    assert docx_pdf_res.status_code == 200
+    assert docx_pdf_res.content.startswith(b"%PDF")
+
+    docx_src = client.get(f"/documents/{docx_id}/source", headers=headers_a).json()
+    assert docx_src["has_pdf"] is True
+    assert docx_src["has_pages"] is True
+    assert docx_src["blocks"][0]["page_number"] == 1
+
+    # DELETE /session removes remaining session PDFs
+    assert client.delete("/session", headers=headers_a).status_code == 200
+    assert not (tmp_path / "files" / sid_a).exists()

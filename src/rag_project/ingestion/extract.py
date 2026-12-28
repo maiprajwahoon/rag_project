@@ -309,6 +309,93 @@ def _extract_docx(
     return "\n\n".join(blocks)
 
 
+def convert_docx_to_pdf(
+    data: bytes,
+    *,
+    max_uncompressed_mb: int = _DEFAULT_MAX_DOCX_UNCOMPRESSED_MB,
+    max_pages: int = _DEFAULT_MAX_PDF_PAGES,
+) -> bytes:
+    """Render an uploaded DOCX buffer into clean paginated PDF bytes in memory."""
+    import html as html_mod
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            total_uncompressed = sum(info.file_size for info in archive.infolist())
+    except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
+        raise ExtractionError(
+            "DOCX file appears corrupt or is not a valid Office archive."
+        ) from exc
+
+    limit_bytes = max(1, max_uncompressed_mb) * 1024 * 1024
+    if total_uncompressed > limit_bytes:
+        raise ExtractionError(
+            f"DOCX uncompressed content exceeds the {max_uncompressed_mb} MB safety limit."
+        )
+
+    try:
+        document = docx.Document(io.BytesIO(data))
+    except Exception as exc:
+        raise ExtractionError("DOCX file could not be parsed.") from exc
+
+    html_parts: list[str] = [
+        (
+            "<html><head><style>"
+            "body{font-family:sans-serif;font-size:11pt;line-height:1.5;color:#111827;}"
+            "h1{font-size:18pt;margin:14pt 0 6pt;} h2{font-size:14pt;margin:12pt 0 5pt;}"
+            "h3,h4,h5,h6{font-size:12pt;margin:10pt 0 4pt;} p{margin:0 0 8pt;}"
+            "table{border-collapse:collapse;margin:8pt 0;width:100%;}"
+            "td,th{border:1px solid #d1d5db;padding:4pt 6pt;font-size:10pt;}"
+            "</style></head><body>"
+        )
+    ]
+    has_content = False
+    for paragraph in document.paragraphs:
+        text = _clean_text(paragraph.text)
+        if not text:
+            continue
+        has_content = True
+        escaped = html_mod.escape(text)
+        style_name = paragraph.style.name if paragraph.style is not None else None
+        prefix = _heading_prefix(style_name)
+        if prefix:
+            level = min(len(prefix.strip()), 6)
+            html_parts.append(f"<h{level}>{escaped}</h{level}>")
+        else:
+            html_parts.append(f"<p>{escaped}</p>")
+
+    for table in document.tables:
+        rows_html: list[str] = []
+        for row in table.rows:
+            cells_html = "".join(
+                f"<td>{html_mod.escape(_clean_text(cell.text))}</td>" for cell in row.cells
+            )
+            if cells_html:
+                has_content = True
+                rows_html.append(f"<tr>{cells_html}</tr>")
+        if rows_html:
+            html_parts.append(f"<table>{''.join(rows_html)}</table>")
+
+    if not has_content:
+        raise ExtractionError("DOCX file contains no extractable text.")
+
+    html_parts.append("</body></html>")
+    story = pymupdf.Story(html="".join(html_parts))
+    page_rect = pymupdf.paper_rect("letter")
+    mediabox = pymupdf.Rect(54, 54, page_rect.width - 54, page_rect.height - 54)
+    buf = io.BytesIO()
+    writer = pymupdf.DocumentWriter(buf)
+    more = True
+    page_count = 0
+    while more and page_count < max_pages:
+        dev = writer.begin_page(page_rect)
+        more, _ = story.place(mediabox)
+        story.draw(dev, None)
+        writer.end_page()
+        page_count += 1
+    writer.close()
+    return buf.getvalue()
+
+
 def _extract_plain_text(data: bytes) -> str:
     """Decode UTF-8 plain text or Markdown bytes."""
     try:

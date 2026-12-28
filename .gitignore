@@ -7,3 +7,4 @@ __pycache__/
 qdrant_storage/
 data/raw/
 eval/cache/
+data/user_files/

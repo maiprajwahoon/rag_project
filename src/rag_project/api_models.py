@@ -120,6 +120,7 @@ class DocumentSourceResponse(BaseModel):
     doc_id: str
     filename: str
     has_pages: bool
+    has_pdf: bool = False
     blocks: list[DocumentSourceBlock] = Field(default_factory=list)
 
 

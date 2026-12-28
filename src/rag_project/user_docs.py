@@ -11,6 +11,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from threading import Lock
 from typing import Annotated, Any, Protocol
 from uuid import UUID, uuid4
@@ -24,6 +25,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
 )
 from fastapi.responses import StreamingResponse
@@ -53,6 +55,7 @@ from rag_project.cache import (
     settings_cache_fingerprint,
 )
 from rag_project.config import get_settings
+from rag_project.file_store import SessionFileStore
 from rag_project.galaxy import build_idea_galaxy
 from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
 from rag_project.generation.generator import (
@@ -70,6 +73,7 @@ from rag_project.ingestion.extract import (
     SUPPORTED_EXTENSIONS,
     ExtractionError,
     VisionExtractor,
+    convert_docx_to_pdf,
     detect_prompt_injection,
     extract_text,
 )
@@ -263,9 +267,12 @@ class UserDocsRuntime:
     answer_cache: ExactAnswerCache | None = None
     indexing_tracker: IndexingTracker = field(default_factory=IndexingTracker)
     reranker: LazyReranker = field(default_factory=LazyReranker)
+    file_store: SessionFileStore | None = None
 
     def __post_init__(self) -> None:
         settings = get_settings()
+        if self.file_store is None:
+            self.file_store = SessionFileStore(Path(settings.user_files_dir))
         if self.embed_cache is None:
             self.embed_cache = QueryEmbeddingCache(
                 max_size=settings.query_embed_cache_size
@@ -551,15 +558,47 @@ def _run_index_pipeline(
 
     _mark("processing", 15)
     vision_extractor = _build_vision_extractor(runtime)
-    extracted = extract_text(
-        filename,
-        data,
-        vision_extractor=vision_extractor,
-        max_ocr_pages=settings.max_ocr_pages,
-        workers=settings.extract_workers,
-        max_pdf_pages=settings.max_pdf_pages,
-        max_docx_uncompressed_mb=settings.max_docx_uncompressed_mb,
-    )
+    ext = _extension_of(filename)
+    stored_pdf_bytes: bytes | None = None
+    has_pages = False
+    if ext == ".pdf":
+        stored_pdf_bytes = data
+        has_pages = True
+        extracted = extract_text(
+            filename,
+            data,
+            vision_extractor=vision_extractor,
+            max_ocr_pages=settings.max_ocr_pages,
+            workers=settings.extract_workers,
+            max_pdf_pages=settings.max_pdf_pages,
+            max_docx_uncompressed_mb=settings.max_docx_uncompressed_mb,
+        )
+    elif ext == ".docx":
+        stored_pdf_bytes = convert_docx_to_pdf(
+            data,
+            max_uncompressed_mb=settings.max_docx_uncompressed_mb,
+            max_pages=settings.max_pdf_pages,
+        )
+        has_pages = True
+        extracted = extract_text(
+            f"{filename}.pdf",
+            stored_pdf_bytes,
+            vision_extractor=vision_extractor,
+            max_ocr_pages=settings.max_ocr_pages,
+            workers=settings.extract_workers,
+            max_pdf_pages=settings.max_pdf_pages,
+            max_docx_uncompressed_mb=settings.max_docx_uncompressed_mb,
+        )
+    else:
+        extracted = extract_text(
+            filename,
+            data,
+            vision_extractor=vision_extractor,
+            max_ocr_pages=settings.max_ocr_pages,
+            workers=settings.extract_workers,
+            max_pdf_pages=settings.max_pdf_pages,
+            max_docx_uncompressed_mb=settings.max_docx_uncompressed_mb,
+        )
     injection_flags = detect_prompt_injection(extracted)
     if injection_flags:
         logger.warning(
@@ -576,6 +615,7 @@ def _run_index_pipeline(
         title=title,
         text=extracted,
         doc_id=doc_id,
+        has_pages=has_pages,
     )
 
     with span("rag.upload", {"session_id": session_id, "filename": filename}) as record:
@@ -601,8 +641,12 @@ def _run_index_pipeline(
         }
         runtime.user_store.ensure_collection()
         runtime.user_store.upsert_chunks(chunks, vectors, extra_payload=extra_payload)
+        if stored_pdf_bytes is not None and runtime.file_store is not None:
+            runtime.file_store.save_pdf(session_id, doc_id, stored_pdf_bytes)
         if replacing_doc_id is not None:
             runtime.user_store.delete_document(session_id, replacing_doc_id)
+            if runtime.file_store is not None:
+                runtime.file_store.delete_document(session_id, replacing_doc_id)
         runtime.bm25_cache.invalidate(session_id)
         record({"doc_id": doc_id, "chunks": len(chunks)})
 
@@ -1159,7 +1203,63 @@ def get_document_source(
         raise HTTPException(status_code=404, detail="Document not found")
 
     filename = str(doc_meta.get("filename") or chunks[0].source_path)
-    return _build_document_source(doc_id, filename, chunks)
+    src_resp = _build_document_source(doc_id, filename, chunks)
+    src_resp.has_pdf = (
+        runtime.file_store is not None
+        and runtime.file_store.get_pdf_path(session_id, doc_id) is not None
+    )
+    return src_resp
+
+
+@router.get("/documents/{doc_id}/file")
+def get_document_file(
+    doc_id: str,
+    session_id: Annotated[str, Depends(get_session_id)],
+    runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
+    limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+) -> Response:
+    """Serve the owner session's private original PDF (or converted DOCX PDF)."""
+    _enforce_rate_limit(
+        limiter,
+        "docs_read",
+        session_id,
+        get_settings().read_rate_limit_per_min,
+        _READ_WINDOW_SECONDS,
+        "Too many document file requests. Try again shortly.",
+    )
+    try:
+        docs = runtime.user_store.list_documents(session_id)
+    except ResponseHandlingException as exc:
+        logger.error("vector store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+
+    doc_meta = next((d for d in docs if str(d.get("doc_id")) == doc_id), None)
+    if doc_meta is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    pdf_path = (
+        runtime.file_store.get_pdf_path(session_id, doc_id)
+        if runtime.file_store is not None
+        else None
+    )
+    if pdf_path is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Original PDF file unavailable; please re-upload this document.",
+        )
+
+    raw_name = str(doc_meta.get("filename") or f"{doc_id}.pdf")
+    safe_stem = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name).strip("._") or doc_id
+    if not safe_stem.lower().endswith(".pdf"):
+        safe_stem = f"{safe_stem}.pdf"
+    return Response(
+        content=pdf_path.read_bytes(),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_stem}"',
+            "Cache-Control": "private, max-age=300",
+        },
+    )
 
 
 @router.delete("/documents/{doc_id}")
@@ -1182,6 +1282,8 @@ def delete_session_document(
         runtime.user_store.delete_document(session_id, doc_id)
         runtime.indexing_tracker.delete(session_id, doc_id)
         runtime.bm25_cache.invalidate(session_id)
+        if runtime.file_store is not None:
+            runtime.file_store.delete_document(session_id, doc_id)
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
@@ -1207,6 +1309,8 @@ def delete_entire_session(
         runtime.user_store.delete_session(session_id)
         runtime.indexing_tracker.clear_session(session_id)
         runtime.bm25_cache.invalidate(session_id)
+        if runtime.file_store is not None:
+            runtime.file_store.delete_session(session_id)
     except ResponseHandlingException as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc

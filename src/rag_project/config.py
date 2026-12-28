@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     user_collection: str = "user_docs"
     """Name of the Qdrant collection used for user-uploaded documents."""
 
+    user_files_dir: str = "data/user_files"
+    """Private directory for session-scoped original PDFs and DOCX-to-PDF files."""
+
     enable_vision_ocr: bool = True
     """Use Gemini multimodal OCR fallback for scanned or garbled PDF pages."""
 
