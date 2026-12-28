@@ -31,6 +31,7 @@ interface GalaxyWorkspaceProps {
   hasDocuments: boolean;
   selectedDocIds: string[];
   activeConversation: Conversation | null;
+  paused?: boolean;
   themePreference: ThemePreference;
   onCycleTheme: () => void;
   onOpenMobileSidebar: () => void;
@@ -95,6 +96,7 @@ export function GalaxyWorkspace({
   hasDocuments,
   selectedDocIds,
   activeConversation,
+  paused = false,
   themePreference,
   onCycleTheme,
   onOpenMobileSidebar,
@@ -500,13 +502,16 @@ export function GalaxyWorkspace({
               hoveredStarId={hoveredStarId}
               resetSignal={resetSignal}
               reducedMotion={reduced}
+              paused={paused}
               onHoverStar={setHoveredStarId}
               onSelectStar={(star) => {
                 setFocusedStarId(star.star_id);
                 onSelectCitation(starToCitation(star), 1, `galaxy-${star.star_id}`, star.text);
               }}
               onFallbackToChat={onReturnToChat}
-              onProjectedCoords={setProjectedCoords}
+              onProjectedCoords={
+                showTraceLines && citedSentences.length > 0 ? setProjectedCoords : undefined
+              }
             />
           ) : null}
 

@@ -319,6 +319,7 @@ export function PdfSourceViewer({
         >
           <Document
             file={fileObj}
+            suspense={false}
             onLoadSuccess={({ numPages: total }) => {
               setPdfLoadError(null);
               setNumPages(total);
@@ -351,6 +352,7 @@ export function PdfSourceViewer({
                     <Page
                       pageNumber={pNum}
                       width={effectiveWidth}
+                      suspense={false}
                       renderTextLayer={isActive}
                       renderAnnotationLayer={isActive}
                       onRenderTextLayerSuccess={isActive ? runHighlighting : undefined}

@@ -354,10 +354,14 @@ export function CitationDrawer({
                 : { x: 36, opacity: 0 }
             }
             transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
-            className={`glass-surface flex h-full w-full flex-col border-l transition-[max-width] duration-200 ${
+            className={`flex h-full w-full flex-col border-l transition-[max-width] duration-200 ${
               sourceOpen ? "max-w-4xl" : "max-w-lg"
             }`}
-            style={{ boxShadow: "var(--shadow-lg)" }}
+            style={{
+              backgroundColor: "var(--bg-surface-solid)",
+              borderColor: "var(--border-hairline)",
+              boxShadow: "var(--shadow-lg)",
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             <div

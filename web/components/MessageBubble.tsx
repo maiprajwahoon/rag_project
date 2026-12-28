@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -172,7 +172,7 @@ interface MessageBubbleProps {
   onOpenUploads?: () => void;
 }
 
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   message,
   animateReveal,
   sessionId,
@@ -259,7 +259,6 @@ export function MessageBubble({
   if (message.role === "user") {
     return (
       <motion.div
-        layout={reduced ? false : "position"}
         {...getMessageMotionProps(reduced, 0)}
         className="flex justify-end"
       >
@@ -277,7 +276,6 @@ export function MessageBubble({
     const err = message.error;
     return (
       <motion.div
-        layout={reduced ? false : "position"}
         {...getMessageMotionProps(reduced, 0.06)}
         className="flex justify-start"
       >
@@ -376,7 +374,6 @@ export function MessageBubble({
   if (message.refused) {
     return (
       <motion.div
-        layout={reduced ? false : "position"}
         {...getMessageMotionProps(reduced, 0.06)}
         className="flex justify-start"
       >
@@ -411,7 +408,6 @@ export function MessageBubble({
 
   return (
     <motion.div
-      layout={reduced ? false : "position"}
       {...getMessageMotionProps(reduced, 0.06)}
       className="flex justify-start"
     >
@@ -794,4 +790,4 @@ export function MessageBubble({
       </div>
     </motion.div>
   );
-}
+});

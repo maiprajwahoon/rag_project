@@ -19,6 +19,7 @@ interface GalaxyCanvasProps {
   hoveredStarId: string | null;
   resetSignal: number;
   reducedMotion: boolean;
+  paused?: boolean;
   onHoverStar: (starId: string | null) => void;
   onSelectStar: (star: GalaxyStar) => void;
   onFallbackToChat: () => void;
@@ -46,6 +47,7 @@ export function GalaxyCanvas({
   hoveredStarId,
   resetSignal,
   reducedMotion,
+  paused = false,
   onHoverStar,
   onSelectStar,
   onFallbackToChat,
@@ -56,14 +58,15 @@ export function GalaxyCanvas({
     canUseWebGL() ? null : "WebGL 3D context is unavailable on this browser or device."
   );
 
-  // Refs to avoid rebuilding the WebGL context on hover/selection changes.
   const hoveredRef = useRef<string | null>(hoveredStarId);
   const focusedRef = useRef<string | null>(focusedStarId);
   const hasQueryRef = useRef<boolean>(hasQuery);
   const reducedRef = useRef<boolean>(reducedMotion);
+  const pausedRef = useRef<boolean>(paused);
   const onHoverRef = useRef(onHoverStar);
   const onSelectRef = useRef(onSelectStar);
   const onProjectRef = useRef(onProjectedCoords);
+  const scheduleRenderRef = useRef<(() => void) | null>(null);
 
   const targetPoint = useMemo(() => {
     if (!focusedStarId) return new THREE.Vector3(0, 0, 0);
@@ -73,26 +76,6 @@ export function GalaxyCanvas({
 
   const targetVecRef = useRef<THREE.Vector3>(targetPoint);
 
-  useEffect(() => {
-    hoveredRef.current = hoveredStarId;
-    focusedRef.current = focusedStarId;
-    hasQueryRef.current = hasQuery;
-    reducedRef.current = reducedMotion;
-    onHoverRef.current = onHoverStar;
-    onSelectRef.current = onSelectStar;
-    onProjectRef.current = onProjectedCoords;
-    targetVecRef.current = targetPoint;
-  }, [
-    hoveredStarId,
-    focusedStarId,
-    hasQuery,
-    reducedMotion,
-    onHoverStar,
-    onSelectStar,
-    onProjectedCoords,
-    targetPoint,
-  ]);
-
   const orbitGoalRef = useRef<{ theta: number; phi: number; radius: number }>({
     theta: 0.6,
     phi: 1.15,
@@ -100,17 +83,44 @@ export function GalaxyCanvas({
   });
 
   useEffect(() => {
+    hoveredRef.current = hoveredStarId;
+    focusedRef.current = focusedStarId;
+    hasQueryRef.current = hasQuery;
+    reducedRef.current = reducedMotion;
+    pausedRef.current = paused;
+    onHoverRef.current = onHoverStar;
+    onSelectRef.current = onSelectStar;
+    onProjectRef.current = onProjectedCoords;
+    targetVecRef.current = targetPoint;
+    if (!paused) {
+      scheduleRenderRef.current?.();
+    }
+  }, [
+    hoveredStarId,
+    focusedStarId,
+    hasQuery,
+    reducedMotion,
+    paused,
+    onHoverStar,
+    onSelectStar,
+    onProjectedCoords,
+    targetPoint,
+  ]);
+
+  useEffect(() => {
     if (focusedStarId) {
       orbitGoalRef.current = {
         ...orbitGoalRef.current,
         radius: 13.5,
       };
+      scheduleRenderRef.current?.();
     }
   }, [focusedStarId]);
 
   useEffect(() => {
     if (resetSignal > 0) {
       orbitGoalRef.current = { theta: 0.6, phi: 1.15, radius: 26 };
+      scheduleRenderRef.current?.();
     }
   }, [resetSignal]);
 
@@ -131,18 +141,17 @@ export function GalaxyCanvas({
 
     const width = Math.max(container.clientWidth, 300);
     const height = Math.max(container.clientHeight, 300);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Cap pixel ratio at 1.5 for smooth compositing on Retina/high-DPI screens
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height);
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(52, width / height, 0.1, 200);
-
     const starGroup = new THREE.Group();
     scene.add(starGroup);
 
-    // Subtle background depth dust
     const dustGeom = new THREE.BufferGeometry();
     const dustPositions = new Float32Array(220 * 3);
     for (let i = 0; i < 220; i++) {
@@ -180,7 +189,6 @@ export function GalaxyCanvas({
       starByUuid.set(mesh.uuid, star);
     }
 
-    // Highlight halo ring around active/hovered star
     const ringGeom = new THREE.RingGeometry(0.55, 0.72, 32);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -200,10 +208,19 @@ export function GalaxyCanvas({
     let dragDistance = 0;
     let lastPointer = { x: 0, y: 0 };
     let pinchDistance: number | null = null;
-    let lastProjEmit = 0;
+    let rafId = 0;
+    const tmpProj = new THREE.Vector3();
 
     const canvasEl = renderer.domElement;
     canvasEl.style.touchAction = "none";
+
+    const isHiddenOrPaused = () => pausedRef.current || document.hidden;
+
+    const scheduleRender = () => {
+      if (isHiddenOrPaused() || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+    scheduleRenderRef.current = scheduleRender;
 
     const updatePointerFromClient = (clientX: number, clientY: number) => {
       const rect = canvasEl.getBoundingClientRect();
@@ -220,12 +237,14 @@ export function GalaxyCanvas({
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      if (isHiddenOrPaused()) return;
       isDragging = true;
       dragDistance = 0;
       lastPointer = { x: e.clientX, y: e.clientY };
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (isHiddenOrPaused()) return;
       if (isDragging) {
         const dx = e.clientX - lastPointer.x;
         const dy = e.clientY - lastPointer.y;
@@ -236,6 +255,7 @@ export function GalaxyCanvas({
           0.18,
           Math.min(Math.PI - 0.18, orbitGoalRef.current.phi - dy * 0.007)
         );
+        scheduleRender();
         return;
       }
       const hit = pickStar(e.clientX, e.clientY);
@@ -243,13 +263,14 @@ export function GalaxyCanvas({
       const nextId = hit ? hit.star_id : null;
       if (nextId !== hoveredRef.current) {
         onHoverRef.current(nextId);
+        scheduleRender();
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       const wasClick = isDragging && dragDistance < 6;
       isDragging = false;
-      if (wasClick) {
+      if (wasClick && !isHiddenOrPaused()) {
         const hit = pickStar(e.clientX, e.clientY);
         if (hit) {
           onSelectRef.current(hit);
@@ -258,14 +279,17 @@ export function GalaxyCanvas({
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (isHiddenOrPaused()) return;
       e.preventDefault();
       orbitGoalRef.current.radius = Math.max(
         6,
         Math.min(55, orbitGoalRef.current.radius + e.deltaY * 0.025)
       );
+      scheduleRender();
     };
 
     const onTouchMove = (e: TouchEvent) => {
+      if (isHiddenOrPaused()) return;
       if (e.touches.length === 2) {
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -276,6 +300,7 @@ export function GalaxyCanvas({
             6,
             Math.min(55, orbitGoalRef.current.radius + delta * 0.05)
           );
+          scheduleRender();
         }
         pinchDistance = dist;
       }
@@ -285,12 +310,22 @@ export function GalaxyCanvas({
       pinchDistance = null;
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden && rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (!isHiddenOrPaused()) {
+        scheduleRender();
+      }
+    };
+
     canvasEl.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     canvasEl.addEventListener("wheel", onWheel, { passive: false });
     canvasEl.addEventListener("touchmove", onTouchMove, { passive: true });
     canvasEl.addEventListener("touchend", onTouchEnd);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     const resizeObserver = new ResizeObserver(() => {
       const w = Math.max(container.clientWidth, 240);
@@ -298,26 +333,28 @@ export function GalaxyCanvas({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      scheduleRender();
     });
     resizeObserver.observe(container);
 
-    let rafId = 0;
-    const clockStart = performance.now();
-    const tmpProj = new THREE.Vector3();
+    function renderFrame() {
+      rafId = 0;
+      if (isHiddenOrPaused()) return;
 
-    const animate = (now: number) => {
-      rafId = window.requestAnimationFrame(animate);
-      const lerpAlpha = reducedRef.current ? 1 : 0.12;
-      const elapsed = (now - clockStart) * 0.001;
+      const lerpAlpha = reducedRef.current ? 1 : 0.16;
+      const dTheta = orbitGoalRef.current.theta - orbitCurrent.theta;
+      const dPhi = orbitGoalRef.current.phi - orbitCurrent.phi;
+      const dRad = orbitGoalRef.current.radius - orbitCurrent.radius;
+      const distTarget = lookAtCurrent.distanceTo(targetVecRef.current);
 
-      if (!reducedRef.current && !isDragging && !focusedRef.current) {
-        orbitGoalRef.current.theta += 0.0009;
+      orbitCurrent.theta += dTheta * lerpAlpha;
+      orbitCurrent.phi += dPhi * lerpAlpha;
+      orbitCurrent.radius += dRad * lerpAlpha;
+      if (distTarget > 0.002 && lerpAlpha < 1) {
+        lookAtCurrent.lerp(targetVecRef.current, lerpAlpha);
+      } else {
+        lookAtCurrent.copy(targetVecRef.current);
       }
-
-      orbitCurrent.theta += (orbitGoalRef.current.theta - orbitCurrent.theta) * lerpAlpha;
-      orbitCurrent.phi += (orbitGoalRef.current.phi - orbitCurrent.phi) * lerpAlpha;
-      orbitCurrent.radius += (orbitGoalRef.current.radius - orbitCurrent.radius) * lerpAlpha;
-      lookAtCurrent.lerp(targetVecRef.current, lerpAlpha);
 
       camera.position.set(
         lookAtCurrent.x +
@@ -339,10 +376,6 @@ export function GalaxyCanvas({
         const mat = meshMaterials[i];
         const isHovered = star.star_id === activeHover;
         const isFocused = star.star_id === activeFocus;
-        const pulse =
-          !reducedRef.current && (isHovered || isFocused)
-            ? 1 + 0.16 * Math.sin(elapsed * 6)
-            : 1;
 
         let targetScale = 1;
         let targetOpacity = 0.88;
@@ -356,7 +389,7 @@ export function GalaxyCanvas({
           haloTarget = mesh;
         }
         if (isHovered) {
-          targetScale = Math.max(targetScale, 2.05) * pulse;
+          targetScale = Math.max(targetScale, 2.05);
           targetOpacity = 1.0;
           haloTarget = mesh;
         }
@@ -375,8 +408,14 @@ export function GalaxyCanvas({
 
       renderer.render(scene, camera);
 
-      if (onProjectRef.current && now - lastProjEmit > 45) {
-        lastProjEmit = now;
+      const stillMoving =
+        !reducedRef.current &&
+        (Math.abs(dTheta) > 0.0015 ||
+          Math.abs(dPhi) > 0.0015 ||
+          Math.abs(dRad) > 0.015 ||
+          distTarget > 0.015);
+
+      if (onProjectRef.current) {
         const rect = canvasEl.getBoundingClientRect();
         const coords: Record<string, ProjectedStarPoint> = {};
         for (let i = 0; i < meshes.length; i++) {
@@ -391,12 +430,20 @@ export function GalaxyCanvas({
         }
         onProjectRef.current(coords);
       }
-    };
 
-    rafId = window.requestAnimationFrame(animate);
+      if (stillMoving) {
+        scheduleRender();
+      }
+    }
+
+    // Initial render
+    scheduleRender();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+      scheduleRenderRef.current = null;
       resizeObserver.disconnect();
       canvasEl.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
@@ -404,6 +451,7 @@ export function GalaxyCanvas({
       canvasEl.removeEventListener("wheel", onWheel);
       canvasEl.removeEventListener("touchmove", onTouchMove);
       canvasEl.removeEventListener("touchend", onTouchEnd);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       sphereGeom.dispose();
       ringGeom.dispose();
       ringMat.dispose();
@@ -421,7 +469,7 @@ export function GalaxyCanvas({
         data-testid="galaxy-webgl-fallback"
         className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center"
       >
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 max-w-md">
+        <div className="max-w-md rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5">
           <AlertTriangle
             className="mx-auto mb-2.5 h-6 w-6 text-amber-500"
             aria-hidden="true"

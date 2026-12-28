@@ -153,6 +153,25 @@ export default function HomePage() {
     [handleChangeWorkspace]
   );
 
+  const handleOpenMobileSidebar = useCallback(() => {
+    setMobileSidebarOpen(true);
+  }, []);
+
+  const handleCloseCitation = useCallback(() => {
+    setActiveCitation(null);
+  }, []);
+
+  const handleSendQuestion = useCallback(
+    (q: string) => {
+      void sendQuestion(q);
+    },
+    [sendQuestion]
+  );
+
+  const handleReturnFromGalaxy = useCallback(() => {
+    setGalaxyMode(false);
+  }, []);
+
   const handleSelectCitation = useCallback(
     (citation: Citation, index: number, layoutId: string, answerText?: string) => {
       setActiveCitation({ citation, index, layoutId, answerText });
@@ -243,11 +262,12 @@ export default function HomePage() {
                       hasDocuments={documents.length > 0}
                       selectedDocIds={selectedDocIds}
                       activeConversation={activeConversation}
+                      paused={Boolean(activeCitation)}
                       themePreference={themePreference}
                       onCycleTheme={cycleTheme}
-                      onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+                      onOpenMobileSidebar={handleOpenMobileSidebar}
                       onSelectCitation={handleSelectCitation}
-                      onReturnToChat={() => setGalaxyMode(false)}
+                      onReturnToChat={handleReturnFromGalaxy}
                     />
                   ) : studyMode ? (
                     <StudyWorkspace
@@ -256,7 +276,7 @@ export default function HomePage() {
                       selectedDocIds={selectedDocIds}
                       themePreference={themePreference}
                       onCycleTheme={cycleTheme}
-                      onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+                      onOpenMobileSidebar={handleOpenMobileSidebar}
                       onSelectCitation={handleSelectCitation}
                       onAskAnyway={handleAskAnyway}
                     />
@@ -274,9 +294,9 @@ export default function HomePage() {
                       activeCitationLayoutId={activeCitation?.layoutId ?? null}
                       themePreference={themePreference}
                       onCycleTheme={cycleTheme}
-                      onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+                      onOpenMobileSidebar={handleOpenMobileSidebar}
                       onUploadFiles={uploadFiles}
-                      onSendQuestion={(q) => void sendQuestion(q)}
+                      onSendQuestion={handleSendQuestion}
                       onStopStreaming={stopStreaming}
                       onRetryLast={retryLast}
                       onSelectCitation={handleSelectCitation}
@@ -289,7 +309,7 @@ export default function HomePage() {
                     answerText={activeCitation?.answerText}
                     layoutId={activeCitation?.layoutId}
                     sessionId={sessionId}
-                    onClose={() => setActiveCitation(null)}
+                    onClose={handleCloseCitation}
                   />
                 </div>
               </motion.div>

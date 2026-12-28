@@ -74,6 +74,26 @@ export function useChat({
   const activeStreamMsgRef = useRef<{ convId: string; msgId: string } | null>(null);
   const phaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coldStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tokenBufRef = useRef<string>("");
+  const tokenRafRef = useRef<number | null>(null);
+
+  const flushBufferedTokens = useCallback(
+    (convId: string, msgId: string) => {
+      if (tokenRafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(tokenRafRef.current);
+        tokenRafRef.current = null;
+      }
+      const chunk = tokenBufRef.current;
+      if (!chunk) return;
+      tokenBufRef.current = "";
+      updateMessage(convId, msgId, (m) => ({
+        ...m,
+        content: m.content + chunk,
+        streamStatus: undefined,
+      }));
+    },
+    [updateMessage]
+  );
 
   const clearTimers = useCallback(() => {
     if (phaseTimerRef.current) {
@@ -83,6 +103,10 @@ export function useChat({
     if (coldStartTimerRef.current) {
       clearTimeout(coldStartTimerRef.current);
       coldStartTimerRef.current = null;
+    }
+    if (tokenRafRef.current !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(tokenRafRef.current);
+      tokenRafRef.current = null;
     }
   }, []);
 
@@ -97,6 +121,7 @@ export function useChat({
     abortRef.current?.abort();
     const active = activeStreamMsgRef.current;
     if (active) {
+      flushBufferedTokens(active.convId, active.msgId);
       updateMessage(active.convId, active.msgId, (m) => ({
         ...m,
         isStreaming: false,
@@ -105,7 +130,7 @@ export function useChat({
         streamStatus: undefined,
       }));
     }
-  }, [updateMessage]);
+  }, [flushBufferedTokens, updateMessage]);
 
   const sendQuestion = useCallback(
     async (
@@ -244,18 +269,28 @@ export function useChat({
               }
               setIsColdStart(false);
               setThinkingPhase(null);
-              updateMessage(convId, assistantId, (m) => ({
-                ...m,
-                content: m.content + ev.text,
-                streamStatus: undefined,
-              }));
+              tokenBufRef.current += ev.text;
+              if (tokenRafRef.current === null && typeof window !== "undefined") {
+                tokenRafRef.current = window.requestAnimationFrame(() => {
+                  tokenRafRef.current = null;
+                  flushBufferedTokens(convId, assistantId);
+                });
+              } else if (typeof window === "undefined") {
+                flushBufferedTokens(convId, assistantId);
+              }
             } else if (ev.type === "citations") {
+              flushBufferedTokens(convId, assistantId);
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 citations: ev.citations,
                 isVerifying: ev.citations.length > 0,
               }));
             } else if (ev.type === "replace") {
+              tokenBufRef.current = "";
+              if (tokenRafRef.current !== null && typeof window !== "undefined") {
+                window.cancelAnimationFrame(tokenRafRef.current);
+                tokenRafRef.current = null;
+              }
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 content: ev.answer,
@@ -266,6 +301,7 @@ export function useChat({
                 streamStatus: undefined,
               }));
             } else if (ev.type === "verify") {
+              flushBufferedTokens(convId, assistantId);
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 isVerifying: false,
@@ -273,6 +309,7 @@ export function useChat({
                 claims: ev.claims,
               }));
             } else if (ev.type === "done") {
+              flushBufferedTokens(convId, assistantId);
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
                 isStreaming: false,
@@ -285,6 +322,7 @@ export function useChat({
               }));
               setLastRetryQuestion(null);
             } else if (ev.type === "error") {
+              flushBufferedTokens(convId, assistantId);
               const apiErr = mapHttpError(ev.status, ev.detail);
               updateMessage(convId, assistantId, (m) => ({
                 ...m,
@@ -346,6 +384,7 @@ export function useChat({
       appendMessage,
       updateMessage,
       clearTimers,
+      flushBufferedTokens,
     ]
   );
 

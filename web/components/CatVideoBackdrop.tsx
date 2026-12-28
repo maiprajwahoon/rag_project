@@ -51,7 +51,7 @@ export function CatVideoBackdrop({ dimmed = false }: CatVideoBackdropProps) {
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
-    if (prefersReduced) {
+    if (prefersReduced || dimmed) {
       vid.pause();
       return;
     }
@@ -74,7 +74,7 @@ export function CatVideoBackdrop({ dimmed = false }: CatVideoBackdropProps) {
         // Browser autoplay policy fallback; poster remains visible.
       });
     }
-  }, [prefersReduced, blobSrc]);
+  }, [prefersReduced, blobSrc, dimmed]);
 
   return (
     <div
@@ -83,8 +83,8 @@ export function CatVideoBackdrop({ dimmed = false }: CatVideoBackdropProps) {
       style={{ backgroundColor: "#edefec" }}
     >
       <div
-        className={`relative h-full w-full transition-[transform,filter,opacity] duration-700 ease-out md:[mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_100%)] ${
-          dimmed ? "scale-[1.04] blur-[22px]" : "scale-100 blur-0"
+        className={`relative h-full w-full transition-opacity duration-300 ease-out md:[mask-image:linear-gradient(to_right,transparent_0%,black_18%,black_100%)] ${
+          dimmed ? "opacity-35" : "opacity-100"
         }`}
       >
         <video
@@ -102,9 +102,9 @@ export function CatVideoBackdrop({ dimmed = false }: CatVideoBackdropProps) {
 
       {/* Frosted diffusion veil when workspace is open so moving light/shadow never clashes with text */}
       <div
-        className={`absolute inset-0 transition-opacity duration-500 ${
+        className={`absolute inset-0 transition-opacity duration-300 ${
           dimmed
-            ? "bg-[#edefec]/68 opacity-100 dark:bg-[#0d0e12]/88"
+            ? "bg-[#edefec]/90 opacity-100 dark:bg-[#0d0e12]/94"
             : "pointer-events-none opacity-0"
         }`}
       />

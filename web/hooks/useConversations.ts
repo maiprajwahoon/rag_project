@@ -76,7 +76,10 @@ export function useConversations() {
 
   useEffect(() => {
     if (!hydrated) return;
-    persistConversations(conversations);
+    const timer = setTimeout(() => {
+      persistConversations(conversations);
+    }, 300);
+    return () => clearTimeout(timer);
   }, [conversations, hydrated]);
 
   const activeConversation =
