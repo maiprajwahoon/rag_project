@@ -124,3 +124,80 @@ def test_galaxy_endpoint_session_isolation_doc_filter_and_rate_limit() -> None:
     )
     assert filtered.status_code == 200
     assert all(s["doc_id"] == doc_alpha for s in filtered.json()["stars"])
+
+
+def test_multi_document_galaxy_forms_separate_spatial_galaxies() -> None:
+    embedder = _TopicEmbedder()
+    points: list[tuple[Chunk, list[float]]] = []
+    # Doc 1: 2 chunks (< 30 -> sentence stars)
+    for i in range(2):
+        points.append(
+            (
+                Chunk(
+                    chunk_id=f"docA::{i:04d}",
+                    source_path="alpha.pdf",
+                    title="Alpha",
+                    heading_path=f"Page {i + 1}",
+                    chunk_index=i,
+                    text=f"Battery pack {i} delivers 400 km range. Charging takes 20 minutes.",
+                    token_count=14,
+                    doc_id="docA",
+                    page_number=i + 1,
+                ),
+                [1.0, 0.1, 0.0, 0.0],
+            )
+        )
+    # Doc 2: 30 chunks (>= 30 -> chunk stars)
+    for i in range(30):
+        points.append(
+            (
+                Chunk(
+                    chunk_id=f"docB::{i:04d}",
+                    source_path="beta.pdf",
+                    title="Beta",
+                    heading_path=f"Page {i + 1}",
+                    chunk_index=i,
+                    text=f"Warranty service schedule item {i} covers inverter maintenance.",
+                    token_count=10,
+                    doc_id="docB",
+                    page_number=i + 1,
+                ),
+                [0.0, 1.0, 0.1 * (i % 3), 0.0],
+            )
+        )
+
+    res = build_idea_galaxy(
+        points,
+        docs=[
+            {"doc_id": "docA", "filename": "alpha.pdf", "chunks": 2},
+            {"doc_id": "docB", "filename": "beta.pdf", "chunks": 30},
+        ],
+        embedder=embedder,
+        query="inverter",
+    )
+
+    assert len(res.galaxies) == 2
+    by_doc = {g.doc_id: g for g in res.galaxies}
+    assert by_doc["docA"].granularity == "sentence"
+    assert by_doc["docB"].granularity == "chunk"
+    assert by_doc["docA"].color != by_doc["docB"].color
+
+    # Galaxy centers must be cleanly separated in 3D space (> 2 * radius)
+    dx = by_doc["docA"].center_x - by_doc["docB"].center_x
+    dy = by_doc["docA"].center_y - by_doc["docB"].center_y
+    dz = by_doc["docA"].center_z - by_doc["docB"].center_z
+    center_dist = (dx * dx + dy * dy + dz * dz) ** 0.5
+    assert center_dist > by_doc["docA"].radius + by_doc["docB"].radius
+
+    # Stars stay clustered around their own document galaxy center
+    stars_a = [s for s in res.stars if s.doc_id == "docA"]
+    stars_b = [s for s in res.stars if s.doc_id == "docB"]
+    assert all(s.color == by_doc["docA"].color for s in stars_a)
+    assert all(s.color == by_doc["docB"].color for s in stars_b)
+    for s in stars_a:
+        dist_own = ((s.x - by_doc["docA"].center_x) ** 2 + (s.y - by_doc["docA"].center_y) ** 2 + (s.z - by_doc["docA"].center_z) ** 2) ** 0.5
+        dist_other = ((s.x - by_doc["docB"].center_x) ** 2 + (s.y - by_doc["docB"].center_y) ** 2 + (s.z - by_doc["docB"].center_z) ** 2) ** 0.5
+        assert dist_own < dist_other
+
+    # Search still matches across galaxies
+    assert any(s.doc_id == "docB" and s.matched for s in res.stars)

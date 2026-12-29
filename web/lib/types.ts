@@ -96,6 +96,19 @@ export interface GalaxyCluster {
   count: number;
 }
 
+export interface GalaxyGroup {
+  doc_id: string;
+  filename: string;
+  color: string;
+  granularity: "sentence" | "chunk";
+  chunk_count: number;
+  star_count: number;
+  center_x: number;
+  center_y: number;
+  center_z: number;
+  radius: number;
+}
+
 export interface GalaxyStar {
   star_id: string;
   chunk_id: string;
@@ -123,6 +136,7 @@ export interface GalaxyResponse {
   total_stars: number;
   query: string | null;
   documents: GalaxyDocumentOption[];
+  galaxies?: GalaxyGroup[];
   clusters: GalaxyCluster[];
   stars: GalaxyStar[];
 }

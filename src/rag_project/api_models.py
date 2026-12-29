@@ -141,6 +141,21 @@ class GalaxyClusterOut(BaseModel):
     count: int
 
 
+class GalaxyGroupOut(BaseModel):
+    """One document rendered as its own distinct 3D star cluster/galaxy."""
+
+    doc_id: str
+    filename: str
+    color: str
+    granularity: Literal["sentence", "chunk"]
+    chunk_count: int
+    star_count: int
+    center_x: float
+    center_y: float
+    center_z: float
+    radius: float
+
+
 class GalaxyStarOut(BaseModel):
     """Single 3D point representing a document chunk or sentence."""
 
@@ -172,6 +187,7 @@ class GalaxyResponse(BaseModel):
     total_stars: int
     query: str | None = None
     documents: list[GalaxyDocumentOption] = Field(default_factory=list)
+    galaxies: list[GalaxyGroupOut] = Field(default_factory=list)
     clusters: list[GalaxyClusterOut] = Field(default_factory=list)
     stars: list[GalaxyStarOut] = Field(default_factory=list)
 

@@ -12,6 +12,7 @@ import numpy as np
 from rag_project.api_models import (
     GalaxyClusterOut,
     GalaxyDocumentOption,
+    GalaxyGroupOut,
     GalaxyResponse,
     GalaxyStarOut,
 )
@@ -264,6 +265,28 @@ def _extract_highlight(text: str, query: str) -> str:
     return f"{prefix}{clean[start : start + 220]}{suffix}"
 
 
+def _layout_galaxy_centers(n_docs: int, doc_radius: float) -> list[tuple[float, float, float]]:
+    """Arrange per-document galaxy centers evenly in 3D space without overlap."""
+    if n_docs <= 1:
+        return [(0.0, 0.0, 0.0)] * max(n_docs, 0)
+
+    # Place document galaxies on a tilted 3D constellation ring with gentle vertical waves
+    # so center-to-center distance strictly exceeds 2 * doc_radius.
+    min_chord = doc_radius * 2.55
+    ring_from_chord = min_chord / (2.0 * math.sin(math.pi / n_docs))
+    orbit_radius = max(doc_radius * 1.65, ring_from_chord)
+    vertical_amp = min(3.8, 1.4 + 0.35 * n_docs)
+
+    centers: list[tuple[float, float, float]] = []
+    for idx in range(n_docs):
+        angle = (2.0 * math.pi * idx) / n_docs - math.pi / 4.0
+        cx = orbit_radius * math.cos(angle)
+        cz = orbit_radius * math.sin(angle)
+        cy = vertical_amp * math.sin(angle * 2.0 + idx * 0.6)
+        centers.append((cx, cy, cz))
+    return centers
+
+
 def build_idea_galaxy(
     points: list[tuple[Chunk, list[float]]],
     *,
@@ -271,7 +294,7 @@ def build_idea_galaxy(
     embedder: _GalaxyEmbedder,
     query: str | None = None,
 ) -> GalaxyResponse:
-    """Construct the 3D Idea Galaxy payload with optional search scoring."""
+    """Construct the 3D Idea Galaxy payload treating each document as its own galaxy."""
     doc_options = [
         GalaxyDocumentOption(
             doc_id=str(d.get("doc_id") or ""),
@@ -290,6 +313,7 @@ def build_idea_galaxy(
             total_stars=0,
             query=query.strip() if query else None,
             documents=doc_options,
+            galaxies=[],
             clusters=[],
             stars=[],
         )
@@ -299,70 +323,196 @@ def build_idea_galaxy(
     )
     total_chunks = len(ordered)
 
+    # Group chunks by document so every document forms its own independent galaxy.
+    grouped_points: dict[str, list[tuple[Chunk, list[float]]]] = {}
+    for pair in ordered:
+        chunk = pair[0]
+        did = chunk.doc_id or chunk.chunk_id.split("::")[0]
+        grouped_points.setdefault(did, []).append(pair)
+
+    doc_ids_ordered = sorted(
+        grouped_points.keys(),
+        key=lambda d: (filename_by_doc.get(d, "").lower(), d),
+    )
+    n_docs = len(doc_ids_ordered)
+    per_doc_sentence_cap = (
+        _MAX_SENTENCE_STARS
+        if n_docs <= 1
+        else max(28, min(90, 260 // n_docs))
+    )
+
     records: list[dict[str, object]] = []
     vectors_list: list[list[float]] = []
+    doc_star_slices: list[tuple[str, str, int, int, int]] = []
+    # Tuple fields: (doc_id, doc_granularity, chunk_count, start_idx, end_idx)
 
-    if total_chunks < _SENTENCE_CHUNK_THRESHOLD:
-        granularity: str = "sentence"
-        pending_texts: list[str] = []
-        for chunk, _vec in ordered:
-            doc_id = chunk.doc_id or chunk.chunk_id.split("::")[0]
-            sent_spans = split_chunk_into_sentences(chunk.text)
-            for s_idx, (sent_text, loc_start, loc_end) in enumerate(sent_spans):
-                if len(records) >= _MAX_SENTENCE_STARS:
+    sentence_texts_to_embed: list[str] = []
+    sentence_record_indices: list[int] = []
+
+    for did in doc_ids_ordered:
+        doc_pts = grouped_points[did]
+        start_idx = len(records)
+        if len(doc_pts) < _SENTENCE_CHUNK_THRESHOLD:
+            doc_granularity = "sentence"
+            doc_sent_count = 0
+            for chunk, _vec in doc_pts:
+                sent_spans = split_chunk_into_sentences(chunk.text)
+                for s_idx, (sent_text, loc_start, loc_end) in enumerate(sent_spans):
+                    if doc_sent_count >= per_doc_sentence_cap:
+                        break
+                    abs_start = (
+                        chunk.char_start + loc_start
+                        if chunk.char_start is not None
+                        else None
+                    )
+                    abs_end = (
+                        chunk.char_start + loc_end
+                        if chunk.char_start is not None
+                        else None
+                    )
+                    rec_idx = len(records)
+                    records.append(
+                        {
+                            "star_id": f"{chunk.chunk_id}::s{s_idx:03d}",
+                            "chunk_id": chunk.chunk_id,
+                            "doc_id": did,
+                            "filename": filename_by_doc.get(did, chunk.source_path),
+                            "heading_path": chunk.heading_path,
+                            "page_number": chunk.page_number,
+                            "char_start": abs_start,
+                            "char_end": abs_end,
+                            "text": sent_text,
+                        }
+                    )
+                    vectors_list.append([])
+                    sentence_texts_to_embed.append(sent_text)
+                    sentence_record_indices.append(rec_idx)
+                    doc_sent_count += 1
+                if doc_sent_count >= per_doc_sentence_cap:
                     break
-                abs_start = (
-                    chunk.char_start + loc_start
-                    if chunk.char_start is not None
-                    else None
-                )
-                abs_end = (
-                    chunk.char_start + loc_end if chunk.char_start is not None else None
-                )
+        else:
+            doc_granularity = "chunk"
+            for chunk, vec in doc_pts:
                 records.append(
                     {
-                        "star_id": f"{chunk.chunk_id}::s{s_idx:03d}",
+                        "star_id": chunk.chunk_id,
                         "chunk_id": chunk.chunk_id,
-                        "doc_id": doc_id,
-                        "filename": filename_by_doc.get(doc_id, chunk.source_path),
+                        "doc_id": did,
+                        "filename": filename_by_doc.get(did, chunk.source_path),
                         "heading_path": chunk.heading_path,
                         "page_number": chunk.page_number,
-                        "char_start": abs_start,
-                        "char_end": abs_end,
-                        "text": sent_text,
+                        "char_start": chunk.char_start,
+                        "char_end": chunk.char_end,
+                        "text": chunk.text,
                     }
                 )
-                pending_texts.append(sent_text)
-            if len(records) >= _MAX_SENTENCE_STARS:
-                break
+                vectors_list.append(list(vec))
 
-        vectors_list = (
-            embedder.embed_documents(pending_texts) if pending_texts else []
+        end_idx = len(records)
+        doc_star_slices.append((did, doc_granularity, len(doc_pts), start_idx, end_idx))
+
+    if sentence_texts_to_embed:
+        embedded_sentences = embedder.embed_documents(sentence_texts_to_embed)
+        for rec_idx, vec in zip(sentence_record_indices, embedded_sentences, strict=True):
+            vectors_list[rec_idx] = list(vec)
+
+    if not records:
+        return GalaxyResponse(
+            granularity="chunk",
+            total_chunks=total_chunks,
+            total_stars=0,
+            query=query.strip() if query else None,
+            documents=doc_options,
+            galaxies=[],
+            clusters=[],
+            stars=[],
         )
-    else:
-        granularity = "chunk"
-        for chunk, vec in ordered:
-            doc_id = chunk.doc_id or chunk.chunk_id.split("::")[0]
-            records.append(
-                {
-                    "star_id": chunk.chunk_id,
-                    "chunk_id": chunk.chunk_id,
-                    "doc_id": doc_id,
-                    "filename": filename_by_doc.get(doc_id, chunk.source_path),
-                    "heading_path": chunk.heading_path,
-                    "page_number": chunk.page_number,
-                    "char_start": chunk.char_start,
-                    "char_end": chunk.char_end,
-                    "text": chunk.text,
-                }
-            )
-            vectors_list.append(list(vec))
 
     mat = np.asarray(vectors_list, dtype=np.float64)
-    coords = project_pca_3d(mat)
     texts = [str(r["text"]) for r in records]
-    cluster_ids, clusters = cluster_embeddings(mat, texts)
-    cluster_by_id = {c.cluster_id: c for c in clusters}
+
+    # Single document -> centered galaxy colored by semantic topics.
+    # Multiple documents -> each document gets its own distinct 3D star cluster & color.
+    local_scale = 10.0 if n_docs == 1 else 5.2
+    centers = _layout_galaxy_centers(n_docs, doc_radius=local_scale)
+
+    coords = np.zeros((len(records), 3), dtype=np.float64)
+    cluster_ids = [0] * len(records)
+    clusters: list[GalaxyClusterOut] = []
+    cluster_label_by_id: dict[int, str] = {}
+    cluster_color_by_id: dict[int, str] = {}
+    galaxies: list[GalaxyGroupOut] = []
+
+    if n_docs == 1:
+        did, doc_granularity, doc_chunks, s_idx, e_idx = doc_star_slices[0]
+        local_coords = project_pca_3d(mat[s_idx:e_idx], scale=local_scale)
+        coords[s_idx:e_idx] = local_coords
+        cluster_ids, clusters = cluster_embeddings(mat, texts)
+        for c in clusters:
+            cluster_label_by_id[c.cluster_id] = c.label
+            cluster_color_by_id[c.cluster_id] = c.color
+        fname = str(records[s_idx]["filename"]) if e_idx > s_idx else filename_by_doc.get(did, did)
+        galaxies.append(
+            GalaxyGroupOut(
+                doc_id=did,
+                filename=fname,
+                color=_CLUSTER_PALETTE[0],
+                granularity="sentence" if doc_granularity == "sentence" else "chunk",
+                chunk_count=doc_chunks,
+                star_count=e_idx - s_idx,
+                center_x=0.0,
+                center_y=0.0,
+                center_z=0.0,
+                radius=local_scale,
+            )
+        )
+    else:
+        for g_idx, (did, doc_granularity, doc_chunks, s_idx, e_idx) in enumerate(doc_star_slices):
+            color = _CLUSTER_PALETTE[g_idx % len(_CLUSTER_PALETTE)]
+            cx, cy, cz = centers[g_idx]
+            count = e_idx - s_idx
+            fname = (
+                str(records[s_idx]["filename"])
+                if count > 0
+                else filename_by_doc.get(did, did)
+            )
+            if count > 0:
+                local_coords = project_pca_3d(mat[s_idx:e_idx], scale=local_scale)
+                # Compress local disk slightly on Y so multi-galaxy constellations read cleanly.
+                local_coords[:, 1] *= 0.72
+                coords[s_idx:e_idx] = local_coords + np.array([cx, cy, cz], dtype=np.float64)
+                for i in range(s_idx, e_idx):
+                    cluster_ids[i] = g_idx
+            clusters.append(
+                GalaxyClusterOut(
+                    cluster_id=g_idx,
+                    label=fname,
+                    color=color,
+                    count=count,
+                )
+            )
+            cluster_label_by_id[g_idx] = fname
+            cluster_color_by_id[g_idx] = color
+            galaxies.append(
+                GalaxyGroupOut(
+                    doc_id=did,
+                    filename=fname,
+                    color=color,
+                    granularity="sentence" if doc_granularity == "sentence" else "chunk",
+                    chunk_count=doc_chunks,
+                    star_count=count,
+                    center_x=round(cx, 4),
+                    center_y=round(cy, 4),
+                    center_z=round(cz, 4),
+                    radius=local_scale,
+                )
+            )
+
+    granularity = (
+        "sentence"
+        if any(g == "sentence" for _, g, _, _, _ in doc_star_slices)
+        else "chunk"
+    )
 
     clean_query = query.strip() if query else ""
     scores: list[float] | None = None
@@ -411,7 +561,6 @@ def build_idea_galaxy(
     stars: list[GalaxyStarOut] = []
     for idx, rec in enumerate(records):
         cid = cluster_ids[idx]
-        cluster = cluster_by_id[cid]
         raw_page = rec["page_number"]
         raw_cs = rec["char_start"]
         raw_ce = rec["char_end"]
@@ -431,8 +580,8 @@ def build_idea_galaxy(
                 y=round(float(coords[idx, 1]), 4),
                 z=round(float(coords[idx, 2]), 4),
                 cluster_id=cid,
-                cluster_label=cluster.label,
-                color=cluster.color,
+                cluster_label=cluster_label_by_id.get(cid, f"Galaxy {cid + 1}"),
+                color=cluster_color_by_id.get(cid, _CLUSTER_PALETTE[cid % len(_CLUSTER_PALETTE)]),
                 score=round(scores[idx], 4) if scores is not None else None,
                 matched=matched_flags[idx],
             )
@@ -444,6 +593,7 @@ def build_idea_galaxy(
         total_stars=len(stars),
         query=clean_query or None,
         documents=doc_options,
+        galaxies=galaxies,
         clusters=clusters,
         stars=stars,
     )

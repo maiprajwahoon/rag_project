@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { AlertTriangle, MessageSquare } from "lucide-react";
 
-import type { GalaxyStar } from "@/lib/types";
+import type { GalaxyGroup, GalaxyStar } from "@/lib/types";
 
 export interface ProjectedStarPoint {
   x: number;
@@ -14,8 +14,10 @@ export interface ProjectedStarPoint {
 
 interface GalaxyCanvasProps {
   stars: GalaxyStar[];
+  galaxies?: GalaxyGroup[];
   hasQuery: boolean;
   focusedStarId: string | null;
+  focusedDocId?: string | null;
   hoveredStarId: string | null;
   resetSignal: number;
   reducedMotion: boolean;
@@ -24,6 +26,7 @@ interface GalaxyCanvasProps {
   onSelectStar: (star: GalaxyStar) => void;
   onFallbackToChat: () => void;
   onProjectedCoords?: (coords: Record<string, ProjectedStarPoint>) => void;
+  onProjectedGalaxies?: (coords: Record<string, ProjectedStarPoint>) => void;
 }
 
 function canUseWebGL(): boolean {
@@ -42,8 +45,10 @@ function canUseWebGL(): boolean {
 
 export function GalaxyCanvas({
   stars,
+  galaxies = [],
   hasQuery,
   focusedStarId,
+  focusedDocId = null,
   hoveredStarId,
   resetSignal,
   reducedMotion,
@@ -52,6 +57,7 @@ export function GalaxyCanvas({
   onSelectStar,
   onFallbackToChat,
   onProjectedCoords,
+  onProjectedGalaxies,
 }: GalaxyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(() =>
@@ -60,37 +66,54 @@ export function GalaxyCanvas({
 
   const hoveredRef = useRef<string | null>(hoveredStarId);
   const focusedRef = useRef<string | null>(focusedStarId);
+  const focusedDocRef = useRef<string | null>(focusedDocId);
   const hasQueryRef = useRef<boolean>(hasQuery);
   const reducedRef = useRef<boolean>(reducedMotion);
   const pausedRef = useRef<boolean>(paused);
   const onHoverRef = useRef(onHoverStar);
   const onSelectRef = useRef(onSelectStar);
   const onProjectRef = useRef(onProjectedCoords);
+  const onProjectGalaxiesRef = useRef(onProjectedGalaxies);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
 
+  const overviewRadius = useMemo(() => {
+    if (galaxies.length <= 1) return 26;
+    return Math.min(48, 22 + galaxies.length * 4);
+  }, [galaxies.length]);
+
   const targetPoint = useMemo(() => {
-    if (!focusedStarId) return new THREE.Vector3(0, 0, 0);
-    const match = stars.find((s) => s.star_id === focusedStarId);
-    return match ? new THREE.Vector3(match.x, match.y, match.z) : new THREE.Vector3(0, 0, 0);
-  }, [stars, focusedStarId]);
+    if (focusedStarId) {
+      const match = stars.find((s) => s.star_id === focusedStarId);
+      if (match) return new THREE.Vector3(match.x, match.y, match.z);
+    }
+    if (focusedDocId) {
+      const galaxy = galaxies.find((g) => g.doc_id === focusedDocId);
+      if (galaxy) {
+        return new THREE.Vector3(galaxy.center_x, galaxy.center_y, galaxy.center_z);
+      }
+    }
+    return new THREE.Vector3(0, 0, 0);
+  }, [stars, galaxies, focusedStarId, focusedDocId]);
 
   const targetVecRef = useRef<THREE.Vector3>(targetPoint);
 
   const orbitGoalRef = useRef<{ theta: number; phi: number; radius: number }>({
     theta: 0.6,
     phi: 1.15,
-    radius: 26,
+    radius: overviewRadius,
   });
 
   useEffect(() => {
     hoveredRef.current = hoveredStarId;
     focusedRef.current = focusedStarId;
+    focusedDocRef.current = focusedDocId;
     hasQueryRef.current = hasQuery;
     reducedRef.current = reducedMotion;
     pausedRef.current = paused;
     onHoverRef.current = onHoverStar;
     onSelectRef.current = onSelectStar;
     onProjectRef.current = onProjectedCoords;
+    onProjectGalaxiesRef.current = onProjectedGalaxies;
     targetVecRef.current = targetPoint;
     if (!paused) {
       scheduleRenderRef.current?.();
@@ -98,12 +121,14 @@ export function GalaxyCanvas({
   }, [
     hoveredStarId,
     focusedStarId,
+    focusedDocId,
     hasQuery,
     reducedMotion,
     paused,
     onHoverStar,
     onSelectStar,
     onProjectedCoords,
+    onProjectedGalaxies,
     targetPoint,
   ]);
 
@@ -114,15 +139,24 @@ export function GalaxyCanvas({
         radius: 13.5,
       };
       scheduleRenderRef.current?.();
+    } else if (focusedDocId) {
+      const galaxy = galaxies.find((g) => g.doc_id === focusedDocId);
+      if (galaxy) {
+        orbitGoalRef.current = {
+          ...orbitGoalRef.current,
+          radius: Math.max(12, galaxy.radius * 2.35),
+        };
+        scheduleRenderRef.current?.();
+      }
     }
-  }, [focusedStarId]);
+  }, [focusedStarId, focusedDocId, galaxies]);
 
   useEffect(() => {
     if (resetSignal > 0) {
-      orbitGoalRef.current = { theta: 0.6, phi: 1.15, radius: 26 };
+      orbitGoalRef.current = { theta: 0.6, phi: 1.15, radius: overviewRadius };
       scheduleRenderRef.current?.();
     }
-  }, [resetSignal]);
+  }, [resetSignal, overviewRadius]);
 
   useEffect(() => {
     if (webglError) return;
@@ -187,6 +221,88 @@ export function GalaxyCanvas({
       meshes.push(mesh);
       meshMaterials.push(mat);
       starByUuid.set(mesh.uuid, star);
+    }
+
+    // Build intra-document constellation filaments so each document reads as its own star cluster.
+    const starsByDoc = new Map<string, GalaxyStar[]>();
+    for (const star of stars) {
+      const bucket = starsByDoc.get(star.doc_id);
+      if (bucket) {
+        bucket.push(star);
+      } else {
+        starsByDoc.set(star.doc_id, [star]);
+      }
+    }
+    const filamentGeoms: THREE.BufferGeometry[] = [];
+    const filamentMats: Array<{ docId: string; mat: THREE.LineBasicMaterial; hasMatched: boolean }> = [];
+    starsByDoc.forEach((docStars, docId) => {
+      if (docStars.length < 2) return;
+      const positions: number[] = [];
+      for (let i = 0; i < docStars.length; i++) {
+        const a = docStars[i];
+        let bestIdx = i === 0 ? 1 : 0;
+        let bestDist = Infinity;
+        for (let j = 0; j < docStars.length; j++) {
+          if (i === j) continue;
+          const b = docStars[j];
+          const d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = j;
+          }
+        }
+        const b = docStars[bestIdx];
+        positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+      const lGeom = new THREE.BufferGeometry();
+      lGeom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      const lMat = new THREE.LineBasicMaterial({
+        color: new THREE.Color(docStars[0].color),
+        transparent: true,
+        opacity: 0.16,
+      });
+      const lines = new THREE.LineSegments(lGeom, lMat);
+      starGroup.add(lines);
+      filamentGeoms.push(lGeom);
+      filamentMats.push({
+        docId,
+        mat: lMat,
+        hasMatched: docStars.some((s) => s.matched),
+      });
+    });
+
+    // Subtle orbital boundary ring per document galaxy
+    const orbitRingGeoms: THREE.RingGeometry[] = [];
+    const orbitRingEntries: Array<{
+      docId: string;
+      center: THREE.Vector3;
+      mat: THREE.MeshBasicMaterial;
+      hasMatched: boolean;
+    }> = [];
+    for (let gi = 0; gi < galaxies.length; gi++) {
+      const g = galaxies[gi];
+      const rOuter = Math.max(2.5, g.radius * 1.04);
+      const rInner = Math.max(2.2, rOuter - 0.12);
+      const oGeom = new THREE.RingGeometry(rInner, rOuter, 48);
+      const docStars = starsByDoc.get(g.doc_id) ?? [];
+      const oMat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(g.color),
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: galaxies.length > 1 ? 0.2 : 0.1,
+      });
+      const oMesh = new THREE.Mesh(oGeom, oMat);
+      oMesh.position.set(g.center_x, g.center_y, g.center_z);
+      oMesh.rotation.x = Math.PI / 2 - 0.28;
+      oMesh.rotation.z = gi * 0.45;
+      starGroup.add(oMesh);
+      orbitRingGeoms.push(oGeom);
+      orbitRingEntries.push({
+        docId: g.doc_id,
+        center: new THREE.Vector3(g.center_x, g.center_y, g.center_z),
+        mat: oMat,
+        hasMatched: docStars.some((s) => s.matched),
+      });
     }
 
     const ringGeom = new THREE.RingGeometry(0.55, 0.72, 32);
@@ -367,6 +483,7 @@ export function GalaxyCanvas({
 
       const activeHover = hoveredRef.current;
       const activeFocus = focusedRef.current;
+      const activeDocFocus = focusedDocRef.current;
       const querying = hasQueryRef.current;
       let haloTarget: THREE.Mesh | null = null;
 
@@ -376,9 +493,10 @@ export function GalaxyCanvas({
         const mat = meshMaterials[i];
         const isHovered = star.star_id === activeHover;
         const isFocused = star.star_id === activeFocus;
+        const inFocusedDoc = activeDocFocus ? star.doc_id === activeDocFocus : true;
 
         let targetScale = 1;
-        let targetOpacity = 0.88;
+        let targetOpacity = inFocusedDoc ? 0.9 : 0.28;
         if (querying) {
           targetScale = star.matched ? 1.55 : 0.72;
           targetOpacity = star.matched ? 1.0 : 0.16;
@@ -398,6 +516,34 @@ export function GalaxyCanvas({
         mat.opacity = targetOpacity;
       }
 
+      for (const f of filamentMats) {
+        const isDocFocused = activeDocFocus ? f.docId === activeDocFocus : false;
+        f.mat.opacity = querying
+          ? f.hasMatched
+            ? 0.28
+            : 0.05
+          : activeDocFocus
+            ? isDocFocused
+              ? 0.24
+              : 0.05
+            : 0.16;
+      }
+
+      for (const ring of orbitRingEntries) {
+        const isDocFocused = activeDocFocus ? ring.docId === activeDocFocus : false;
+        ring.mat.opacity = querying
+          ? ring.hasMatched
+            ? 0.34
+            : 0.06
+          : isDocFocused
+            ? 0.45
+            : activeDocFocus
+              ? 0.08
+              : galaxies.length > 1
+                ? 0.2
+                : 0.1;
+      }
+
       if (haloTarget) {
         haloRing.position.copy(haloTarget.position);
         haloRing.lookAt(camera.position);
@@ -415,20 +561,35 @@ export function GalaxyCanvas({
           Math.abs(dRad) > 0.015 ||
           distTarget > 0.015);
 
-      if (onProjectRef.current) {
+      if (onProjectRef.current || onProjectGalaxiesRef.current) {
         const rect = canvasEl.getBoundingClientRect();
-        const coords: Record<string, ProjectedStarPoint> = {};
-        for (let i = 0; i < meshes.length; i++) {
-          const star = stars[i];
-          tmpProj.copy(meshes[i].position).project(camera);
-          const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
-          coords[star.star_id] = {
-            x: rect.left + ((tmpProj.x + 1) * 0.5) * rect.width,
-            y: rect.top + ((-tmpProj.y + 1) * 0.5) * rect.height,
-            visible: inFront,
-          };
+        if (onProjectRef.current) {
+          const coords: Record<string, ProjectedStarPoint> = {};
+          for (let i = 0; i < meshes.length; i++) {
+            const star = stars[i];
+            tmpProj.copy(meshes[i].position).project(camera);
+            const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
+            coords[star.star_id] = {
+              x: rect.left + ((tmpProj.x + 1) * 0.5) * rect.width,
+              y: rect.top + ((-tmpProj.y + 1) * 0.5) * rect.height,
+              visible: inFront,
+            };
+          }
+          onProjectRef.current(coords);
         }
-        onProjectRef.current(coords);
+        if (onProjectGalaxiesRef.current && orbitRingEntries.length > 0) {
+          const gCoords: Record<string, ProjectedStarPoint> = {};
+          for (const entry of orbitRingEntries) {
+            tmpProj.copy(entry.center).project(camera);
+            const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
+            gCoords[entry.docId] = {
+              x: ((tmpProj.x + 1) * 0.5) * rect.width,
+              y: ((-tmpProj.y + 1) * 0.5) * rect.height,
+              visible: inFront,
+            };
+          }
+          onProjectGalaxiesRef.current(gCoords);
+        }
       }
 
       if (stillMoving) {
@@ -457,10 +618,14 @@ export function GalaxyCanvas({
       ringMat.dispose();
       dustGeom.dispose();
       dustMat.dispose();
+      for (const fg of filamentGeoms) fg.dispose();
+      for (const fm of filamentMats) fm.mat.dispose();
+      for (const og of orbitRingGeoms) og.dispose();
+      for (const oe of orbitRingEntries) oe.mat.dispose();
       for (const m of meshMaterials) m.dispose();
       renderer.dispose();
     };
-  }, [stars, webglError]);
+  }, [stars, galaxies, webglError]);
 
   if (webglError) {
     return (

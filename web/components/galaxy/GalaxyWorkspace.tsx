@@ -113,9 +113,13 @@ export function GalaxyWorkspace({
   const [filterDocId, setFilterDocId] = useState<string>("");
   const [hoveredStarId, setHoveredStarId] = useState<string | null>(null);
   const [focusedStarId, setFocusedStarId] = useState<string | null>(null);
+  const [focusedDocId, setFocusedDocId] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const [showTraceLines, setShowTraceLines] = useState(true);
   const [projectedCoords, setProjectedCoords] = useState<
+    Record<string, ProjectedStarPoint>
+  >({});
+  const [projectedGalaxies, setProjectedGalaxies] = useState<
     Record<string, ProjectedStarPoint>
   >({});
   const [traceLines, setTraceLines] = useState<
@@ -167,8 +171,10 @@ export function GalaxyWorkspace({
             .filter((s) => s.matched)
             .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
           setFocusedStarId(topMatch ? topMatch.star_id : null);
+          setFocusedDocId(null);
         } else {
           setFocusedStarId(null);
+          setFocusedDocId(null);
         }
       })
       .catch((err) => {
@@ -185,9 +191,15 @@ export function GalaxyWorkspace({
     };
   }, [sessionId, hasDocuments, effectiveDocIds, activeQuery]);
 
+  const galaxies = useMemo(() => data?.galaxies ?? [], [data]);
+  const isMultiGalaxy = galaxies.length > 1;
+
   const displayedResults = useMemo(() => {
     if (!data) return [];
-    const stars = [...data.stars];
+    let stars = [...data.stars];
+    if (focusedDocId && !activeQuery.trim()) {
+      stars = stars.filter((s) => s.doc_id === focusedDocId);
+    }
     if (activeQuery.trim()) {
       const matched = stars
         .filter((s) => s.matched)
@@ -197,7 +209,7 @@ export function GalaxyWorkspace({
         : stars.sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 12);
     }
     return stars.slice(0, 40);
-  }, [data, activeQuery]);
+  }, [data, activeQuery, focusedDocId]);
 
   // Cited sentences from the latest cited assistant answer in the active conversation
   const citedSentences = useMemo(() => {
@@ -357,7 +369,9 @@ export function GalaxyWorkspace({
             </h1>
             {data && (
               <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                {data.total_stars} {data.granularity}-stars from {data.total_chunks} chunks
+                {isMultiGalaxy
+                  ? `${galaxies.length} document galaxies · ${data.total_stars} stars from ${data.total_chunks} chunks`
+                  : `${data.total_stars} ${data.granularity}-stars from ${data.total_chunks} chunks`}
               </p>
             )}
           </div>
@@ -431,6 +445,7 @@ export function GalaxyWorkspace({
             type="button"
             onClick={() => {
               setFocusedStarId(null);
+              setFocusedDocId(null);
               setHoveredStarId(null);
               setResetSignal((n) => n + 1);
             }}
@@ -498,8 +513,10 @@ export function GalaxyWorkspace({
           ) : data ? (
             <GalaxyCanvas
               stars={data.stars}
+              galaxies={galaxies}
               hasQuery={Boolean(activeQuery.trim())}
               focusedStarId={focusedStarId}
+              focusedDocId={focusedDocId}
               hoveredStarId={hoveredStarId}
               resetSignal={resetSignal}
               reducedMotion={reduced}
@@ -507,34 +524,114 @@ export function GalaxyWorkspace({
               onHoverStar={setHoveredStarId}
               onSelectStar={(star) => {
                 setFocusedStarId(star.star_id);
+                setFocusedDocId(star.doc_id);
                 onSelectCitation(starToCitation(star), 1, `galaxy-${star.star_id}`, star.text);
               }}
               onFallbackToChat={onReturnToChat}
               onProjectedCoords={
                 showTraceLines && citedSentences.length > 0 ? setProjectedCoords : undefined
               }
+              onProjectedGalaxies={isMultiGalaxy ? setProjectedGalaxies : undefined}
             />
           ) : null}
 
-          {/* Topic cluster legend */}
-          {data && data.clusters.length > 0 && (
-            <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[72%] flex-wrap gap-1.5">
-              {data.clusters.map((cluster) => (
-                <span
-                  key={cluster.cluster_id}
-                  className="glass-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
+          {/* Floating clickable 3D galaxy labels when multiple document galaxies exist */}
+          {isMultiGalaxy &&
+            galaxies.map((galaxy) => {
+              const pos = projectedGalaxies[galaxy.doc_id];
+              if (!pos || !pos.visible) return null;
+              const isFocused = focusedDocId === galaxy.doc_id;
+              return (
+                <button
+                  key={`galaxy-label-${galaxy.doc_id}`}
+                  type="button"
+                  onClick={() => {
+                    setFocusedStarId(null);
+                    setFocusedDocId((prev) =>
+                      prev === galaxy.doc_id ? null : galaxy.doc_id
+                    );
+                    if (isFocused) {
+                      setResetSignal((n) => n + 1);
+                    }
+                  }}
                   style={{
-                    borderColor: "var(--border-hairline)",
+                    left: `${Math.round(pos.x)}px`,
+                    top: `${Math.max(54, Math.round(pos.y - 28))}px`,
+                    borderColor: isFocused ? galaxy.color : "var(--border-hairline)",
                     color: "var(--text-primary)",
                   }}
+                  className="glass-surface absolute z-10 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium shadow-sm transition hover:scale-105"
                 >
                   <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: cluster.color }}
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: galaxy.color }}
                   />
-                  <span>{cluster.label}</span>
-                </span>
-              ))}
+                  <span className="max-w-[140px] truncate">{galaxy.filename}</span>
+                  <span style={{ color: "var(--text-tertiary)" }}>
+                    {galaxy.star_count}
+                  </span>
+                </button>
+              );
+            })}
+
+          {/* Document galaxy pills (when > 1 doc) or topic cluster legend (single doc) */}
+          {data && (isMultiGalaxy || data.clusters.length > 0) && (
+            <div className="pointer-events-auto absolute left-3 top-3 z-10 flex max-w-[72%] flex-wrap gap-1.5">
+              {isMultiGalaxy
+                ? galaxies.map((galaxy) => {
+                    const isFocused = focusedDocId === galaxy.doc_id;
+                    return (
+                      <button
+                        key={galaxy.doc_id}
+                        type="button"
+                        onClick={() => {
+                          setFocusedStarId(null);
+                          setFocusedDocId((prev) =>
+                            prev === galaxy.doc_id ? null : galaxy.doc_id
+                          );
+                          if (isFocused) {
+                            setResetSignal((n) => n + 1);
+                          }
+                        }}
+                        aria-pressed={isFocused}
+                        className="glass-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition hover:border-[var(--accent)]"
+                        style={{
+                          borderColor: isFocused
+                            ? galaxy.color
+                            : "var(--border-hairline)",
+                          color: "var(--text-primary)",
+                          boxShadow: isFocused ? "var(--shadow-sm)" : undefined,
+                        }}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: galaxy.color }}
+                        />
+                        <span className="max-w-[150px] truncate">
+                          {galaxy.filename}
+                        </span>{" "}
+                        <span style={{ color: "var(--text-tertiary)" }}>
+                          {galaxy.star_count}★
+                        </span>
+                      </button>
+                    );
+                  })
+                : data.clusters.map((cluster) => (
+                    <span
+                      key={cluster.cluster_id}
+                      className="glass-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
+                      style={{
+                        borderColor: "var(--border-hairline)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: cluster.color }}
+                      />
+                      <span>{cluster.label}</span>
+                    </span>
+                  ))}
             </div>
           )}
 
