@@ -212,10 +212,10 @@ export function useChat({
             err instanceof ApiError
               ? err.toChatUiError()
               : {
-                  kind: "network",
-                  message: "Unable to reach the server. Please retry.",
-                  retryable: true,
-                };
+                kind: "network",
+                message: "Unable to reach the server. Please retry.",
+                retryable: true,
+              };
           if (uiError.kind === "network") setIsColdStart(true);
           appendMessage(convId, {
             id: makeMessageId(),
@@ -349,10 +349,10 @@ export function useChat({
           err instanceof ApiError
             ? err.toChatUiError()
             : {
-                kind: "network",
-                message: "Unable to reach the server. Please retry.",
-                retryable: true,
-              };
+              kind: "network",
+              message: "Unable to reach the server. Please retry.",
+              retryable: true,
+            };
         if (uiError.kind === "network") {
           setIsColdStart(true);
         }

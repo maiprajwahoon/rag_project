@@ -45,6 +45,7 @@ interface SidebarProps {
   onRefreshHealth: () => void;
   themePreference: ThemePreference;
   onCycleTheme: () => void;
+  onShowIntro?: () => void;
 }
 
 export function Sidebar({
@@ -65,6 +66,7 @@ export function Sidebar({
   onRefreshHealth,
   themePreference,
   onCycleTheme,
+  onShowIntro,
 }: SidebarProps) {
   const reduced = useReducedMotion();
   const [collapsed, setCollapsed] = useState(false);
@@ -75,7 +77,13 @@ export function Sidebar({
         className="flex items-center justify-between border-b px-4 py-3.5"
         style={{ borderColor: "var(--border-hairline)" }}
       >
-        <div className="flex items-center gap-2.5 px-1 py-0.5">
+        <button
+          type="button"
+          onClick={onShowIntro}
+          disabled={!onShowIntro}
+          title={onShowIntro ? "View cosmic landing" : undefined}
+          className="flex items-center gap-2.5 rounded-xl px-1 py-0.5 text-left transition hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+        >
           <span
             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow-xs"
             style={{
@@ -87,12 +95,12 @@ export function Sidebar({
             <PixelCatLogo className="h-4 w-4" />
           </span>
           <span
-            className="font-pixel text-xs uppercase tracking-[0.05em]"
+            className="font-mono text-xs font-semibold uppercase tracking-[0.12em]"
             style={{ color: "var(--text-primary)" }}
           >
             {APP_NAME}
           </span>
-        </div>
+        </button>
 
         {isMobile ? (
           <button

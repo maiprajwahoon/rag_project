@@ -116,6 +116,7 @@ describe("Idea Galaxy", () => {
     expect(screen.getAllByText("page unavailable").length).toBeGreaterThanOrEqual(1);
     await user.click(screen.getAllByRole("button", { name: /open source/i })[0]);
     expect(onSelectCitation).toHaveBeenCalledTimes(1);
+    expect(onSelectCitation.mock.calls[0]?.[4]).toBe(true);
   });
 
   it("shows ranked matched chunks on grounded answer and 'Nothing matched' on refusal", async () => {

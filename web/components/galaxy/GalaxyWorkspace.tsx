@@ -53,7 +53,8 @@ interface GalaxyWorkspaceProps {
     citation: Citation,
     index: number,
     layoutId: string,
-    answerText?: string
+    answerText?: string,
+    autoOpenSource?: boolean
   ) => void;
 }
 
@@ -261,7 +262,7 @@ export function GalaxyWorkspace({
       event.preventDefault();
       const prev =
         displayedChunks[
-          (currentIdx - 1 + displayedChunks.length) % displayedChunks.length
+        (currentIdx - 1 + displayedChunks.length) % displayedChunks.length
         ];
       setManualFocusedStarId(prev.star_id);
       setHoveredStarId(prev.star_id);
@@ -271,7 +272,8 @@ export function GalaxyWorkspace({
         starToCitation(activeStar),
         1,
         `galaxy-${activeStar.star_id}`,
-        latestAssistant?.content ?? activeStar.text
+        latestAssistant?.content ?? activeStar.text,
+        true
       );
     } else if (event.key === "Escape") {
       setManualFocusedStarId(null);
@@ -281,9 +283,9 @@ export function GalaxyWorkspace({
 
   const noMatchRefusal = Boolean(
     latestAssistant &&
-      !latestAssistant.isStreaming &&
-      !latestAssistant.error &&
-      (latestAssistant.refused || rankedCitations.length === 0)
+    !latestAssistant.isStreaming &&
+    !latestAssistant.error &&
+    (latestAssistant.refused || rankedCitations.length === 0)
   );
 
   const thinkingLabel =
@@ -390,10 +392,10 @@ export function GalaxyWorkspace({
                   style={
                     searchMode === opt.id
                       ? {
-                          backgroundColor: "var(--bg-surface-solid)",
-                          color: "var(--text-primary)",
-                          boxShadow: "var(--shadow-sm)",
-                        }
+                        backgroundColor: "var(--bg-surface-solid)",
+                        color: "var(--text-primary)",
+                        boxShadow: "var(--shadow-sm)",
+                      }
                       : { color: "var(--text-tertiary)" }
                   }
                 >
@@ -468,32 +470,33 @@ export function GalaxyWorkspace({
         <div
           className="relative min-h-[340px] flex-1 overflow-hidden"
           style={{
-            background:
-              "radial-gradient(ellipse at 50% 45%, #0c1428 0%, #050811 58%, #020308 100%)",
+            background: "transparent",
           }}
         >
           {!hasDocuments ? (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-slate-200">
-              <Compass
-                className="mb-3 h-8 w-8 text-sky-400"
-                aria-hidden="true"
-              />
-              <h2 className="text-base font-semibold text-white">
-                Upload a document to launch your Idea Galaxy
-              </h2>
-              <p className="mt-1.5 max-w-md text-xs text-slate-400">
-                Every chunk becomes one luminous star at its real embedding
-                position. Ask any question to light up exact source chunks and
-                open their highlighted PDF pages.
-              </p>
-              <button
-                type="button"
-                onClick={onOpenMobileSidebar}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-white/15 lg:hidden"
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Upload document</span>
-              </button>
+            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-slate-100">
+              <div className="max-w-md rounded-3xl border border-white/12 bg-black/55 px-7 py-7 shadow-2xl backdrop-blur-md">
+                <Compass
+                  className="mx-auto mb-3 h-8 w-8 text-amber-300"
+                  aria-hidden="true"
+                />
+                <h2 className="text-base font-semibold text-white">
+                  Upload a document to launch your Idea Galaxy
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+                  Every chunk becomes one luminous star at its real embedding
+                  position. Ask any question to light up exact source chunks and
+                  open their highlighted PDF pages in one click.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenMobileSidebar}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/20 lg:hidden"
+                >
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Upload document</span>
+                </button>
+              </div>
             </div>
           ) : loading && !activeData ? (
             <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-300">
@@ -521,7 +524,8 @@ export function GalaxyWorkspace({
                   starToCitation(star),
                   litRankByChunkId[star.chunk_id] ?? 1,
                   `galaxy-${star.star_id}`,
-                  latestAssistant?.content ?? star.text
+                  latestAssistant?.content ?? star.text,
+                  true
                 );
               }}
             />
@@ -575,7 +579,8 @@ export function GalaxyWorkspace({
                     starToCitation(activeStar),
                     litRankByChunkId[activeStar.chunk_id] ?? 1,
                     `hud-${activeStar.star_id}`,
-                    latestAssistant?.content ?? activeStar.text
+                    latestAssistant?.content ?? activeStar.text,
+                    true
                   )
                 }
                 className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 hover:underline"
@@ -717,7 +722,8 @@ export function GalaxyWorkspace({
                                 starToCitation(star),
                                 idx + 1,
                                 `galaxy-list-${star.star_id}`,
-                                star.text
+                                star.text,
+                                true
                               )
                             }
                             className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
@@ -879,7 +885,8 @@ export function GalaxyWorkspace({
                                   cit,
                                   idx + 1,
                                   `ranked-cit-${cit.chunk_id}-${idx}`,
-                                  latestAssistant?.content ?? cit.text
+                                  latestAssistant?.content ?? cit.text,
+                                  true
                                 )
                               }
                               className="mt-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"

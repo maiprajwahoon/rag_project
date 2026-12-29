@@ -106,6 +106,21 @@ describe("CitationDrawer", () => {
     expect(marks[0].textContent).toBe("Revenue grew by 24% year-over-year in Q3.");
   });
 
+  it("opens full source view automatically in one click when autoOpenSource is true", async () => {
+    render(
+      <CitationDrawer
+        citation={SAMPLE_CITATION}
+        citationIndex={1}
+        answerText="In Q3, revenue grew by 24% year-over-year [1]."
+        sessionId="00000000-0000-4000-8000-000000000001"
+        autoOpenSource={true}
+        onClose={() => {}}
+      />
+    );
+
+    expect(await screen.findByTestId("source-passage-view")).toBeInTheDocument();
+  });
+
   it("shows 'page unavailable' when page_number is absent instead of guessing", () => {
     render(
       <CitationDrawer

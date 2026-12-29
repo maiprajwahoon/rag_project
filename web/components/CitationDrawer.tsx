@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -61,6 +61,8 @@ interface CitationDrawerProps {
   answerText?: string | null;
   layoutId?: string;
   sessionId?: string | null;
+  /** When true, immediately opens the full PDF/source viewer on mount/citation change. */
+  autoOpenSource?: boolean;
   onClose: () => void;
 }
 
@@ -130,6 +132,7 @@ export function CitationDrawer({
   answerText,
   layoutId,
   sessionId,
+  autoOpenSource = false,
   onClose,
 }: CitationDrawerProps) {
   const reduced = Boolean(useReducedMotion());
@@ -197,7 +200,7 @@ export function CitationDrawer({
     ? getCleanHeadingPath(citation.heading_path, citation.page_number)
     : null;
 
-  const handleOpenSource = async () => {
+  const handleOpenSource = useCallback(async () => {
     if (!citation) return;
     setOpenForChunkId(citation.chunk_id);
     if (!sessionId || !userDocId) {
@@ -249,7 +252,23 @@ export function CitationDrawer({
     } finally {
       setSourceLoading(false);
     }
-  };
+  }, [citation, isPagedSourceName, pdfFileState, sessionId, sourceDoc, userDocId]);
+
+  const autoOpenedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!citation) {
+      autoOpenedKeyRef.current = null;
+      return;
+    }
+    if (!autoOpenSource) return;
+    const openKey = `${citation.chunk_id}:${sessionId ?? ""}`;
+    if (autoOpenedKeyRef.current === openKey) return;
+    autoOpenedKeyRef.current = openKey;
+    const timer = window.setTimeout(() => {
+      void handleOpenSource();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [autoOpenSource, citation, handleOpenSource, sessionId]);
 
   const targetBlock: DocumentSourceBlock | null = useMemo(() => {
     if (!sourceDoc || !citation) return null;
