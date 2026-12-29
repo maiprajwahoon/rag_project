@@ -143,17 +143,6 @@ class _FakeStreamStore:
             del self.points[cid]
 
 
-class _FakeDemoStore:
-    def __init__(self, chunks: list[Chunk]) -> None:
-        self._chunks = chunks
-
-    def search(self, query_vector: list[float], k: int, /) -> list[tuple[Chunk, float]]:
-        return [(c, 0.9) for c in self._chunks[:k]]
-
-    def all_chunks(self) -> list[Chunk]:
-        return list(self._chunks)
-
-
 class _StreamingFakeLLM:
     def __init__(
         self,
@@ -199,24 +188,13 @@ def _reset_overrides() -> Iterator[None]:
 
 def _setup_runtime(llm: Any, store: _FakeStreamStore) -> tuple[UserDocsRuntime, str]:
     embedder = _SpeedEmbedder()
-    demo_chunk = Chunk(
-        chunk_id="demo::0000",
-        source_path="demo.md",
-        title="Demo",
-        heading_path="Demo",
-        chunk_index=0,
-        text="Demo chunk text.",
-        token_count=4,
-    )
     runtime = UserDocsRuntime(
         embedder=embedder,
         user_store=store,
-        fastapi_store=_FakeDemoStore([demo_chunk]),
         llm=llm,
         uploads_generator=Generator(
             llm, prompt=load_prompt("uploads_v2"), refusal_text=UPLOADS_REFUSAL_TEXT
         ),
-        fastapi_generator=Generator(llm),
         fast_llm=llm,
     )
     app.dependency_overrides[get_user_docs_runtime] = lambda: runtime
@@ -453,16 +431,26 @@ def test_answer_cache_cross_session_reupload_edit_delete_and_settings(
     sid_b = str(uuid.uuid4())
     client = TestClient(app)
 
-    # 1. Cross-session isolation on identical fastapi workspace
+    # 1. Cross-session isolation on identical uploaded content
+    client.post(
+        "/documents",
+        headers={"X-Session-Id": sid_a},
+        files={"file": ("shared.txt", b"Shared baseline fact alpha.", "text/plain")},
+    )
+    client.post(
+        "/documents",
+        headers={"X-Session-Id": sid_b},
+        files={"file": ("shared.txt", b"Shared baseline fact alpha.", "text/plain")},
+    )
     r_fa = client.post(
         "/chat",
         headers={"X-Session-Id": sid_a},
-        json={"question": "How does FastAPI work?", "workspace": "fastapi"},
+        json={"question": "What is the shared baseline fact?"},
     )
     r_fb = client.post(
         "/chat",
         headers={"X-Session-Id": sid_b},
-        json={"question": "How does FastAPI work?", "workspace": "fastapi"},
+        json={"question": "What is the shared baseline fact?"},
     )
     assert r_fa.status_code == 200 and r_fb.status_code == 200
     assert dyn_llm.complete_calls == 2  # Not shared across sessions
@@ -471,7 +459,7 @@ def test_answer_cache_cross_session_reupload_edit_delete_and_settings(
     r_fa2 = client.post(
         "/chat",
         headers={"X-Session-Id": sid_a},
-        json={"question": "How does FastAPI work?", "workspace": "fastapi"},
+        json={"question": "What is the shared baseline fact?"},
     )
     assert r_fa2.json()["answer"] == r_fa.json()["answer"]
     assert dyn_llm.complete_calls == 2
@@ -540,8 +528,9 @@ def test_answer_cache_cross_session_reupload_edit_delete_and_settings(
     assert dyn_llm.complete_calls == calls_after_u1 + 3
     assert r_u4.json()["answer"] != r_u3.json()["answer"]
 
-    # 5. Delete document -> no stale cached answer returned (409 no_documents)
-    client.delete(f"/documents/{doc_id_a}", headers={"X-Session-Id": sid_a})
+    # 5. Delete documents -> no stale cached answer returned (409 no_documents)
+    for d in docs_a:
+        client.delete(f"/documents/{d['doc_id']}", headers={"X-Session-Id": sid_a})
     r_del = client.post(
         "/chat",
         headers={"X-Session-Id": sid_a},
@@ -609,5 +598,3 @@ def test_startup_warmup_populates_caches() -> None:
     runtime, _ = _setup_runtime(llm, store)
     summary = warmup_runtime(runtime)
     assert summary["embedded"] is True
-    assert summary["demo_chunks"] == 1
-    assert runtime.bm25_cache.get("__demo_fastapi__", None) is not None

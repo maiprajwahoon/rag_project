@@ -132,10 +132,8 @@ def test_content_hash_deduplication_and_replace_on_reupload(
     runtime = UserDocsRuntime(
         embedder=_DummyEmbedder(),
         user_store=store,
-        fastapi_store=ScopedSearcher(store, "unused"),
         llm=llm,
         uploads_generator=gen,
-        fastapi_generator=gen,
     )
     app.dependency_overrides[get_user_docs_runtime] = lambda: runtime
     app.dependency_overrides[get_rate_limiter] = SessionRateLimiter
@@ -316,10 +314,8 @@ def test_chat_endpoint_returns_groundedness_and_exhaustive_mode() -> None:
     runtime = UserDocsRuntime(
         embedder=_DummyEmbedder(),
         user_store=store,
-        fastapi_store=ScopedSearcher(store, "unused"),
         llm=llm,
         uploads_generator=gen,
-        fastapi_generator=gen,
     )
     app.dependency_overrides[get_user_docs_runtime] = lambda: runtime
     app.dependency_overrides[get_rate_limiter] = SessionRateLimiter

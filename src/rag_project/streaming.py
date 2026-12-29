@@ -83,7 +83,10 @@ def iter_llm_tokens(llm: LLMClient, system: str, user: str) -> Iterator[str]:
 
 
 def _citation_payload(
-    chunk: Chunk, score: float | None = None
+    chunk: Chunk,
+    score: float | None = None,
+    retrieval_score: float | None = None,
+    retrieval_rank: int | None = None,
 ) -> dict[str, Any]:
     return {
         "chunk_id": chunk.chunk_id,
@@ -91,6 +94,8 @@ def _citation_payload(
         "heading_path": chunk.heading_path,
         "text": chunk.text,
         "score": score,
+        "retrieval_score": retrieval_score,
+        "retrieval_rank": retrieval_rank,
         "page_number": chunk.page_number,
         "char_start": chunk.char_start,
         "char_end": chunk.char_end,
@@ -109,6 +114,7 @@ def stream_rag_events(
     stream_prompt: PromptConfig | None = None,
     history_text: str = "",
     allow_general: bool = False,
+    retrieval_score_map: dict[str, float] | None = None,
 ) -> Iterator[str]:
     """Stream answer tokens, validate inline citations post-stream, and emit verification."""
     chunk_list = list(chunks)
@@ -310,6 +316,12 @@ def stream_rag_events(
             return
 
         cited_chunks = fallback.citations
+        if retrieval_score_map:
+            cited_chunks = sorted(
+                cited_chunks,
+                key=lambda c: retrieval_score_map.get(c.chunk_id, float("-inf")),
+                reverse=True,
+            )
         final_answer = fallback.answer
         yield format_sse(
             "replace",
@@ -317,16 +329,42 @@ def stream_rag_events(
                 "answer": final_answer,
                 "refused": False,
                 "refusal_reason": None,
-                "citations": [_citation_payload(c) for c in cited_chunks],
+                "citations": [
+                    _citation_payload(
+                        c,
+                        retrieval_score=retrieval_score_map.get(c.chunk_id)
+                        if retrieval_score_map
+                        else None,
+                        retrieval_rank=idx + 1,
+                    )
+                    for idx, c in enumerate(cited_chunks)
+                ],
             },
         )
         attempts = 1 + fallback.attempts
     else:
         cited_chunks = [by_id[cid] for cid in cited_ids]
+        if retrieval_score_map:
+            cited_chunks = sorted(
+                cited_chunks,
+                key=lambda c: retrieval_score_map.get(c.chunk_id, float("-inf")),
+                reverse=True,
+            )
         final_answer = full_raw
         yield format_sse(
             "citations",
-            {"citations": [_citation_payload(c) for c in cited_chunks]},
+            {
+                "citations": [
+                    _citation_payload(
+                        c,
+                        retrieval_score=retrieval_score_map.get(c.chunk_id)
+                        if retrieval_score_map
+                        else None,
+                        retrieval_rank=idx + 1,
+                    )
+                    for idx, c in enumerate(cited_chunks)
+                ]
+            },
         )
         attempts = 1
 

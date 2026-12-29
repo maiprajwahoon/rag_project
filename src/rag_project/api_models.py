@@ -85,6 +85,8 @@ class ChatCitationOut(BaseModel):
     heading_path: str
     text: str
     score: float | None = None
+    retrieval_score: float | None = None
+    retrieval_rank: int | None = None
     page_number: int | None = None
     char_start: int | None = None
     char_end: int | None = None
@@ -192,28 +194,11 @@ class GalaxyResponse(BaseModel):
     stars: list[GalaxyStarOut] = Field(default_factory=list)
 
 
-SimplifyLanguage = Literal["english", "hindi", "marathi"]
-
-
-class SimplifyRequest(BaseModel):
-    """Request body for POST /simplify."""
-
-    text: str = Field(min_length=1, max_length=4000)
-    language: SimplifyLanguage = "english"
-
-
-class SimplifyResponse(BaseModel):
-    """Plain-language simplified text preserving exact figures and names."""
-
-    simplified_text: str
-    language: SimplifyLanguage
-
-
 class ChatRequest(BaseModel):
-    """A chat request against either uploaded documents or FastAPI docs."""
+    """A chat request against uploaded session documents."""
 
     question: str = Field(min_length=1, max_length=1000)
-    workspace: Literal["uploads", "fastapi"] = "uploads"
+    workspace: Literal["uploads"] = "uploads"
     doc_ids: list[str] | None = None
     history: list[ChatMessage] = Field(default_factory=list, max_length=6)
     mode: Literal["auto", "standard", "exhaustive"] = "auto"

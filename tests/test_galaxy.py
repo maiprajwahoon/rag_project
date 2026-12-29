@@ -1,10 +1,12 @@
-"""Unit and API tests for Idea Galaxy PCA clustering, granularity, and search."""
+"""Unit and API tests for Idea Galaxy chunk-star PCA projection, isolation, and matching."""
 
 from __future__ import annotations
 
 import uuid
 
-from rag_project.galaxy import build_idea_galaxy
+import numpy as np
+
+from rag_project.galaxy import build_idea_galaxy, project_pca_3d
 from rag_project.ingestion.models import Chunk
 from tests.test_user_docs_api import _make_client, _make_runtime
 
@@ -23,12 +25,15 @@ class _TopicEmbedder:
         return out
 
     def embed_query(self, text: str, /) -> list[float]:
+        low = text.lower()
+        if "unrelated" in low or "quantum" in low:
+            return [0.0, 0.0, 0.0, 1.0]
         return self.embed_documents([text])[0]
 
 
-def test_galaxy_sentence_granularity_when_under_30_chunks_and_chunk_granularity_at_30() -> None:
+def test_galaxy_uses_one_star_per_chunk_and_pure_embedding_positions() -> None:
     embedder = _TopicEmbedder()
-    few_points = [
+    points = [
         (
             Chunk(
                 chunk_id="doc1::0000",
@@ -44,50 +49,82 @@ def test_galaxy_sentence_granularity_when_under_30_chunks_and_chunk_granularity_
                 char_end=70,
             ),
             [1.0, 0.0, 0.0, 0.0],
-        )
-    ]
-    res_small = build_idea_galaxy(
-        few_points,
-        docs=[{"doc_id": "doc1", "filename": "ev.pdf", "chunks": 1}],
-        embedder=embedder,
-        query="warranty",
-    )
-    assert res_small.granularity == "sentence"
-    assert res_small.total_chunks == 1
-    assert res_small.total_stars == 2
-    matched = [s for s in res_small.stars if s.matched]
-    assert matched
-    assert any("warranty" in s.text.lower() for s in matched)
-
-    many_points = [
+        ),
         (
             Chunk(
-                chunk_id=f"doc2::{i:04d}",
-                source_path="big.txt",
-                title="Big",
-                heading_path=f"Section {i}",
-                chunk_index=i,
-                text=f"Battery range note {i}." if i % 2 == 0 else f"Warranty clause {i}.",
+                chunk_id="doc1::0001",
+                source_path="ev.pdf",
+                title="EV",
+                heading_path="Page 2",
+                chunk_index=1,
+                text="Warranty covers inverter and charger modules.",
+                token_count=9,
+                doc_id="doc1",
+                page_number=2,
+                char_start=80,
+                char_end=125,
+            ),
+            [0.0, 1.0, 0.0, 0.0],
+        ),
+        (
+            Chunk(
+                chunk_id="doc2::0000",
+                source_path="guide.md",
+                title="Guide",
+                heading_path="Intro",
+                chunk_index=0,
+                text="Charging adapter uses 240V AC input.",
                 token_count=8,
                 doc_id="doc2",
                 page_number=None,
             ),
-            [1.0, 0.0, 0.0, 0.0] if i % 2 == 0 else [0.0, 1.0, 0.0, 0.0],
-        )
-        for i in range(30)
+            [0.0, 0.0, 1.0, 0.0],
+        ),
     ]
-    res_large = build_idea_galaxy(
-        many_points,
-        docs=[{"doc_id": "doc2", "filename": "big.txt", "chunks": 30}],
+
+    res = build_idea_galaxy(
+        points,
+        docs=[
+            {"doc_id": "doc1", "filename": "ev.pdf", "chunks": 2},
+            {"doc_id": "doc2", "filename": "guide.md", "chunks": 1},
+        ],
         embedder=embedder,
-        query=None,
+        query="warranty",
     )
-    assert res_large.granularity == "chunk"
-    assert res_large.total_stars == 30
-    assert all(s.page_number is None for s in res_large.stars)
+
+    assert res.granularity == "chunk"
+    assert res.total_chunks == 3
+    assert res.total_stars == 3
+    assert {s.star_id for s in res.stars} == {"doc1::0000", "doc1::0001", "doc2::0000"}
+    assert all(s.star_id == s.chunk_id for s in res.stars)
+
+    # Coordinates must match pure PCA on stored embeddings without distortion
+    raw_coords = project_pca_3d(np.asarray([v for _, v in points], dtype=np.float64), scale=10.0)
+    by_id = {s.star_id: s for s in res.stars}
+    for idx, (chunk, _) in enumerate(points):
+        star = by_id[chunk.chunk_id]
+        assert abs(star.x - round(float(raw_coords[idx, 0]), 4)) < 1e-3
+        assert abs(star.y - round(float(raw_coords[idx, 1]), 4)) < 1e-3
+        assert abs(star.z - round(float(raw_coords[idx, 2]), 4)) < 1e-3
+
+    matched = [s for s in res.stars if s.matched]
+    assert matched
+    assert any("warranty" in s.text.lower() for s in matched)
+
+    # When nothing matches, no stars are highlighted
+    unmatched_res = build_idea_galaxy(
+        points,
+        docs=[
+            {"doc_id": "doc1", "filename": "ev.pdf", "chunks": 2},
+            {"doc_id": "doc2", "filename": "guide.md", "chunks": 1},
+        ],
+        embedder=embedder,
+        query="unrelated quantum paradox",
+    )
+    assert [s for s in unmatched_res.stars if s.matched] == []
 
 
-def test_galaxy_endpoint_session_isolation_doc_filter_and_rate_limit() -> None:
+def test_galaxy_endpoint_session_isolation_and_doc_filter() -> None:
     client = _make_client(runtime=_make_runtime())
     headers_a = {"X-Session-Id": str(uuid.uuid4())}
     headers_b = {"X-Session-Id": str(uuid.uuid4())}
@@ -95,12 +132,24 @@ def test_galaxy_endpoint_session_isolation_doc_filter_and_rate_limit() -> None:
     r1 = client.post(
         "/documents",
         headers=headers_a,
-        files={"file": ("alpha.txt", b"Alpha widgets cost 12 dollars. Beta gears spin fast.", "text/plain")},
+        files={
+            "file": (
+                "alpha.txt",
+                b"Alpha widgets cost 12 dollars. Beta gears spin fast.",
+                "text/plain",
+            )
+        },
     )
     r2 = client.post(
         "/documents",
         headers=headers_a,
-        files={"file": ("beta.txt", b"Beta warranty covers 24 months of operation.", "text/plain")},
+        files={
+            "file": (
+                "beta.txt",
+                b"Beta warranty covers 24 months of operation.",
+                "text/plain",
+            )
+        },
     )
     client.post(
         "/documents",
@@ -113,7 +162,8 @@ def test_galaxy_endpoint_session_isolation_doc_filter_and_rate_limit() -> None:
     res = client.get("/galaxy", headers=headers_a, params={"q": "warranty"})
     assert res.status_code == 200
     body = res.json()
-    assert body["granularity"] == "sentence"
+    assert body["granularity"] == "chunk"
+    assert body["total_stars"] == body["total_chunks"]
     assert all(s["filename"] != "secret.txt" for s in body["stars"])
     assert any(s["matched"] for s in body["stars"])
 
@@ -124,80 +174,3 @@ def test_galaxy_endpoint_session_isolation_doc_filter_and_rate_limit() -> None:
     )
     assert filtered.status_code == 200
     assert all(s["doc_id"] == doc_alpha for s in filtered.json()["stars"])
-
-
-def test_multi_document_galaxy_forms_separate_spatial_galaxies() -> None:
-    embedder = _TopicEmbedder()
-    points: list[tuple[Chunk, list[float]]] = []
-    # Doc 1: 2 chunks (< 30 -> sentence stars)
-    for i in range(2):
-        points.append(
-            (
-                Chunk(
-                    chunk_id=f"docA::{i:04d}",
-                    source_path="alpha.pdf",
-                    title="Alpha",
-                    heading_path=f"Page {i + 1}",
-                    chunk_index=i,
-                    text=f"Battery pack {i} delivers 400 km range. Charging takes 20 minutes.",
-                    token_count=14,
-                    doc_id="docA",
-                    page_number=i + 1,
-                ),
-                [1.0, 0.1, 0.0, 0.0],
-            )
-        )
-    # Doc 2: 30 chunks (>= 30 -> chunk stars)
-    for i in range(30):
-        points.append(
-            (
-                Chunk(
-                    chunk_id=f"docB::{i:04d}",
-                    source_path="beta.pdf",
-                    title="Beta",
-                    heading_path=f"Page {i + 1}",
-                    chunk_index=i,
-                    text=f"Warranty service schedule item {i} covers inverter maintenance.",
-                    token_count=10,
-                    doc_id="docB",
-                    page_number=i + 1,
-                ),
-                [0.0, 1.0, 0.1 * (i % 3), 0.0],
-            )
-        )
-
-    res = build_idea_galaxy(
-        points,
-        docs=[
-            {"doc_id": "docA", "filename": "alpha.pdf", "chunks": 2},
-            {"doc_id": "docB", "filename": "beta.pdf", "chunks": 30},
-        ],
-        embedder=embedder,
-        query="inverter",
-    )
-
-    assert len(res.galaxies) == 2
-    by_doc = {g.doc_id: g for g in res.galaxies}
-    assert by_doc["docA"].granularity == "sentence"
-    assert by_doc["docB"].granularity == "chunk"
-    assert by_doc["docA"].color != by_doc["docB"].color
-
-    # Galaxy centers must be cleanly separated in 3D space (> 2 * radius)
-    dx = by_doc["docA"].center_x - by_doc["docB"].center_x
-    dy = by_doc["docA"].center_y - by_doc["docB"].center_y
-    dz = by_doc["docA"].center_z - by_doc["docB"].center_z
-    center_dist = (dx * dx + dy * dy + dz * dz) ** 0.5
-    assert center_dist > by_doc["docA"].radius + by_doc["docB"].radius
-
-    # Stars stay clustered around their own document galaxy center
-    stars_a = [s for s in res.stars if s.doc_id == "docA"]
-    stars_b = [s for s in res.stars if s.doc_id == "docB"]
-    assert all(s.color == by_doc["docA"].color for s in stars_a)
-    assert all(s.color == by_doc["docB"].color for s in stars_b)
-    for s in stars_a:
-        dist_own = ((s.x - by_doc["docA"].center_x) ** 2 + (s.y - by_doc["docA"].center_y) ** 2 + (s.z - by_doc["docA"].center_z) ** 2) ** 0.5
-        dist_other = ((s.x - by_doc["docB"].center_x) ** 2 + (s.y - by_doc["docB"].center_y) ** 2 + (s.z - by_doc["docB"].center_z) ** 2) ** 0.5
-        assert dist_own < dist_other
-
-    # Search still matches across galaxies
-    assert any(s.doc_id == "docB" and s.matched for s in res.stars)

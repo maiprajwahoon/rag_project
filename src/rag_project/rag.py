@@ -53,6 +53,7 @@ class RagService:
             t_gen = time.perf_counter()
             result = self._generator.generate(question, chunks)
             rec_gen({"refused": result.refused, "citations": len(result.citations)})
+        result.retrieved_ids = [chunk.chunk_id for chunk, _ in hits]
         result.retrieval_scores = [score for _, score in hits]
         record_stage_metric("ttft", (time.perf_counter() - t_gen) * 1000.0)
         return result

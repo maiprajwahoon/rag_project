@@ -14,8 +14,6 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from rag_project.api_models import AskRequest, AskResponse, CitationOut
 from rag_project.config import get_settings
 from rag_project.rag import RagService
-from rag_project.retrieval.bm25 import BM25Index
-from rag_project.study_router import router as study_router
 from rag_project.tracing import TracedLLM, flush, span
 from rag_project.user_docs import (
     SessionRateLimiter,
@@ -64,10 +62,8 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
     user_docs_runtime = UserDocsRuntime(
         embedder=embedder,
         user_store=user_store,
-        fastapi_store=fastapi_store,
         llm=answer_llm,
         uploads_generator=uploads_generator,
-        fastapi_generator=fastapi_generator,
         fast_llm=fast_llm,
     )
     return service, user_docs_runtime
@@ -80,9 +76,8 @@ def build_service() -> RagService:
 
 
 def warmup_runtime(runtime: UserDocsRuntime) -> dict[str, object]:
-    """Warm up the embedding path and prebuild the demo workspace BM25 index."""
+    """Warm up the query embedding path at startup."""
     embedded = False
-    demo_chunks = 0
     try:
         if runtime.embed_cache is not None:
             runtime.embed_cache.get_or_embed(
@@ -94,18 +89,7 @@ def warmup_runtime(runtime: UserDocsRuntime) -> dict[str, object]:
     except Exception as exc:  # noqa: BLE001
         logger.warning("Startup embedder warmup skipped: %s", type(exc).__name__)
 
-    try:
-        all_chunks_fn = getattr(runtime.fastapi_store, "all_chunks", None)
-        if callable(all_chunks_fn):
-            chunks = list(all_chunks_fn())
-            if chunks:
-                bm25_index = BM25Index(chunks)
-                runtime.bm25_cache.set("__demo_fastapi__", None, chunks, bm25_index)
-                demo_chunks = len(chunks)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Startup demo BM25 warmup skipped: %s", type(exc).__name__)
-
-    return {"embedded": embedded, "demo_chunks": demo_chunks}
+    return {"embedded": embedded}
 
 
 @asynccontextmanager
@@ -135,7 +119,6 @@ app.add_middleware(
 )
 
 app.include_router(user_docs_router)
-app.include_router(study_router)
 
 
 def get_service(request: Request) -> RagService:
