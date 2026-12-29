@@ -442,18 +442,46 @@ class ScopedSearcher:
         self._enable_mmr = enable_mmr
         self._enable_parent_child = enable_parent_child
         self._contextual_prefix = contextual_prefix
+        self.last_trace: dict[str, Any] | None = None
+
+    @staticmethod
+    def _trace_candidate(
+        chunk: Chunk, score: float, score_label: str
+    ) -> dict[str, Any]:
+        return {
+            "chunk_id": chunk.chunk_id,
+            "filename": chunk.source_path,
+            "page_number": chunk.page_number,
+            "heading_path": chunk.heading_path,
+            "score": round(float(score), 4),
+            "score_label": score_label,
+        }
 
     def search(
         self, query_vector: list[float], k: int, /
     ) -> list[tuple[Chunk, float]]:
         """Return the top-k chunks matching the scoped session and document filter."""
         if not self._query_text:
-            return self._store.search(
+            hits = self._store.search(
                 query_vector,
                 k,
                 session_id=self._session_id,
                 doc_ids=self._doc_ids,
             )
+            self.last_trace = {
+                "stages": [
+                    {
+                        "id": "candidates",
+                        "label": "Searching your documents",
+                        "detail": f"Found {len(hits)} matching chunk{'s' if len(hits) != 1 else ''} by meaning",
+                        "candidates": [
+                            self._trace_candidate(c, s, "vector") for c, s in hits
+                        ],
+                    }
+                ],
+                "sent_chunk_ids": [c.chunk_id for c, _ in hits],
+            }
+            return hits
 
         candidate_k = max(k * 2, 20 if (self._reranker or self._enable_mmr) else 15)
         use_ctx = (
@@ -463,12 +491,35 @@ class ScopedSearcher:
         )
         session_chunks_fn = getattr(self._store, "session_chunks", None)
         if not callable(session_chunks_fn):
-            return self._store.search(
+            raw_hits = self._store.search(
                 query_vector,
                 candidate_k,
                 session_id=self._session_id,
                 doc_ids=self._doc_ids,
-            )[:k]
+            )
+            kept = raw_hits[:k]
+            self.last_trace = {
+                "stages": [
+                    {
+                        "id": "candidates",
+                        "label": "Searching candidate passages",
+                        "detail": f"Scored {len(raw_hits)} candidate chunk{'s' if len(raw_hits) != 1 else ''} by meaning",
+                        "candidates": [
+                            self._trace_candidate(c, s, "vector") for c, s in raw_hits
+                        ],
+                    },
+                    {
+                        "id": "context",
+                        "label": "Choosing top passages for the answer",
+                        "detail": f"Kept top {len(kept)} passage{'s' if len(kept) != 1 else ''}",
+                        "candidates": [
+                            self._trace_candidate(c, s, "vector") for c, s in kept
+                        ],
+                    },
+                ],
+                "sent_chunk_ids": [c.chunk_id for c, _ in kept],
+            }
+            return kept
 
         ctx_vec = copy_context()
         ctx_bm25 = copy_context()
@@ -517,7 +568,54 @@ class ScopedSearcher:
             all_chunks, by_id, keyword_hits = fut_bm25.result()
 
         if not all_chunks:
-            return vector_hits[:k]
+            kept = vector_hits[:k]
+            self.last_trace = {
+                "stages": [
+                    {
+                        "id": "candidates",
+                        "label": "Searching candidate passages",
+                        "detail": f"Scored {len(vector_hits)} candidate chunk{'s' if len(vector_hits) != 1 else ''}",
+                        "candidates": [
+                            self._trace_candidate(c, s, "vector")
+                            for c, s in vector_hits
+                        ],
+                    },
+                    {
+                        "id": "context",
+                        "label": "Choosing top passages for the answer",
+                        "detail": f"Kept {len(kept)} passage{'s' if len(kept) != 1 else ''}",
+                        "candidates": [
+                            self._trace_candidate(c, s, "vector") for c, s in kept
+                        ],
+                    },
+                ],
+                "sent_chunk_ids": [c.chunk_id for c, _ in kept],
+            }
+            return kept
+
+        stages: list[dict[str, Any]] = []
+        seen_cand_ids: set[str] = set()
+        candidate_entries: list[dict[str, Any]] = []
+        for c, s in vector_hits:
+            if c.chunk_id not in seen_cand_ids:
+                seen_cand_ids.add(c.chunk_id)
+                candidate_entries.append(self._trace_candidate(c, s, "meaning"))
+        for c, s in keyword_hits:
+            if c.chunk_id not in seen_cand_ids:
+                seen_cand_ids.add(c.chunk_id)
+                candidate_entries.append(self._trace_candidate(c, s, "keyword"))
+        stages.append(
+            {
+                "id": "candidates",
+                "label": "Searching meaning & keywords",
+                "detail": (
+                    f"{len(vector_hits)} meaning match{'es' if len(vector_hits) != 1 else ''} + "
+                    f"{len(keyword_hits)} keyword match{'es' if len(keyword_hits) != 1 else ''} "
+                    f"({len(candidate_entries)} unique)"
+                ),
+                "candidates": candidate_entries,
+            }
+        )
 
         with timed_stage("fusion") as rec_fuse:
             fused_ids = reciprocal_rank_fusion(
@@ -531,7 +629,9 @@ class ScopedSearcher:
             (by_id[cid], score) for cid, score in fused_ids if cid in by_id
         ]
 
+        overview_boosted = False
         if _OVERVIEW_QUERY_RE.search(self._query_text):
+            overview_boosted = True
             intro_chunks = [c for c in all_chunks if c.chunk_index <= 1]
             seen = {c.chunk_id for c in intro_chunks}
             prioritized: list[tuple[Chunk, float]] = [(c, 1.0) for c in intro_chunks[:4]]
@@ -541,6 +641,22 @@ class ScopedSearcher:
                     seen.add(chunk.chunk_id)
             merged = prioritized
 
+        stages.append(
+            {
+                "id": "fusion",
+                "label": "Combining meaning & keyword ranks",
+                "detail": (
+                    f"Merged into {len(merged)} ranked candidate{'s' if len(merged) != 1 else ''}"
+                    + (" (including opening overview sections)" if overview_boosted else "")
+                ),
+                "candidates": [
+                    self._trace_candidate(c, s, "combined")
+                    for c, s in merged[:candidate_k]
+                ],
+            }
+        )
+
+        score_label = "combined"
         if self._reranker is not None:
             rerank_k = candidate_k if self._enable_mmr else k
             with timed_stage("rerank", {"candidates": min(len(merged), candidate_k)}):
@@ -549,6 +665,17 @@ class ScopedSearcher:
                     [c for c, _ in merged[:candidate_k]],
                     rerank_k,
                 )
+            score_label = "rerank"
+            stages.append(
+                {
+                    "id": "rerank",
+                    "label": "Re-scoring best matches closely",
+                    "detail": f"Re-ranked top {len(merged)} passage{'s' if len(merged) != 1 else ''} against the question",
+                    "candidates": [
+                        self._trace_candidate(c, s, "rerank") for c, s in merged
+                    ],
+                }
+            )
 
         if self._enable_mmr:
             merged = mmr_diversify(merged, k=k)
@@ -556,4 +683,19 @@ class ScopedSearcher:
         if self._enable_parent_child:
             merged = expand_parent_child(merged, all_chunks, k=k)
 
-        return merged[:k]
+        kept = merged[:k]
+        stages.append(
+            {
+                "id": "context",
+                "label": "Sending top passages to the answer model",
+                "detail": f"Selected {len(kept)} of {len(candidate_entries)} candidate{'s' if len(candidate_entries) != 1 else ''}",
+                "candidates": [
+                    self._trace_candidate(c, s, score_label) for c, s in kept
+                ],
+            }
+        )
+        self.last_trace = {
+            "stages": stages,
+            "sent_chunk_ids": [c.chunk_id for c, _ in kept],
+        }
+        return kept

@@ -204,6 +204,34 @@ class ChatRequest(BaseModel):
     allow_general: bool = False
 
 
+class ReplayCandidateOut(BaseModel):
+    """One real candidate chunk recorded during a retrieval stage."""
+
+    chunk_id: str
+    filename: str
+    page_number: int | None = None
+    heading_path: str = ""
+    score: float
+    score_label: str = ""
+
+
+class ReplayStageOut(BaseModel):
+    """One logged stage from retrieval/generation for client-side replay."""
+
+    id: str
+    label: str
+    detail: str
+    candidates: list[ReplayCandidateOut] = Field(default_factory=list)
+
+
+class ReplayTraceOut(BaseModel):
+    """Exact logged trace of retrieval candidates, stages, and final sources."""
+
+    stages: list[ReplayStageOut] = Field(default_factory=list)
+    sent_chunk_ids: list[str] = Field(default_factory=list)
+    cited_chunk_ids: list[str] = Field(default_factory=list)
+
+
 class ChatResponse(BaseModel):
     """A cited chat answer, or a refusal with its reason."""
 
@@ -215,3 +243,4 @@ class ChatResponse(BaseModel):
     citations: list[ChatCitationOut]
     groundedness_score: float | None = None
     search_mode: str = "hybrid"
+    replay_trace: ReplayTraceOut | None = None

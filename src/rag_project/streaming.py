@@ -102,6 +102,76 @@ def _citation_payload(
     }
 
 
+def build_replay_trace(
+    raw_trace: dict[str, Any] | None,
+    *,
+    sent_chunks: Sequence[Chunk],
+    cited_chunks: Sequence[Chunk],
+    retrieval_score_map: dict[str, float] | None = None,
+) -> dict[str, Any] | None:
+    """Attach final sent/cited chunk IDs onto a real logged retrieval trace."""
+    if not raw_trace:
+        return None
+    stages = [dict(st) for st in raw_trace.get("stages", [])]
+    sent_ids = [c.chunk_id for c in sent_chunks] or list(
+        raw_trace.get("sent_chunk_ids", [])
+    )
+    score_lookup: dict[str, float] = {}
+    for st in stages:
+        for cand in st.get("candidates", []):
+            cid = str(cand.get("chunk_id", ""))
+            if cid and isinstance(cand.get("score"), int | float):
+                score_lookup[cid] = float(cand["score"])
+    if retrieval_score_map:
+        for cid, sc in retrieval_score_map.items():
+            score_lookup[cid] = float(sc)
+
+    cited_list = list(cited_chunks)
+    if retrieval_score_map:
+        cited_list = sorted(
+            cited_list,
+            key=lambda c: retrieval_score_map.get(c.chunk_id, float("-inf")),
+            reverse=True,
+        )
+    cited_ids = [c.chunk_id for c in cited_list]
+    if cited_list:
+        stages.append(
+            {
+                "id": "cited",
+                "label": "Final sources kept in the answer",
+                "detail": (
+                    f"{len(cited_list)} source chunk{'s' if len(cited_list) != 1 else ''} "
+                    "supported the final answer"
+                ),
+                "candidates": [
+                    {
+                        "chunk_id": c.chunk_id,
+                        "filename": c.source_path,
+                        "page_number": c.page_number,
+                        "heading_path": c.heading_path,
+                        "score": round(score_lookup.get(c.chunk_id, 0.0), 4),
+                        "score_label": "cited",
+                    }
+                    for c in cited_list
+                ],
+            }
+        )
+    else:
+        stages.append(
+            {
+                "id": "cited",
+                "label": "Checking evidence before answering",
+                "detail": "No candidate chunks backed the question cleanly; refused without citing",
+                "candidates": [],
+            }
+        )
+    return {
+        "stages": stages,
+        "sent_chunk_ids": sent_ids,
+        "cited_chunk_ids": cited_ids,
+    }
+
+
 def stream_rag_events(
     *,
     question: str,
@@ -115,6 +185,7 @@ def stream_rag_events(
     history_text: str = "",
     allow_general: bool = False,
     retrieval_score_map: dict[str, float] | None = None,
+    raw_replay_trace: dict[str, Any] | None = None,
 ) -> Iterator[str]:
     """Stream answer tokens, validate inline citations post-stream, and emit verification."""
     chunk_list = list(chunks)
@@ -253,6 +324,12 @@ def stream_rag_events(
                 "attempts": 1,
                 "retrieval_scores": retrieval_scores,
                 "search_mode": search_mode,
+                "replay_trace": build_replay_trace(
+                    raw_replay_trace,
+                    sent_chunks=chunk_list,
+                    cited_chunks=[],
+                    retrieval_score_map=retrieval_score_map,
+                ),
             },
         )
         return
@@ -311,6 +388,12 @@ def stream_rag_events(
                     "attempts": 1 + fallback.attempts,
                     "retrieval_scores": retrieval_scores,
                     "search_mode": search_mode,
+                    "replay_trace": build_replay_trace(
+                        raw_replay_trace,
+                        sent_chunks=chunk_list,
+                        cited_chunks=[],
+                        retrieval_score_map=retrieval_score_map,
+                    ),
                 },
             )
             return
@@ -401,5 +484,11 @@ def stream_rag_events(
             "attempts": attempts,
             "retrieval_scores": retrieval_scores,
             "search_mode": search_mode,
+            "replay_trace": build_replay_trace(
+                raw_replay_trace,
+                sent_chunks=chunk_list,
+                cited_chunks=cited_chunks,
+                retrieval_score_map=retrieval_score_map,
+            ),
         },
     )

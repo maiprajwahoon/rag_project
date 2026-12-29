@@ -42,6 +42,7 @@ from rag_project.api_models import (
     DocumentSummary,
     GalaxyResponse,
     IndexingStatusResponse,
+    ReplayTraceOut,
     SourceChunkSpan,
     UploadResponse,
 )
@@ -79,7 +80,7 @@ from rag_project.retrieval.techniques import (
     decompose_question,
     fuse_subquery_results,
 )
-from rag_project.streaming import format_sse, stream_rag_events
+from rag_project.streaming import build_replay_trace, format_sse, stream_rag_events
 from rag_project.tracing import (
     record_stage_meta,
     record_stage_metric,
@@ -1387,6 +1388,7 @@ def chat(
             record_stage_meta("answer_cache_hit", False)
             query_embedder = _CachedQueryEmbedder(runtime)
 
+            raw_chat_trace: dict[str, Any] | None = None
             if not has_uploads_docs and request.allow_general:
                 hist_prefix = (
                     "Conversation history:\n"
@@ -1430,6 +1432,7 @@ def chat(
                 )
                 result = service.ask(standalone_question)
                 result.search_mode = "hybrid"
+                raw_chat_trace = getattr(searcher, "last_trace", None)
 
                 if result.refused and request.allow_general:
                     hist_prefix = (
@@ -1487,6 +1490,12 @@ def chat(
         else list(result.citations)
     )
 
+    replay_dict = build_replay_trace(
+        raw_chat_trace,
+        sent_chunks=[],
+        cited_chunks=ordered_citations,
+        retrieval_score_map=retrieval_score_map,
+    )
     response = ChatResponse(
         answer=result.answer,
         refused=result.refused,
@@ -1510,6 +1519,11 @@ def chat(
         ],
         groundedness_score=result.groundedness_score,
         search_mode=result.search_mode,
+        replay_trace=(
+            ReplayTraceOut.model_validate(replay_dict)
+            if replay_dict is not None
+            else None
+        ),
     )
     if ans_cache_key is not None and runtime.answer_cache is not None:
         runtime.answer_cache.set(ans_cache_key, response)
@@ -1613,6 +1627,7 @@ def chat_stream(
                 query_embedder = _CachedQueryEmbedder(runtime)
 
                 retrieval_score_map: dict[str, float] = {}
+                raw_stream_trace: dict[str, Any] | None = None
                 if not has_uploads_docs and request.allow_general:
                     chunks = []
                     scores = []
@@ -1633,6 +1648,7 @@ def chat_stream(
                         question=standalone_question,
                     )
                     hits = stream_searcher.search(vector, _UPLOADS_TOP_K)
+                    raw_stream_trace = getattr(stream_searcher, "last_trace", None)
                     retrieval_score_map = {
                         c.chunk_id: float(s) for c, s in hits
                     }
@@ -1665,6 +1681,7 @@ def chat_stream(
                     history_text=history_text,
                     allow_general=request.allow_general,
                     retrieval_score_map=retrieval_score_map,
+                    raw_replay_trace=raw_stream_trace,
                 ):
                     collected_out.append(frame)
                     yield frame

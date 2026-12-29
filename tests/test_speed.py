@@ -253,6 +253,14 @@ def test_sse_stream_event_order_valid_citations() -> None:
     assert events[4][1]["citations"][0]["chunk_id"] == "doc1::0000"
     assert events[5][1]["stage"] == "verifying"
     assert events[7][1]["refused"] is False
+    replay_trace = events[7][1].get("replay_trace")
+    assert isinstance(replay_trace, dict)
+    stage_ids = [s["id"] for s in replay_trace["stages"]]
+    assert "candidates" in stage_ids
+    assert "cited" in stage_ids
+    # Default config has enable_reranker=False -> must never invent a rerank stage
+    assert "rerank" not in stage_ids
+    assert replay_trace["cited_chunk_ids"] == ["doc1::0000"]
 
 
 def test_sse_stream_invalid_citation_emits_replace_event() -> None:
