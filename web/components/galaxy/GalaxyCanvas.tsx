@@ -2,30 +2,47 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { AlertTriangle, ExternalLink, FileText } from "lucide-react";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { AlertTriangle, ExternalLink, FileText, Sun } from "lucide-react";
 
 import { getCleanHeadingPath } from "@/lib/citationLabel";
-import type { GalaxyStar } from "@/lib/types";
+import {
+  computePlanetOrbit,
+  computeSolarSystemAnchors,
+  pickPlanetTexture,
+  SUN_TEXTURE_URL,
+  TEXTURE_CREDITS,
+} from "@/lib/planetTextures";
+import type { GalaxyGroup, GalaxyStar } from "@/lib/types";
 
-export interface ProjectedStarPoint {
+export interface ProjectedLabelPoint {
+  id: string;
+  label: string;
+  sublabel?: string;
   x: number;
   y: number;
   visible: boolean;
+  kind: "sun" | "match";
 }
 
 interface GalaxyCanvasProps {
   stars: GalaxyStar[];
+  galaxies?: GalaxyGroup[];
   hasQuery: boolean;
-  /** Chunk IDs that actually supported the answer (sorted or mapped by retrieval rank). */
+  /** Chunk IDs that supported the answer, keyed by retrieval rank (1 = best match). */
   litRankByChunkId?: Record<string, number>;
   focusedStarId: string | null;
+  focusedDocId?: string | null;
   hoveredStarId: string | null;
   resetSignal: number;
   reducedMotion: boolean;
   paused?: boolean;
   onHoverStar: (starId: string | null) => void;
   onSelectStar: (star: GalaxyStar) => void;
-  onProjectedCoords?: (coords: Record<string, ProjectedStarPoint>) => void;
+  onSelectSun?: (docId: string) => void;
 }
 
 function canUseWebGL(): boolean {
@@ -42,7 +59,7 @@ function canUseWebGL(): boolean {
   }
 }
 
-/** Deterministic PRNG so decorative background galaxy is reproducible without jitter. */
+/** Deterministic PRNG so the 3D spiral galaxy layout never flickers on remount. */
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0;
   return () => {
@@ -53,9 +70,8 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-function createSoftGlowTexture(
-  innerColor: string,
-  midColor: string,
+function createRadialGlowTexture(
+  stops: Array<[number, string]>,
   size = 128
 ): THREE.CanvasTexture | null {
   if (typeof document === "undefined") return null;
@@ -67,109 +83,125 @@ function createSoftGlowTexture(
 
   const half = size / 2;
   const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
-  grad.addColorStop(0.0, innerColor);
-  grad.addColorStop(0.28, midColor);
-  grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+  for (const [offset, color] of stops) {
+    grad.addColorStop(offset, color);
+  }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
-const DECORATIVE_STAR_COLORS = [
-  new THREE.Color("#8fb5ff"),
-  new THREE.Color("#cbd9ff"),
-  new THREE.Color("#f5f3ff"),
-  new THREE.Color("#ffe9cf"),
-  new THREE.Color("#ffd09b"),
-];
-
 export function GalaxyCanvas({
   stars,
+  galaxies = [],
   hasQuery,
   litRankByChunkId = {},
   focusedStarId,
+  focusedDocId = null,
   hoveredStarId,
   resetSignal,
   reducedMotion,
   paused = false,
   onHoverStar,
   onSelectStar,
-  onProjectedCoords,
+  onSelectSun,
 }: GalaxyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(() =>
     canUseWebGL() ? null : "WebGL 3D context is unavailable on this browser or device."
   );
+  const [projectedLabels, setProjectedLabels] = useState<ProjectedLabelPoint[]>([]);
+  const [showCredits, setShowCredits] = useState(false);
 
   const hoveredRef = useRef<string | null>(hoveredStarId);
-  const focusedRef = useRef<string | null>(focusedStarId);
+  const focusedStarRef = useRef<string | null>(focusedStarId);
+  const focusedDocRef = useRef<string | null>(focusedDocId);
   const hasQueryRef = useRef<boolean>(hasQuery);
   const litRankRef = useRef<Record<string, number>>(litRankByChunkId);
   const reducedRef = useRef<boolean>(reducedMotion);
   const pausedRef = useRef<boolean>(paused);
   const onHoverRef = useRef(onHoverStar);
   const onSelectRef = useRef(onSelectStar);
-  const onProjectRef = useRef(onProjectedCoords);
-  const scheduleRenderRef = useRef<(() => void) | null>(null);
-
-  const targetPoint = useMemo(() => {
-    if (!focusedStarId) return new THREE.Vector3(0, 0, 0);
-    const match = stars.find((s) => s.star_id === focusedStarId);
-    return match ? new THREE.Vector3(match.x, match.y, match.z) : new THREE.Vector3(0, 0, 0);
-  }, [stars, focusedStarId]);
-
-  const targetVecRef = useRef<THREE.Vector3>(targetPoint);
+  const onSelectSunRef = useRef(onSelectSun);
 
   const orbitGoalRef = useRef<{ theta: number; phi: number; radius: number }>({
-    theta: 0.65,
-    phi: 1.12,
-    radius: 25,
+    theta: 0.55,
+    phi: 1.05,
+    radius: 36,
   });
+
+  // Group documents into solar system descriptors cleanly from `galaxies` or `stars` fallback
+  const docGroups = useMemo(() => {
+    if (galaxies.length > 0) {
+      return galaxies.map((g) => ({
+        doc_id: g.doc_id,
+        filename: g.filename,
+        chunk_count: g.chunk_count,
+      }));
+    }
+    const byDoc = new Map<string, { filename: string; count: number }>();
+    for (const s of stars) {
+      const prev = byDoc.get(s.doc_id);
+      if (prev) {
+        prev.count += 1;
+      } else {
+        byDoc.set(s.doc_id, { filename: s.filename, count: 1 });
+      }
+    }
+    return Array.from(byDoc.entries()).map(([doc_id, info]) => ({
+      doc_id,
+      filename: info.filename,
+      chunk_count: info.count,
+    }));
+  }, [galaxies, stars]);
+
+  const solarAnchors = useMemo(
+    () => computeSolarSystemAnchors(docGroups),
+    [docGroups]
+  );
 
   useEffect(() => {
     hoveredRef.current = hoveredStarId;
-    focusedRef.current = focusedStarId;
+    focusedStarRef.current = focusedStarId;
+    focusedDocRef.current = focusedDocId;
     hasQueryRef.current = hasQuery;
     litRankRef.current = litRankByChunkId;
     reducedRef.current = reducedMotion;
     pausedRef.current = paused;
     onHoverRef.current = onHoverStar;
     onSelectRef.current = onSelectStar;
-    onProjectRef.current = onProjectedCoords;
-    targetVecRef.current = targetPoint;
-    if (!paused) {
-      scheduleRenderRef.current?.();
-    }
+    onSelectSunRef.current = onSelectSun;
   }, [
     hoveredStarId,
     focusedStarId,
+    focusedDocId,
     hasQuery,
     litRankByChunkId,
     reducedMotion,
     paused,
     onHoverStar,
     onSelectStar,
-    onProjectedCoords,
-    targetPoint,
+    onSelectSun,
   ]);
 
+  // Camera zoom presets on target change or reset
   useEffect(() => {
     if (focusedStarId) {
-      orbitGoalRef.current = {
-        ...orbitGoalRef.current,
-        radius: 12.5,
-      };
-      scheduleRenderRef.current?.();
+      orbitGoalRef.current.radius = 5.4;
+      orbitGoalRef.current.phi = 1.18;
+    } else if (focusedDocId) {
+      orbitGoalRef.current.radius = 12.5;
+      orbitGoalRef.current.phi = 1.04;
     }
-  }, [focusedStarId]);
+  }, [focusedStarId, focusedDocId]);
 
   useEffect(() => {
     if (resetSignal > 0) {
-      orbitGoalRef.current = { theta: 0.65, phi: 1.12, radius: 25 };
-      scheduleRenderRef.current?.();
+      orbitGoalRef.current = { theta: 0.55, phi: 1.05, radius: 36 };
     }
   }, [resetSignal]);
 
@@ -182,8 +214,7 @@ export function GalaxyCanvas({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
-        alpha: true,
-        powerPreference: "default",
+        powerPreference: "high-performance",
       });
     } catch {
       queueMicrotask(() =>
@@ -192,272 +223,542 @@ export function GalaxyCanvas({
       return;
     }
 
-    const width = Math.max(container.clientWidth, 300);
-    const height = Math.max(container.clientHeight, 300);
+    const width = Math.max(container.clientWidth, 320);
+    const height = Math.max(container.clientHeight, 320);
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.setClearColor(0x020308, 1);
+
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 240);
+    scene.background = new THREE.Color(0x020308);
+    scene.fog = new THREE.FogExp2(0x020308, 0.0085);
 
-    // 1. Decorative deep-space background layer (NOT clickable, strictly dimmer than data stars)
-    const decorGroup = new THREE.Group();
-    scene.add(decorGroup);
+    const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 260);
 
-    const textures: THREE.CanvasTexture[] = [];
+    // Post-processing: real HDR UnrealBloom for bright core, document Suns, and lit planets
+    const composer = new EffectComposer(renderer);
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(width, height),
+      0.58, // strength
+      0.42, // radius
+      0.66 // threshold — keeps planets textured & crisp, glows Suns & lit matches
+    );
+    composer.addPass(bloomPass);
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
+
+    // Subtle galactic fill + rim light so unlit sides of planets have 3D shading
+    const ambientLight = new THREE.AmbientLight(0x4b5c80, 0.72);
+    scene.add(ambientLight);
+    const galacticCoreLight = new THREE.PointLight(0xffdca8, 28, 70, 1.3);
+    galacticCoreLight.position.set(0, 0, 0);
+    scene.add(galacticCoreLight);
+
     const disposables: Array<{ dispose: () => void }> = [];
+    const textures: THREE.Texture[] = [];
 
-    const coreTex = createSoftGlowTexture(
-      "rgba(255, 240, 212, 0.9)",
-      "rgba(126, 162, 224, 0.25)",
+    // 1. LARGE SPIRAL GALAXY (thousands of particles, curved 4-arm logarithmic spiral, bright bulge, dust lanes)
+    const galaxyGroup = new THREE.Group();
+    scene.add(galaxyGroup);
+
+    const rng = mulberry32(84729);
+    const starParticleCount = 5600;
+    const gPos = new Float32Array(starParticleCount * 3);
+    const gCol = new Float32Array(starParticleCount * 3);
+
+    const coreWarm = new THREE.Color("#ffe9bf");
+    const armInner = new THREE.Color("#fff3dc");
+    const armMid = new THREE.Color("#9cc2ff");
+    const armOuter = new THREE.Color("#6b8ef2");
+    const crimsonAccent = new THREE.Color("#f09a7e");
+    const tmpCol = new THREE.Color();
+
+    const armCount = 4;
+    for (let i = 0; i < starParticleCount; i++) {
+      let x: number;
+      let y: number;
+      let z: number;
+
+      if (i < 950) {
+        // Luminous central galactic bulge with vertical depth
+        const u = Math.pow(rng(), 1.8) * 6.2;
+        const theta = rng() * Math.PI * 2;
+        const phi = Math.acos(2 * rng() - 1);
+        x = u * Math.sin(phi) * Math.cos(theta);
+        z = u * Math.sin(phi) * Math.sin(theta);
+        y = u * Math.cos(phi) * 0.52;
+        const fade = 1 - u / 7.5;
+        tmpCol.copy(coreWarm).multiplyScalar(0.75 + 0.55 * fade);
+      } else if (i < 5000) {
+        // 4 curved logarithmic spiral arms with depth
+        const armIdx = i % armCount;
+        const t = Math.pow(rng(), 0.72); // denser toward inner/mid disk
+        const radius = 2.4 + t * 36.0;
+        const branchAngle = (armIdx / armCount) * Math.PI * 2;
+        const spin = Math.log(radius * 0.45 + 1.0) * 2.55;
+        const armSpread = (rng() - 0.5) * (0.28 + t * 0.44);
+        const angle = branchAngle + spin + armSpread;
+
+        const radJitter = (rng() - 0.5) * (1.2 + t * 2.6);
+        x = Math.cos(angle) * (radius + radJitter);
+        z = Math.sin(angle) * (radius + radJitter);
+        // Thick bulge at core tapering to thin galactic plane + warp at rim
+        const diskHeight = (2.2 * Math.exp(-radius / 11.0) + 0.38) * (rng() - 0.5) * 2.0;
+        y = diskHeight + Math.sin(angle * 2.0) * (t * 0.7);
+
+        const mixT = Math.min(1, radius / 34);
+        if (mixT < 0.25) {
+          tmpCol.copy(coreWarm).lerp(armInner, mixT * 4);
+        } else if (mixT < 0.65) {
+          tmpCol.copy(armInner).lerp(armMid, (mixT - 0.25) / 0.4);
+        } else {
+          tmpCol.copy(armMid).lerp(armOuter, (mixT - 0.65) / 0.35);
+        }
+        if (rng() < 0.08) {
+          tmpCol.lerp(crimsonAccent, 0.45);
+        }
+        tmpCol.multiplyScalar(0.5 + rng() * 0.55);
+      } else {
+        // Deep halo field stars for 3D depth in all directions
+        const r = 28 + rng() * 48;
+        const theta = rng() * Math.PI * 2;
+        const phi = Math.acos(2 * rng() - 1);
+        x = r * Math.sin(phi) * Math.cos(theta);
+        y = r * Math.cos(phi) * 0.62;
+        z = r * Math.sin(phi) * Math.sin(theta);
+        tmpCol.copy(armMid).multiplyScalar(0.28 + rng() * 0.3);
+      }
+
+      gPos[i * 3] = x;
+      gPos[i * 3 + 1] = y;
+      gPos[i * 3 + 2] = z;
+      gCol[i * 3] = tmpCol.r;
+      gCol[i * 3 + 1] = tmpCol.g;
+      gCol[i * 3 + 2] = tmpCol.b;
+    }
+
+    const starGeom = new THREE.BufferGeometry();
+    starGeom.setAttribute("position", new THREE.BufferAttribute(gPos, 3));
+    starGeom.setAttribute("color", new THREE.BufferAttribute(gCol, 3));
+    disposables.push(starGeom);
+
+    const starSpriteTex = createRadialGlowTexture(
+      [
+        [0, "rgba(255,255,255,1)"],
+        [0.22, "rgba(255,248,235,0.75)"],
+        [0.55, "rgba(180,210,255,0.16)"],
+        [1, "rgba(0,0,0,0)"],
+      ],
+      64
+    );
+    if (starSpriteTex) textures.push(starSpriteTex);
+
+    const starMat = new THREE.PointsMaterial({
+      size: 0.34,
+      map: starSpriteTex ?? undefined,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    });
+    disposables.push(starMat);
+    galaxyGroup.add(new THREE.Points(starGeom, starMat));
+
+    // Bright galactic core bloom sprite + warm/cool nebula clouds
+    const coreGlowTex = createRadialGlowTexture(
+      [
+        [0, "rgba(255,250,235,1)"],
+        [0.18, "rgba(255,212,140,0.85)"],
+        [0.52, "rgba(110,148,235,0.22)"],
+        [1, "rgba(0,0,0,0)"],
+      ],
       256
     );
-    if (coreTex) {
-      textures.push(coreTex);
-      const coreMat = new THREE.SpriteMaterial({
-        map: coreTex,
+    if (coreGlowTex) {
+      textures.push(coreGlowTex);
+      const coreSpriteMat = new THREE.SpriteMaterial({
+        map: coreGlowTex,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.92,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
-      disposables.push(coreMat);
-      const coreSprite = new THREE.Sprite(coreMat);
-      coreSprite.scale.set(18, 13, 1);
-      decorGroup.add(coreSprite);
+      disposables.push(coreSpriteMat);
+      const coreSprite = new THREE.Sprite(coreSpriteMat);
+      coreSprite.scale.set(16, 10, 1);
+      galaxyGroup.add(coreSprite);
     }
 
-    const nebulaSpecs = [
-      { pos: [-7.5, -1.2, -5.0], scale: [19, 13], inner: "rgba(96, 132, 215, 0.36)", opacity: 0.1 },
-      { pos: [8.0, 1.4, -4.5], scale: [17, 12], inner: "rgba(155, 118, 198, 0.3)", opacity: 0.085 },
-      { pos: [2.5, -2.0, 7.5], scale: [16, 11], inner: "rgba(74, 155, 175, 0.28)", opacity: 0.08 },
-      { pos: [-4.0, 2.2, 6.0], scale: [14, 10], inner: "rgba(218, 168, 122, 0.24)", opacity: 0.065 },
-    ];
-    for (const spec of nebulaSpecs) {
-      const nebTex = createSoftGlowTexture(spec.inner, "rgba(22, 34, 62, 0.08)", 192);
-      if (nebTex) {
-        textures.push(nebTex);
+    // Cosmic dust lanes woven along inner spiral arms (dark absorbing filaments + faint nebula depth)
+    const dustCount = 420;
+    const dustPos = new Float32Array(dustCount * 3);
+    const dustCol = new Float32Array(dustCount * 3);
+    const dustToneA = new THREE.Color("#261c2c");
+    const dustToneB = new THREE.Color("#141b30");
+    for (let i = 0; i < dustCount; i++) {
+      const armIdx = i % armCount;
+      const t = Math.pow(rng(), 0.8);
+      const radius = 3.2 + t * 29.0;
+      const angle = (armIdx / armCount) * Math.PI * 2 + Math.log(radius * 0.45 + 1.0) * 2.55 - 0.14;
+      dustPos[i * 3] = Math.cos(angle) * radius + (rng() - 0.5) * 1.1;
+      dustPos[i * 3 + 1] = (rng() - 0.5) * 0.7;
+      dustPos[i * 3 + 2] = Math.sin(angle) * radius + (rng() - 0.5) * 1.1;
+      const c = i % 2 === 0 ? dustToneA : dustToneB;
+      dustCol[i * 3] = c.r;
+      dustCol[i * 3 + 1] = c.g;
+      dustCol[i * 3 + 2] = c.b;
+    }
+    const dustGeom = new THREE.BufferGeometry();
+    dustGeom.setAttribute("position", new THREE.BufferAttribute(dustPos, 3));
+    dustGeom.setAttribute("color", new THREE.BufferAttribute(dustCol, 3));
+    disposables.push(dustGeom);
+
+    const dustCloudTex = createRadialGlowTexture(
+      [
+        [0, "rgba(255,255,255,0.5)"],
+        [0.45, "rgba(255,255,255,0.22)"],
+        [1, "rgba(0,0,0,0)"],
+      ],
+      64
+    );
+    if (dustCloudTex) textures.push(dustCloudTex);
+
+    const dustMat = new THREE.PointsMaterial({
+      size: 2.8,
+      map: dustCloudTex ?? undefined,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      sizeAttenuation: true,
+    });
+    disposables.push(dustMat);
+    galaxyGroup.add(new THREE.Points(dustGeom, dustMat));
+
+    // Subtle colored nebula wisps along arms
+    const nebulaTex = createRadialGlowTexture(
+      [
+        [0, "rgba(120,165,255,0.34)"],
+        [0.45, "rgba(155,115,235,0.12)"],
+        [1, "rgba(0,0,0,0)"],
+      ],
+      192
+    );
+    if (nebulaTex) {
+      textures.push(nebulaTex);
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const r = 11 + (i % 2) * 8;
         const nebMat = new THREE.SpriteMaterial({
-          map: nebTex,
+          map: nebulaTex,
           transparent: true,
-          opacity: spec.opacity,
+          opacity: 0.22,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         });
         disposables.push(nebMat);
-        const sprite = new THREE.Sprite(nebMat);
-        sprite.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
-        sprite.scale.set(spec.scale[0], spec.scale[1], 1);
-        decorGroup.add(sprite);
+        const s = new THREE.Sprite(nebMat);
+        s.position.set(Math.cos(ang) * r, (rng() - 0.5) * 1.4, Math.sin(ang) * r);
+        s.scale.set(16, 11, 1);
+        galaxyGroup.add(s);
       }
     }
 
-    // Faint 2-arm logarithmic spiral of non-clickable decorative background stars
-    const rng = mulberry32(42019);
-    const decorCount = 1350;
-    const decorPos = new Float32Array(decorCount * 3);
-    const decorCol = new Float32Array(decorCount * 3);
-    for (let i = 0; i < decorCount; i++) {
-      const inSpiral = i < 1050;
-      let px: number;
-      let py: number;
-      let pz: number;
-      if (inSpiral) {
-        const arm = i % 2;
-        const r = 1.4 + Math.pow(rng(), 0.85) * 26.0;
-        const spinAngle = r * 0.34 + arm * Math.PI;
-        const scatter = (rng() - 0.5) * (0.65 + r * 0.12);
-        px = Math.cos(spinAngle + scatter) * r;
-        pz = Math.sin(spinAngle + scatter) * r;
-        py = (rng() - 0.5) * (2.6 * Math.exp(-r / 18.0) + 0.55);
-      } else {
-        // Subtle distant outer field stars
-        const theta = rng() * Math.PI * 2;
-        const phi = Math.acos(2 * rng() - 1);
-        const r = 24 + rng() * 34;
-        px = r * Math.sin(phi) * Math.cos(theta);
-        py = r * Math.cos(phi) * 0.65;
-        pz = r * Math.sin(phi) * Math.sin(theta);
-      }
-      decorPos[i * 3] = px;
-      decorPos[i * 3 + 1] = py;
-      decorPos[i * 3 + 2] = pz;
+    // 2. DOCUMENT SOLAR SYSTEMS (Glowing Sun per Document + Orbiting Textured Planets per Chunk)
+    const loader = new THREE.TextureLoader();
+    const texCache = new Map<string, THREE.Texture>();
+    const loadTex = (url: string): THREE.Texture => {
+      const existing = texCache.get(url);
+      if (existing) return existing;
+      const tex = loader.load(url);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      texCache.set(url, tex);
+      textures.push(tex);
+      return tex;
+    };
 
-      const c = DECORATIVE_STAR_COLORS[Math.floor(rng() * DECORATIVE_STAR_COLORS.length)];
-      const dimScale = inSpiral ? 0.34 + rng() * 0.28 : 0.24 + rng() * 0.22;
-      decorCol[i * 3] = c.r * dimScale;
-      decorCol[i * 3 + 1] = c.g * dimScale;
-      decorCol[i * 3 + 2] = c.b * dimScale;
-    }
+    const sharedSphereGeom = new THREE.SphereGeometry(1, 28, 20);
+    disposables.push(sharedSphereGeom);
 
-    const decorGeom = new THREE.BufferGeometry();
-    decorGeom.setAttribute("position", new THREE.BufferAttribute(decorPos, 3));
-    decorGeom.setAttribute("color", new THREE.BufferAttribute(decorCol, 3));
-    disposables.push(decorGeom);
-
-    const decorStarTex = createSoftGlowTexture(
-      "rgba(255, 255, 255, 0.9)",
-      "rgba(200, 220, 255, 0.25)",
-      64
-    );
-    if (decorStarTex) textures.push(decorStarTex);
-
-    const decorMat = new THREE.PointsMaterial({
-      size: 0.24,
-      map: decorStarTex ?? undefined,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.42,
-      depthWrite: false,
-      sizeAttenuation: true,
-      blending: THREE.AdditiveBlending,
-    });
-    disposables.push(decorMat);
-    const decorPoints = new THREE.Points(decorGeom, decorMat);
-    decorGroup.add(decorPoints);
-
-    // 2. Data stars (1 star per chunk at exact PCA embedding coordinates — zero movement)
-    const starCount = stars.length;
-    const starPositions = new Float32Array(starCount * 3);
-    const starColors = new Float32Array(starCount * 3);
-    const starSizes = new Float32Array(starCount);
-    const starAlphas = new Float32Array(starCount);
-    const starVectors: THREE.Vector3[] = [];
-
-    for (let i = 0; i < starCount; i++) {
-      const star = stars[i];
-      starPositions[i * 3] = star.x;
-      starPositions[i * 3 + 1] = star.y;
-      starPositions[i * 3 + 2] = star.z;
-      starVectors.push(new THREE.Vector3(star.x, star.y, star.z));
-
-      const c = new THREE.Color(star.color || "#fff4ea");
-      starColors[i * 3] = c.r;
-      starColors[i * 3 + 1] = c.g;
-      starColors[i * 3 + 2] = c.b;
-
-      starSizes[i] = 1.0;
-      starAlphas[i] = 0.88;
-    }
-
-    const dataGeom = new THREE.BufferGeometry();
-    dataGeom.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
-    const colorAttr = new THREE.BufferAttribute(starColors, 3);
-    const sizeAttr = new THREE.BufferAttribute(starSizes, 1);
-    const alphaAttr = new THREE.BufferAttribute(starAlphas, 1);
-    dataGeom.setAttribute("aColor", colorAttr);
-    dataGeom.setAttribute("aSize", sizeAttr);
-    dataGeom.setAttribute("aAlpha", alphaAttr);
-    disposables.push(dataGeom);
-
-    const dataStarTex = createSoftGlowTexture(
-      "rgba(255, 255, 255, 1.0)",
-      "rgba(255, 255, 255, 0.36)",
+    const sunMap = solarAnchors.length > 0 ? loadTex(SUN_TEXTURE_URL) : null;
+    const sunHaloTex = createRadialGlowTexture(
+      [
+        [0, "rgba(255,245,210,1)"],
+        [0.25, "rgba(255,175,70,0.68)"],
+        [0.65, "rgba(255,115,35,0.14)"],
+        [1, "rgba(0,0,0,0)"],
+      ],
       128
     );
-    if (dataStarTex) textures.push(dataStarTex);
+    if (sunHaloTex) textures.push(sunHaloTex);
 
-    const dataMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uPixelRatio: { value: dpr },
-        uMap: { value: dataStarTex },
-      },
-      vertexShader: `
-        attribute vec3 aColor;
-        attribute float aSize;
-        attribute float aAlpha;
-        uniform float uPixelRatio;
-        varying vec3 vColor;
-        varying float vAlpha;
-        void main() {
-          vColor = aColor;
-          vAlpha = aAlpha;
-          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = clamp(aSize * uPixelRatio * (340.0 / max(-mvPosition.z, 1.5)), 5.0, 68.0);
-          gl_Position = projectionMatrix * mvPosition;
+    const planetHaloTex = createRadialGlowTexture(
+      [
+        [0, "rgba(255,255,255,0.95)"],
+        [0.35, "rgba(255,210,115,0.5)"],
+        [1, "rgba(0,0,0,0)"],
+      ],
+      96
+    );
+    if (planetHaloTex) textures.push(planetHaloTex);
+
+    interface SunRuntime {
+      docId: string;
+      filename: string;
+      chunkCount: number;
+      mesh: THREE.Mesh;
+      group: THREE.Group;
+      radius: number;
+    }
+
+    interface PlanetRuntime {
+      star: GalaxyStar;
+      pivot: THREE.Group;
+      mesh: THREE.Mesh;
+      mat: THREE.MeshStandardMaterial;
+      haloSprite: THREE.Sprite;
+      haloMat: THREE.SpriteMaterial;
+      orbitSpeed: number;
+      spinSpeed: number;
+      radius: number;
+    }
+
+    const sunRuntimes: SunRuntime[] = [];
+    const sunByDocId = new Map<string, SunRuntime>();
+    const planetRuntimes: PlanetRuntime[] = [];
+    const planetByStarId = new Map<string, PlanetRuntime>();
+    const interactiveMeshes: THREE.Object3D[] = [];
+
+    // Group chunks strictly per document so every document owns its orbiting chunks
+    const starsByDoc = new Map<string, GalaxyStar[]>();
+    for (const s of stars) {
+      const list = starsByDoc.get(s.doc_id);
+      if (list) list.push(s);
+      else starsByDoc.set(s.doc_id, [s]);
+    }
+
+    for (const anchor of solarAnchors) {
+      const sysGroup = new THREE.Group();
+      sysGroup.position.set(anchor.x, anchor.y, anchor.z);
+      scene.add(sysGroup);
+
+      const sunMat = new THREE.MeshStandardMaterial({
+        map: sunMap ?? undefined,
+        emissiveMap: sunMap ?? undefined,
+        emissive: new THREE.Color("#ffb84d"),
+        emissiveIntensity: 1.55,
+        roughness: 0.45,
+        metalness: 0.0,
+      });
+      disposables.push(sunMat);
+
+      const sunMesh = new THREE.Mesh(sharedSphereGeom, sunMat);
+      sunMesh.scale.setScalar(anchor.sunRadius);
+      sunMesh.userData = { kind: "sun", docId: anchor.docId };
+      sysGroup.add(sunMesh);
+      interactiveMeshes.push(sunMesh);
+
+      if (sunHaloTex) {
+        const sunCoronaMat = new THREE.SpriteMaterial({
+          map: sunHaloTex,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        disposables.push(sunCoronaMat);
+        const corona = new THREE.Sprite(sunCoronaMat);
+        corona.scale.setScalar(anchor.sunRadius * 5.0);
+        sysGroup.add(corona);
+      }
+
+      const sunLight = new THREE.PointLight(0xffd9a0, 32, 28, 1.35);
+      sysGroup.add(sunLight);
+
+      const docStars = (starsByDoc.get(anchor.docId) ?? []).slice(0, 80);
+      const sunEntry: SunRuntime = {
+        docId: anchor.docId,
+        filename: anchor.filename,
+        chunkCount: docStars.length,
+        mesh: sunMesh,
+        group: sysGroup,
+        radius: anchor.sunRadius,
+      };
+      sunRuntimes.push(sunEntry);
+      sunByDocId.set(anchor.docId, sunEntry);
+
+      docStars.forEach((chunkStar, idxInDoc) => {
+        const orbit = computePlanetOrbit(idxInDoc, docStars.length, anchor.sunRadius);
+        const texSpec = pickPlanetTexture(idxInDoc, chunkStar.chunk_id);
+        const planetTex = loadTex(texSpec.url);
+
+        // Orbit ellipse ring tilted smoothly around the document's Sun
+        const orbitTiltGroup = new THREE.Group();
+        orbitTiltGroup.rotation.x = orbit.inclination;
+        orbitTiltGroup.rotation.z = ((idxInDoc % 3) - 1) * 0.04;
+        sysGroup.add(orbitTiltGroup);
+
+        const ringSegments = 56;
+        const ringPts: THREE.Vector3[] = [];
+        for (let seg = 0; seg < ringSegments; seg++) {
+          const theta = (seg / ringSegments) * Math.PI * 2;
+          ringPts.push(
+            new THREE.Vector3(
+              Math.cos(theta) * orbit.orbitRadius,
+              0,
+              Math.sin(theta) * orbit.orbitRadius
+            )
+          );
         }
-      `,
-      fragmentShader: `
-        uniform sampler2D uMap;
-        varying vec3 vColor;
-        varying float vAlpha;
-        void main() {
-          vec4 tex = texture2D(uMap, gl_PointCoord);
-          float alpha = tex.a * vAlpha;
-          if (alpha < 0.01) discard;
-          vec3 coreBoost = mix(vColor, vec3(1.0), tex.a * 0.45);
-          gl_FragColor = vec4(coreBoost, alpha);
+        const orbitGeom = new THREE.BufferGeometry().setFromPoints(ringPts);
+        const orbitLineMat = new THREE.LineBasicMaterial({
+          color: 0x94a3b8,
+          transparent: true,
+          opacity: 0.16,
+        });
+        disposables.push(orbitGeom, orbitLineMat);
+        orbitTiltGroup.add(new THREE.LineLoop(orbitGeom, orbitLineMat));
+
+        // Pivot rotates cleanly for Keplerian orbital motion
+        const pivot = new THREE.Group();
+        pivot.rotation.y = orbit.initialAngle;
+        orbitTiltGroup.add(pivot);
+
+        const planetMat = new THREE.MeshStandardMaterial({
+          map: planetTex,
+          roughness: 0.72,
+          metalness: 0.06,
+          emissive: new THREE.Color("#000000"),
+          emissiveIntensity: 0.0,
+        });
+        disposables.push(planetMat);
+
+        const planetMesh = new THREE.Mesh(sharedSphereGeom, planetMat);
+        planetMesh.position.set(orbit.orbitRadius, 0, 0);
+        planetMesh.scale.setScalar(orbit.planetRadius);
+        planetMesh.userData = { kind: "planet", star: chunkStar };
+        pivot.add(planetMesh);
+        interactiveMeshes.push(planetMesh);
+
+        if (texSpec.hasRing && texSpec.ringInner && texSpec.ringOuter) {
+          const pRingGeom = new THREE.RingGeometry(
+            texSpec.ringInner,
+            texSpec.ringOuter,
+            36
+          );
+          const pRingMat = new THREE.MeshBasicMaterial({
+            color: texSpec.ringColor || "#dfd0b4",
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.55,
+          });
+          disposables.push(pRingGeom, pRingMat);
+          const pRing = new THREE.Mesh(pRingGeom, pRingMat);
+          pRing.rotation.x = Math.PI * 0.42;
+          planetMesh.add(pRing);
         }
-      `,
-    });
-    disposables.push(dataMat);
 
-    const dataPoints = new THREE.Points(dataGeom, dataMat);
-    scene.add(dataPoints);
+        const haloMat = new THREE.SpriteMaterial({
+          map: planetHaloTex ?? undefined,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        disposables.push(haloMat);
+        const haloSprite = new THREE.Sprite(haloMat);
+        haloSprite.scale.setScalar(3.6);
+        planetMesh.add(haloSprite);
 
-    // Focus/hover reticle ring around selected chunk star
-    const ringGeom = new THREE.RingGeometry(0.46, 0.58, 36);
-    const ringMat = new THREE.MeshBasicMaterial({
+        const pEntry: PlanetRuntime = {
+          star: chunkStar,
+          pivot,
+          mesh: planetMesh,
+          mat: planetMat,
+          haloSprite,
+          haloMat,
+          orbitSpeed: orbit.orbitSpeed,
+          spinSpeed: orbit.spinSpeed,
+          radius: orbit.planetRadius,
+        };
+        planetRuntimes.push(pEntry);
+        planetByStarId.set(chunkStar.star_id, pEntry);
+      });
+    }
+
+    // Selection reticle ring around hovered/focused planet
+    const reticleGeom = new THREE.RingGeometry(1.42, 1.58, 36);
+    const reticleMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0,
       depthWrite: false,
     });
-    disposables.push(ringGeom, ringMat);
-    const haloRing = new THREE.Mesh(ringGeom, ringMat);
-    scene.add(haloRing);
+    disposables.push(reticleGeom, reticleMat);
+    const reticleMesh = new THREE.Mesh(reticleGeom, reticleMat);
+    scene.add(reticleMesh);
 
     const lookAtCurrent = new THREE.Vector3(0, 0, 0);
+    const lookAtTarget = new THREE.Vector3(0, 0, 0);
+    const tmpWorldPos = new THREE.Vector3();
+    const tmpProj = new THREE.Vector3();
     const orbitCurrent = { ...orbitGoalRef.current };
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    const tmpProj = new THREE.Vector3();
 
     let isDragging = false;
     let dragDistance = 0;
     let lastPointer = { x: 0, y: 0 };
     let pinchDistance: number | null = null;
     let rafId = 0;
+    let lastFrameTime = performance.now();
+    let labelFrameCounter = 0;
 
     const canvasEl = renderer.domElement;
     canvasEl.style.touchAction = "none";
 
     const isHiddenOrPaused = () => pausedRef.current || document.hidden;
 
-    const scheduleRender = () => {
-      if (isHiddenOrPaused() || rafId !== 0) return;
-      rafId = window.requestAnimationFrame(renderFrame);
-    };
-    scheduleRenderRef.current = scheduleRender;
-
-    const pickDataStar = (clientX: number, clientY: number): GalaxyStar | null => {
-      if (starVectors.length === 0) return null;
+    const pickInteractiveObject = (
+      clientX: number,
+      clientY: number
+    ): { kind: "planet"; star: GalaxyStar } | { kind: "sun"; docId: string } | null => {
+      if (interactiveMeshes.length === 0) return null;
       const rect = canvasEl.getBoundingClientRect();
       pointerNdc.x = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
-
-      let bestIdx = -1;
-      let bestScore = Infinity;
-      for (let i = 0; i < starVectors.length; i++) {
-        const pos = starVectors[i];
-        const distToCam = Math.max(1.5, camera.position.distanceTo(pos));
-        const threshold = Math.max(0.38, distToCam * 0.028);
-        const sqDist = raycaster.ray.distanceSqToPoint(pos);
-        if (sqDist <= threshold * threshold && sqDist < bestScore) {
-          bestScore = sqDist;
-          bestIdx = i;
-        }
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      if (hits.length === 0) return null;
+      const data = hits[0].object.userData as {
+        kind?: string;
+        star?: GalaxyStar;
+        docId?: string;
+      };
+      if (data.kind === "planet" && data.star) {
+        return { kind: "planet", star: data.star };
       }
-      return bestIdx >= 0 ? stars[bestIdx] : null;
+      if (data.kind === "sun" && data.docId) {
+        return { kind: "sun", docId: data.docId };
+      }
+      return null;
     };
+
+    let hoverRafPending = false;
+    let pendingHoverPos = { x: 0, y: 0 };
 
     const onPointerDown = (e: PointerEvent) => {
       if (isHiddenOrPaused()) return;
@@ -473,42 +774,49 @@ export function GalaxyCanvas({
         const dy = e.clientY - lastPointer.y;
         dragDistance += Math.hypot(dx, dy);
         lastPointer = { x: e.clientX, y: e.clientY };
-        orbitGoalRef.current.theta -= dx * 0.007;
+        orbitGoalRef.current.theta -= dx * 0.0065;
         orbitGoalRef.current.phi = Math.max(
-          0.18,
-          Math.min(Math.PI - 0.18, orbitGoalRef.current.phi - dy * 0.007)
+          0.16,
+          Math.min(Math.PI - 0.16, orbitGoalRef.current.phi - dy * 0.0065)
         );
-        scheduleRender();
         return;
       }
-      const hit = pickDataStar(e.clientX, e.clientY);
-      canvasEl.style.cursor = hit ? "pointer" : "grab";
-      const nextId = hit ? hit.star_id : null;
-      if (nextId !== hoveredRef.current) {
-        onHoverRef.current(nextId);
-        scheduleRender();
+      pendingHoverPos = { x: e.clientX, y: e.clientY };
+      if (!hoverRafPending) {
+        hoverRafPending = true;
+        window.requestAnimationFrame(() => {
+          hoverRafPending = false;
+          if (isHiddenOrPaused() || isDragging) return;
+          const hit = pickInteractiveObject(pendingHoverPos.x, pendingHoverPos.y);
+          canvasEl.style.cursor = hit ? "pointer" : "grab";
+          const nextHoverId = hit?.kind === "planet" ? hit.star.star_id : null;
+          if (nextHoverId !== hoveredRef.current) {
+            onHoverRef.current(nextHoverId);
+          }
+        });
       }
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      const wasClick = isDragging && dragDistance < 6;
+      if (!isDragging) return;
       isDragging = false;
-      if (wasClick && !isHiddenOrPaused()) {
-        const hit = pickDataStar(e.clientX, e.clientY);
-        if (hit) {
-          onSelectRef.current(hit);
+      if (dragDistance < 6 && !isHiddenOrPaused()) {
+        const hit = pickInteractiveObject(e.clientX, e.clientY);
+        if (hit?.kind === "planet") {
+          onSelectRef.current(hit.star);
+        } else if (hit?.kind === "sun") {
+          onSelectSunRef.current?.(hit.docId);
         }
       }
     };
 
     const onWheel = (e: WheelEvent) => {
-      if (isHiddenOrPaused()) return;
       e.preventDefault();
+      if (isHiddenOrPaused()) return;
       orbitGoalRef.current.radius = Math.max(
-        5,
-        Math.min(55, orbitGoalRef.current.radius + e.deltaY * 0.025)
+        2.8,
+        Math.min(72, orbitGoalRef.current.radius + e.deltaY * 0.025)
       );
-      scheduleRender();
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -520,10 +828,9 @@ export function GalaxyCanvas({
         if (pinchDistance !== null) {
           const delta = pinchDistance - dist;
           orbitGoalRef.current.radius = Math.max(
-            5,
-            Math.min(55, orbitGoalRef.current.radius + delta * 0.05)
+            2.8,
+            Math.min(72, orbitGoalRef.current.radius + delta * 0.06)
           );
-          scheduleRender();
         }
         pinchDistance = dist;
       }
@@ -533,22 +840,12 @@ export function GalaxyCanvas({
       pinchDistance = null;
     };
 
-    const onVisibilityChange = () => {
-      if (document.hidden && rafId !== 0) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-      } else if (!isHiddenOrPaused()) {
-        scheduleRender();
-      }
-    };
-
     canvasEl.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     canvasEl.addEventListener("wheel", onWheel, { passive: false });
     canvasEl.addEventListener("touchmove", onTouchMove, { passive: true });
     canvasEl.addEventListener("touchend", onTouchEnd);
-    document.addEventListener("visibilitychange", onVisibilityChange);
 
     const resizeObserver = new ResizeObserver(() => {
       const w = Math.max(container.clientWidth, 240);
@@ -556,129 +853,187 @@ export function GalaxyCanvas({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      scheduleRender();
+      composer.setSize(w, h);
+      bloomPass.setSize(w, h);
     });
     resizeObserver.observe(container);
 
-    function renderFrame() {
-      rafId = 0;
-      if (isHiddenOrPaused()) return;
-
-      const lerpAlpha = reducedRef.current ? 1 : 0.16;
-      const dTheta = orbitGoalRef.current.theta - orbitCurrent.theta;
-      const dPhi = orbitGoalRef.current.phi - orbitCurrent.phi;
-      const dRad = orbitGoalRef.current.radius - orbitCurrent.radius;
-      const distTarget = lookAtCurrent.distanceTo(targetVecRef.current);
-
-      orbitCurrent.theta += dTheta * lerpAlpha;
-      orbitCurrent.phi += dPhi * lerpAlpha;
-      orbitCurrent.radius += dRad * lerpAlpha;
-      if (distTarget > 0.002 && lerpAlpha < 1) {
-        lookAtCurrent.lerp(targetVecRef.current, lerpAlpha);
-      } else {
-        lookAtCurrent.copy(targetVecRef.current);
+    const syncLookAtAndVisuals = (dt: number) => {
+      if (!reducedRef.current) {
+        // Gentle galactic drift & planet orbits
+        galaxyGroup.rotation.y += dt * 0.022;
+        for (const s of sunRuntimes) {
+          s.mesh.rotation.y += dt * 0.14;
+        }
+        for (const p of planetRuntimes) {
+          p.pivot.rotation.y += dt * p.orbitSpeed;
+          p.mesh.rotation.y += dt * p.spinSpeed;
+        }
       }
 
+      // Highlight ONLY chunks used in the answer; dim others when query is active
+      const litMap = litRankRef.current;
+      const litCount = Object.keys(litMap).length;
+      const queryActive = hasQueryRef.current;
+      const hovId = hoveredRef.current;
+      const focStarId = focusedStarRef.current;
+
+      for (const p of planetRuntimes) {
+        const rank = litMap[p.star.chunk_id];
+        const isLit = typeof rank === "number";
+        const isFocus = p.star.star_id === focStarId;
+        const isHover = p.star.star_id === hovId;
+
+        if (queryActive && litCount > 0) {
+          if (isLit) {
+            p.mat.emissive.setHex(rank === 1 ? 0xffd275 : 0x7db8ff);
+            p.mat.emissiveIntensity = rank === 1 ? 1.35 : 0.8;
+            p.haloMat.color.setHex(rank === 1 ? 0xffdca8 : 0x7db8ff);
+            p.haloMat.opacity = rank === 1 ? 0.92 : 0.62;
+            p.mesh.scale.setScalar(p.radius * (rank === 1 ? 1.24 : 1.12));
+          } else {
+            p.mat.emissive.setHex(0x000000);
+            p.mat.emissiveIntensity = 0.0;
+            p.haloMat.opacity = isHover || isFocus ? 0.45 : 0.0;
+            p.mesh.scale.setScalar(p.radius * (isHover || isFocus ? 1.08 : 0.84));
+          }
+        } else {
+          p.mat.emissive.setHex(isFocus || isHover ? 0x93c5fd : 0x111827);
+          p.mat.emissiveIntensity = isFocus || isHover ? 0.55 : 0.14;
+          p.haloMat.color.setHex(0x93c5fd);
+          p.haloMat.opacity = isFocus || isHover ? 0.65 : 0.0;
+          p.mesh.scale.setScalar(p.radius * (isFocus || isHover ? 1.14 : 1.0));
+        }
+      }
+
+      // Resolve camera lookAt target (flies smoothly to focused orbiting planet, or solar system sun, or galactic core)
+      const activePlanet = focStarId ? planetByStarId.get(focStarId) : undefined;
+      const activeSun = focusedDocRef.current
+        ? sunByDocId.get(focusedDocRef.current)
+        : undefined;
+
+      if (activePlanet) {
+        activePlanet.mesh.getWorldPosition(lookAtTarget);
+      } else if (activeSun) {
+        lookAtTarget.copy(activeSun.group.position);
+      } else {
+        lookAtTarget.set(0, 0, 0);
+      }
+
+      const reticleTarget =
+        (hovId ? planetByStarId.get(hovId) : undefined) ?? activePlanet;
+      if (reticleTarget) {
+        reticleTarget.mesh.getWorldPosition(tmpWorldPos);
+        reticleMesh.position.copy(tmpWorldPos);
+        reticleMesh.scale.setScalar(reticleTarget.radius * 1.35);
+        reticleMesh.lookAt(camera.position);
+        reticleMat.opacity = 0.85;
+      } else {
+        reticleMat.opacity = 0;
+      }
+    };
+
+    const updateProjectedLabels = () => {
+      if (labelFrameCounter % 2 !== 0) return;
+      const w = canvasEl.clientWidth || 1;
+      const h = canvasEl.clientHeight || 1;
+      const next: ProjectedLabelPoint[] = [];
+      const litMap = litRankRef.current;
+
+      for (const s of sunRuntimes) {
+        tmpProj.copy(s.group.position);
+        tmpProj.y += s.radius + 0.8;
+        tmpProj.project(camera);
+        if (tmpProj.z > 0 && tmpProj.z < 1) {
+          next.push({
+            id: `sun-${s.docId}`,
+            label: s.filename,
+            sublabel: `${s.chunkCount} planet${s.chunkCount === 1 ? "" : "s"}`,
+            x: (tmpProj.x * 0.5 + 0.5) * w,
+            y: (-tmpProj.y * 0.5 + 0.5) * h,
+            visible: true,
+            kind: "sun",
+          });
+        }
+      }
+
+      for (const p of planetRuntimes) {
+        const rank = litMap[p.star.chunk_id];
+        if (typeof rank !== "number") continue;
+        p.mesh.getWorldPosition(tmpWorldPos);
+        tmpWorldPos.y += p.radius + 0.55;
+        tmpWorldPos.project(camera);
+        if (tmpWorldPos.z > 0 && tmpWorldPos.z < 1) {
+          next.push({
+            id: `match-${p.star.star_id}`,
+            label: `#${rank}`,
+            x: (tmpWorldPos.x * 0.5 + 0.5) * w,
+            y: (-tmpWorldPos.y * 0.5 + 0.5) * h,
+            visible: true,
+            kind: "match",
+          });
+        }
+      }
+
+      setProjectedLabels(next);
+    };
+
+    const tick = (now: number) => {
+      if (isHiddenOrPaused()) {
+        rafId = 0;
+        return;
+      }
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+      labelFrameCounter += 1;
+
+      syncLookAtAndVisuals(dt);
+
+      const lerpAlpha = reducedRef.current ? 1 : 0.1;
+      orbitCurrent.theta += (orbitGoalRef.current.theta - orbitCurrent.theta) * lerpAlpha;
+      orbitCurrent.phi += (orbitGoalRef.current.phi - orbitCurrent.phi) * lerpAlpha;
+      orbitCurrent.radius += (orbitGoalRef.current.radius - orbitCurrent.radius) * lerpAlpha;
+      lookAtCurrent.lerp(lookAtTarget, reducedRef.current ? 1 : 0.11);
+
+      const sinPhi = Math.sin(orbitCurrent.phi);
       camera.position.set(
-        lookAtCurrent.x +
-          orbitCurrent.radius * Math.sin(orbitCurrent.phi) * Math.cos(orbitCurrent.theta),
+        lookAtCurrent.x + orbitCurrent.radius * sinPhi * Math.sin(orbitCurrent.theta),
         lookAtCurrent.y + orbitCurrent.radius * Math.cos(orbitCurrent.phi),
-        lookAtCurrent.z +
-          orbitCurrent.radius * Math.sin(orbitCurrent.phi) * Math.sin(orbitCurrent.theta)
+        lookAtCurrent.z + orbitCurrent.radius * sinPhi * Math.cos(orbitCurrent.theta)
       );
       camera.lookAt(lookAtCurrent);
 
-      const activeHover = hoveredRef.current;
-      const activeFocus = focusedRef.current;
-      const querying = hasQueryRef.current;
-      const litMap = litRankRef.current;
-      const hasAnyLit = Object.keys(litMap).length > 0;
+      composer.render();
+      updateProjectedLabels();
 
-      let haloIdx = -1;
-      for (let i = 0; i < starCount; i++) {
-        const star = stars[i];
-        const rank = litMap[star.chunk_id];
-        const isLit = typeof rank === "number";
-        const isHovered = star.star_id === activeHover;
-        const isFocused = star.star_id === activeFocus;
+      rafId = window.requestAnimationFrame(tick);
+    };
 
-        let targetSize = 1.15;
-        let targetAlpha = 0.86;
-        if (querying) {
-          if (!hasAnyLit) {
-            // Nothing matched -> highlight nothing, calm dimmed galaxy
-            targetSize = 0.92;
-            targetAlpha = 0.45;
-          } else if (isLit) {
-            // Exact chunks used for the answer, scaled by retrieval rank (#1 brightest)
-            targetSize = Math.max(1.35, 2.35 - (rank - 1) * 0.15);
-            targetAlpha = 1.0;
-          } else {
-            targetSize = 0.62;
-            targetAlpha = 0.16;
-          }
-        }
-        if (isFocused) {
-          targetSize = Math.max(targetSize, 2.25);
-          targetAlpha = 1.0;
-          haloIdx = i;
-        }
-        if (isHovered) {
-          targetSize = Math.max(targetSize, 2.45);
-          targetAlpha = 1.0;
-          haloIdx = i;
-        }
+    const startLoop = () => {
+      if (isHiddenOrPaused() || rafId !== 0) return;
+      lastFrameTime = performance.now();
+      rafId = window.requestAnimationFrame(tick);
+    };
 
-        starSizes[i] = targetSize;
-        starAlphas[i] = targetAlpha;
+    const onVisibilityChange = () => {
+      if (document.hidden && rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (!isHiddenOrPaused()) {
+        startLoop();
       }
-      sizeAttr.needsUpdate = true;
-      alphaAttr.needsUpdate = true;
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
-      if (haloIdx >= 0) {
-        haloRing.position.copy(starVectors[haloIdx]);
-        haloRing.lookAt(camera.position);
-        ringMat.opacity = 0.85;
-      } else {
-        ringMat.opacity = 0;
-      }
-
-      renderer.render(scene, camera);
-
-      const stillMoving =
-        !reducedRef.current &&
-        (Math.abs(dTheta) > 0.0015 ||
-          Math.abs(dPhi) > 0.0015 ||
-          Math.abs(dRad) > 0.015 ||
-          distTarget > 0.015);
-
-      if (onProjectRef.current) {
-        const rect = canvasEl.getBoundingClientRect();
-        const coords: Record<string, ProjectedStarPoint> = {};
-        for (let i = 0; i < starVectors.length; i++) {
-          tmpProj.copy(starVectors[i]).project(camera);
-          const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
-          coords[stars[i].star_id] = {
-            x: rect.left + ((tmpProj.x + 1) * 0.5) * rect.width,
-            y: rect.top + ((-tmpProj.y + 1) * 0.5) * rect.height,
-            visible: inFront,
-          };
-        }
-        onProjectRef.current(coords);
-      }
-
-      if (stillMoving) {
-        scheduleRender();
-      }
-    }
-
-    scheduleRender();
+    // Render initial frame immediately (or start continuous loop)
+    syncLookAtAndVisuals(0);
+    composer.render();
+    updateProjectedLabels();
+    startLoop();
 
     return () => {
-      if (rafId !== 0) {
-        window.cancelAnimationFrame(rafId);
-      }
-      scheduleRenderRef.current = null;
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       resizeObserver.disconnect();
       canvasEl.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
@@ -686,90 +1041,76 @@ export function GalaxyCanvas({
       canvasEl.removeEventListener("wheel", onWheel);
       canvasEl.removeEventListener("touchmove", onTouchMove);
       canvasEl.removeEventListener("touchend", onTouchEnd);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
       for (const tex of textures) tex.dispose();
-      for (const item of disposables) item.dispose();
+      for (const d of disposables) d.dispose();
+      composer.dispose();
       renderer.dispose();
     };
-  }, [stars, webglError]);
+  }, [stars, solarAnchors, webglError]);
 
   if (webglError) {
     return (
       <div
-        role="status"
         data-testid="galaxy-webgl-fallback"
-        className="flex h-full flex-col overflow-y-auto p-6"
-        style={{ color: "var(--text-primary)" }}
+        className="flex h-full flex-col gap-3 overflow-y-auto bg-[#04060c] p-5 text-slate-100"
       >
-        <div className="mx-auto mb-4 w-full max-w-2xl rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-left">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle
-              className="mt-0.5 h-4 w-4 shrink-0 text-amber-500"
-              aria-hidden="true"
-            />
-            <div>
-              <h3 className="text-sm font-semibold">
-                3D WebGL view unavailable — showing text index
-              </h3>
-              <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
-                {webglError} Every chunk star remains browsable and clickable below.
-              </p>
-            </div>
+        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <div>
+            <p className="font-semibold">3D WebGL unavailable — showing text galaxy view</p>
+            <p className="mt-0.5 text-[11px] opacity-80">{webglError}</p>
           </div>
         </div>
-
-        <ul className="mx-auto w-full max-w-2xl space-y-2">
+        <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
           {stars.map((star) => {
+            const cleanHeading = getCleanHeadingPath(star.heading_path, star.page_number);
             const rank = litRankByChunkId[star.chunk_id];
-            const isLit = typeof rank === "number";
-            const cleanHeading = getCleanHeadingPath(
-              star.heading_path,
-              star.page_number
-            );
+            const isMatched = typeof rank === "number";
             return (
               <li
                 key={star.star_id}
-                className="rounded-2xl border p-3.5 text-xs transition"
+                className="flex flex-col justify-between rounded-2xl border p-3 text-xs transition"
                 style={{
-                  backgroundColor: "var(--bg-surface-solid)",
-                  borderColor: isLit ? "var(--accent)" : "var(--border-hairline)",
+                  borderColor: isMatched ? "#60a5fa" : "rgba(255,255,255,0.1)",
+                  backgroundColor: isMatched ? "rgba(59,130,246,0.14)" : "rgba(255,255,255,0.04)",
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-1.5 font-medium">
-                    <FileText
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{star.filename}</span>
-                    <span style={{ color: "var(--text-tertiary)" }}>
-                      ·{" "}
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-medium text-white">
+                      <FileText className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                      <span className="truncate">{star.filename}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] text-slate-400">
                       {typeof star.page_number === "number"
                         ? `Page ${star.page_number}`
                         : "page unavailable"}
-                      {cleanHeading ? ` · ${cleanHeading}` : ""}
                     </span>
-                  </span>
-                  {isLit && (
-                    <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                  </div>
+                  {cleanHeading && (
+                    <p className="mt-1 truncate text-[11px] text-sky-300">{cleanHeading}</p>
+                  )}
+                  <p className="mt-1.5 line-clamp-3 text-[11px] text-slate-300">
+                    {star.highlight}
+                  </p>
+                </div>
+                <div className="mt-2.5 flex items-center justify-between">
+                  {isMatched ? (
+                    <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-medium text-sky-300">
                       Match #{rank}
                     </span>
+                  ) : (
+                    <span className="text-[10px] text-slate-500">Orbiting planet</span>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => onSelectStar(star)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20"
+                  >
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    <span>Open source</span>
+                  </button>
                 </div>
-                <p
-                  className="mt-1.5 line-clamp-3 leading-relaxed"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {star.text}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onSelectStar(star)}
-                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
-                >
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                  <span>Open source</span>
-                </button>
               </li>
             );
           })}
@@ -779,15 +1120,67 @@ export function GalaxyCanvas({
   }
 
   return (
-    <div
-      ref={containerRef}
-      data-testid="galaxy-webgl-container"
-      className="h-full w-full select-none"
-      style={{
-        background:
-          "radial-gradient(ellipse at 50% 45%, #0c1428 0%, #050811 58%, #020308 100%)",
-      }}
-      aria-label="3D Idea Galaxy visualization"
-    />
+    <div className="relative h-full w-full overflow-hidden">
+      <div
+        ref={containerRef}
+        data-testid="galaxy-webgl-container"
+        aria-label="3D interactive spiral galaxy of document solar systems and chunk planets"
+        className="h-full w-full touch-none select-none"
+      />
+
+      {/* Projected 3D labels: Document Suns + Ranked Match Beacons */}
+      <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        {projectedLabels.map((lbl) => (
+          <div
+            key={lbl.id}
+            style={{
+              transform: `translate3d(${Math.round(lbl.x)}px, ${Math.round(lbl.y)}px, 0) translate(-50%, -100%)`,
+            }}
+            className="absolute left-0 top-0"
+          >
+            {lbl.kind === "sun" ? (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-black/75 px-2.5 py-1 text-[11px] font-medium text-amber-100 shadow-lg backdrop-blur-xs">
+                <Sun className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
+                <span className="max-w-[160px] truncate">{lbl.label}</span>
+                {lbl.sublabel && (
+                  <span className="text-[10px] text-amber-200/70">· {lbl.sublabel}</span>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-full border border-amber-200/60 bg-amber-400/90 px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-950 shadow-md">
+                {lbl.label}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Texture attribution (CC BY 4.0) */}
+      <div className="absolute bottom-3 left-3 z-20 flex flex-col items-start gap-1">
+        {showCredits && (
+          <div className="max-w-xs rounded-xl border border-white/15 bg-black/85 p-2.5 text-[11px] text-zinc-300 shadow-xl backdrop-blur-md">
+            <p className="font-medium text-white">Planetary &amp; Solar Textures</p>
+            <p className="mt-0.5">
+              {TEXTURE_CREDITS.attribution} ·{" "}
+              <a
+                href={TEXTURE_CREDITS.licenseUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-amber-300 underline"
+              >
+                {TEXTURE_CREDITS.license}
+              </a>
+            </p>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setShowCredits((s) => !s)}
+          className="rounded-full border border-white/12 bg-black/60 px-2.5 py-1 text-[10px] text-zinc-400 backdrop-blur-xs transition hover:border-white/25 hover:text-zinc-200"
+        >
+          Textures: Solar System Scope / NASA (CC BY 4.0)
+        </button>
+      </div>
+    </div>
   );
 }

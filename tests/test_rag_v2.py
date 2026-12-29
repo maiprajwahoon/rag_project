@@ -1,4 +1,4 @@
-"""Tests for RAG v2 upgrades: Vision OCR, deduplication, groundedness, exhaustive mode, and ACL isolation."""
+"""Tests for RAG v2 upgrades: Vision OCR, deduplication, groundedness, hybrid mode, and ACL isolation."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from qdrant_client import QdrantClient
 
 from rag_project import config as config_module
 from rag_project.api import app
-from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
 from rag_project.generation.generator import UPLOADS_REFUSAL_TEXT, Generator
 from rag_project.generation.prompts import load_prompt
 from rag_project.generation.verifier import compute_groundedness
@@ -57,26 +56,8 @@ class _DummyEmbedder:
         return [1.0, 0.0, 0.0, 0.0]
 
 
-class _FakeExhaustiveLLM:
-    def __init__(self) -> None:
-        self.map_calls = 0
-        self.reduce_calls = 0
-
+class _FakeGroundedLLM:
     def complete(self, system: str, user: str) -> str:
-        if "list any matching items" in user.lower() or "reply with exactly none" in system.lower():
-            self.map_calls += 1
-            context_part = user.split("\n\nQuestion:", 1)[0]
-            # Return any chunk ids in this batch whose text contains "alpha-target"
-            matched: list[str] = []
-            for block in context_part.split("\n\n---\n\n"):
-                if "alpha-target" in block.lower():
-                    start = block.find("[")
-                    end = block.find("]", start + 1)
-                    if start != -1 and end != -1:
-                        matched.append(f"[{block[start + 1 : end]}]")
-            return ", ".join(matched) if matched else "NONE"
-
-        self.reduce_calls += 1
         cids: list[str] = []
         for line in user.splitlines():
             if line.startswith("[") and "]" in line:
@@ -84,8 +65,8 @@ class _FakeExhaustiveLLM:
         return json.dumps(
             {
                 "refused": False,
-                "answer": "Found alpha-target entries across multiple sections.",
-                "citations": cids,
+                "answer": "Section 0 contains alpha-target item number 0 and section 14 contains item 14.",
+                "citations": cids[:2],
             }
         )
 
@@ -125,7 +106,7 @@ def test_content_hash_deduplication_and_replace_on_reupload(
     config_module.get_settings.cache_clear()
 
     store = _make_memory_qdrant_store("dedup_test")
-    llm = _FakeExhaustiveLLM()
+    llm = _FakeGroundedLLM()
     gen = Generator(
         llm, prompt=load_prompt("uploads_v2"), refusal_text=UPLOADS_REFUSAL_TEXT
     )
@@ -237,54 +218,44 @@ def test_adversarial_prompt_injection_and_tenant_isolation() -> None:
     assert result.refusal_reason == "invalid_output"
 
 
-def test_exhaustive_map_reduce_and_groundedness_scoring() -> None:
-    """Exhaustive scan finds matches across >10 chunks and computes groundedness."""
-    assert is_exhaustive_query("Find every question about alpha")
-    assert not is_exhaustive_query("What is question 2?")
-
-    chunks = [
+def test_groundedness_scoring_distinguishes_supported_and_ungrounded() -> None:
+    """Groundedness scorer awards high scores to supported claims and low scores to fabricated claims."""
+    cited = [
         Chunk(
-            chunk_id=f"d1::{i:04d}",
+            chunk_id="d1::0000",
             source_path="long.pdf",
             title="Long PDF",
-            heading_path=f"Page {i + 1}",
-            chunk_index=i,
-            text=(
-                f"Section {i}: alpha-target item number {i}."
-                if i in (0, 14)
-                else f"Section {i}: unrelated filler paragraph about weather."
-            ),
-            token_count=12,
+            heading_path="Page 1",
+            chunk_index=0,
+            text="Section 0: alpha-target item number 0.",
+            token_count=10,
             doc_id="d1",
-        )
-        for i in range(16)
+        ),
+        Chunk(
+            chunk_id="d1::0014",
+            source_path="long.pdf",
+            title="Long PDF",
+            heading_path="Page 15",
+            chunk_index=14,
+            text="Section 14: alpha-target item number 14.",
+            token_count=10,
+            doc_id="d1",
+        ),
     ]
-
-    llm = _FakeExhaustiveLLM()
-    gen = Generator(llm, prompt=load_prompt("uploads_v2"))
-    result = exhaustive_answer("Find every alpha-target item", chunks, llm, gen)
-
-    assert not result.refused
-    assert result.search_mode == "exhaustive"
-    assert llm.map_calls == 2  # 16 chunks / batch_size 8 = 2 batches
-    assert llm.reduce_calls == 1
-    assert {c.chunk_id for c in result.citations} == {"d1::0000", "d1::0014"}
-
-    # Groundedness check: grounded answer scores high, ungrounded answer scores low
     high_report = compute_groundedness(
         "Section 0 contains alpha-target item number 0 and section 14 contains item 14.",
-        result.citations,
+        cited,
     )
     low_report = compute_groundedness(
         "Quantum entanglement drives photosynthesis inside volcanic craters.",
-        result.citations,
+        cited,
     )
     assert high_report.score > low_report.score
     assert high_report.score >= 0.7
 
 
-def test_chat_endpoint_returns_groundedness_and_exhaustive_mode() -> None:
-    """POST /chat exposes groundedness_score, citation score, and exhaustive search_mode."""
+def test_chat_endpoint_returns_groundedness_and_hybrid_mode() -> None:
+    """POST /chat exposes groundedness_score, citation score, and hybrid search_mode."""
     store = _make_memory_qdrant_store("chat_v2_test")
     chunks = [
         Chunk(
@@ -309,7 +280,7 @@ def test_chat_endpoint_returns_groundedness_and_exhaustive_mode() -> None:
         extra_payload={"session_id": "11111111-1111-4111-8111-111111111111", "doc_id": "bigdoc", "filename": "manual.txt", "uploaded_at": "2026-01-01"},
     )
 
-    llm = _FakeExhaustiveLLM()
+    llm = _FakeGroundedLLM()
     gen = Generator(llm, prompt=load_prompt("uploads_v2"))
     runtime = UserDocsRuntime(
         embedder=_DummyEmbedder(),
@@ -324,11 +295,11 @@ def test_chat_endpoint_returns_groundedness_and_exhaustive_mode() -> None:
     resp = client.post(
         "/chat",
         headers={"X-Session-Id": "11111111-1111-4111-8111-111111111111"},
-        json={"question": "Find every alpha-target detail", "mode": "auto"},
+        json={"question": "Find alpha-target details"},
     )
     assert resp.status_code == 200
     body: dict[str, Any] = resp.json()
-    assert body["search_mode"] == "exhaustive"
+    assert body["search_mode"] == "hybrid"
     assert isinstance(body["groundedness_score"], float)
-    assert len(body["citations"]) == 2
+    assert len(body["citations"]) >= 1
     assert isinstance(body["citations"][0]["score"], float)

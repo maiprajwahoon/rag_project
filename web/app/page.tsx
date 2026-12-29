@@ -57,8 +57,6 @@ export default function HomePage() {
   } = useConversations();
 
   const {
-    searchMode,
-    setSearchMode,
     isSending,
     thinkingPhase,
     isColdStart,
@@ -200,8 +198,6 @@ export default function HomePage() {
                   documentsKey={documentsKey}
                   selectedDocIds={selectedDocIds}
                   activeConversation={activeConversation}
-                  searchMode={searchMode}
-                  onChangeSearchMode={setSearchMode}
                   isSending={isSending}
                   thinkingPhase={thinkingPhase}
                   isColdStart={isColdStart}

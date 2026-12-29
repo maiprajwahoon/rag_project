@@ -17,7 +17,7 @@ import "react-pdf/dist/Page/TextLayer.css";
 
 import { findNormalizedMatch } from "@/lib/highlightMatcher";
 
-pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+pdfjs.GlobalWorkerOptions.workerSrc = `/pdf.worker.min.mjs?v=${pdfjs.version}`;
 
 interface PdfSourceViewerProps {
   pdfBytes: Uint8Array;

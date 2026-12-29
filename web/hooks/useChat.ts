@@ -2,13 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, mapHttpError, sendChat, streamChat } from "@/lib/api";
+import { ApiError, mapHttpError, streamChat } from "@/lib/api";
 import { COLD_START_NOTICE_MS, MAX_HISTORY_MESSAGES } from "@/lib/constants";
 import type {
   ChatUiError,
   Conversation,
   HistoryMessage,
-  SearchMode,
   StoredMessage,
   Workspace,
 } from "@/lib/types";
@@ -63,7 +62,6 @@ export function useChat({
   appendMessage,
   updateMessage,
 }: UseChatOptions) {
-  const [searchMode, setSearchMode] = useState<SearchMode>("auto");
   const [isSending, setIsSending] = useState(false);
   const [thinkingPhase, setThinkingPhase] = useState<ThinkingPhase>(null);
   const [isColdStart, setIsColdStart] = useState(false);
@@ -178,60 +176,8 @@ export function useChat({
         workspace: "uploads" as const,
         doc_ids: selectedDocIds.length > 0 ? selectedDocIds : undefined,
         history: recentHistory,
-        mode: searchMode,
         allow_general: false,
       };
-
-      // Exhaustive Deep scan uses multi-batch map-reduce; standard/auto streams over SSE.
-      const useExhaustive = searchMode === "exhaustive";
-      if (useExhaustive) {
-        try {
-          const response = await sendChat(sessionId, payload, {
-            signal: controller.signal,
-          });
-          const assistantId = makeMessageId();
-          setAnimatedMessageId(assistantId);
-          appendMessage(convId, {
-            id: assistantId,
-            role: "assistant",
-            content: response.answer,
-            citations: response.citations,
-            refused: response.refused,
-            refusalReason: response.refusal_reason,
-            retrievalScores: response.retrieval_scores,
-            groundednessScore: response.groundedness_score,
-            searchMode: response.search_mode,
-            createdAt: new Date().toISOString(),
-          });
-          setLastRetryQuestion(null);
-        } catch (err) {
-          if (err instanceof DOMException && err.name === "AbortError") {
-            return;
-          }
-          const uiError: ChatUiError =
-            err instanceof ApiError
-              ? err.toChatUiError()
-              : {
-                kind: "network",
-                message: "Unable to reach the server. Please retry.",
-                retryable: true,
-              };
-          if (uiError.kind === "network") setIsColdStart(true);
-          appendMessage(convId, {
-            id: makeMessageId(),
-            role: "assistant",
-            content: "",
-            error: uiError,
-            createdAt: new Date().toISOString(),
-          });
-        } finally {
-          clearTimers();
-          abortRef.current = null;
-          setIsSending(false);
-          setThinkingPhase(null);
-        }
-        return;
-      }
 
       const assistantId = makeMessageId();
       activeStreamMsgRef.current = { convId, msgId: assistantId };
@@ -375,7 +321,6 @@ export function useChat({
       activeConversation,
       isSending,
       selectedDocIds,
-      searchMode,
       appendMessage,
       updateMessage,
       clearTimers,
@@ -389,8 +334,6 @@ export function useChat({
   }, [lastRetryQuestion, isSending, sendQuestion]);
 
   return {
-    searchMode,
-    setSearchMode,
     isSending,
     thinkingPhase,
     isColdStart,

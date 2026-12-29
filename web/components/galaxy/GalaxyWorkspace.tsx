@@ -11,6 +11,7 @@ import {
   Search,
   Sparkles,
   Square,
+  Sun,
   Upload,
   X,
 } from "lucide-react";
@@ -25,7 +26,6 @@ import type {
   Conversation,
   GalaxyResponse,
   GalaxyStar,
-  SearchMode,
 } from "@/lib/types";
 
 import { MessageBubble } from "../MessageBubble";
@@ -37,8 +37,6 @@ interface GalaxyWorkspaceProps {
   documentsKey?: string;
   selectedDocIds: string[];
   activeConversation: Conversation | null;
-  searchMode?: SearchMode;
-  onChangeSearchMode?: (mode: SearchMode) => void;
   isSending?: boolean;
   thinkingPhase?: ThinkingPhase;
   isColdStart?: boolean;
@@ -78,8 +76,6 @@ export function GalaxyWorkspace({
   documentsKey = "",
   selectedDocIds,
   activeConversation,
-  searchMode = "auto",
-  onChangeSearchMode,
   isSending = false,
   thinkingPhase = null,
   isColdStart = false,
@@ -100,6 +96,7 @@ export function GalaxyWorkspace({
   const [filterDocId, setFilterDocId] = useState<string>("");
   const [hoveredStarId, setHoveredStarId] = useState<string | null>(null);
   const [manualFocusedStarId, setManualFocusedStarId] = useState<string | null>(null);
+  const [focusedDocId, setFocusedDocId] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
 
   const effectiveDocIds = useMemo(() => {
@@ -237,6 +234,7 @@ export function GalaxyWorkspace({
   const handleClearRetrieval = () => {
     setQueryInput("");
     setManualFocusedStarId(null);
+    setFocusedDocId(null);
     setHoveredStarId(null);
     setResetSignal((n) => n + 1);
     onClearAnswer?.();
@@ -291,9 +289,7 @@ export function GalaxyWorkspace({
   const thinkingLabel =
     thinkingPhase === "writing"
       ? "Writing grounded answer..."
-      : searchMode === "exhaustive"
-        ? "Deep scanning all chunks..."
-        : "Searching your documents...";
+      : "Searching your documents...";
 
   return (
     <section
@@ -323,7 +319,8 @@ export function GalaxyWorkspace({
             </h1>
             {activeData && (
               <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                {activeData.total_stars} chunk stars · {activeData.documents.length} doc
+                {activeData.total_stars} planet{activeData.total_stars === 1 ? "" : "s"} ·{" "}
+                {activeData.documents.length} solar system
                 {activeData.documents.length === 1 ? "" : "s"}
               </p>
             )}
@@ -365,45 +362,6 @@ export function GalaxyWorkspace({
               </button>
             )}
           </div>
-
-          {onChangeSearchMode && (
-            <div
-              role="group"
-              aria-label="Retrieval depth"
-              className="hidden items-center gap-0.5 rounded-xl border p-0.5 text-[11px] sm:inline-flex"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-hairline)",
-              }}
-            >
-              {(
-                [
-                  { id: "auto", label: "Auto" },
-                  { id: "standard", label: "Fast" },
-                  { id: "exhaustive", label: "Deep" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onChangeSearchMode(opt.id)}
-                  aria-pressed={searchMode === opt.id}
-                  className="rounded-lg px-2 py-1 font-medium transition"
-                  style={
-                    searchMode === opt.id
-                      ? {
-                        backgroundColor: "var(--bg-surface-solid)",
-                        color: "var(--text-primary)",
-                        boxShadow: "var(--shadow-sm)",
-                      }
-                      : { color: "var(--text-tertiary)" }
-                  }
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
 
           {isSending && onStopStreaming ? (
             <button
@@ -450,6 +408,7 @@ export function GalaxyWorkspace({
             type="button"
             onClick={() => {
               setManualFocusedStarId(null);
+              setFocusedDocId(null);
               setHoveredStarId(null);
               setResetSignal((n) => n + 1);
             }}
@@ -468,56 +427,26 @@ export function GalaxyWorkspace({
       {/* Main split: 3D deep-space galaxy + right cited answer & ranked sources side panel */}
       <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
         <div
-          className="relative min-h-[340px] flex-1 overflow-hidden"
-          style={{
-            background: "transparent",
-          }}
+          className="relative min-h-[340px] flex-1 overflow-hidden bg-[#020308]"
         >
-          {!hasDocuments ? (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-slate-100">
-              <div className="max-w-md rounded-3xl border border-white/12 bg-black/55 px-7 py-7 shadow-2xl backdrop-blur-md">
-                <Compass
-                  className="mx-auto mb-3 h-8 w-8 text-amber-300"
-                  aria-hidden="true"
-                />
-                <h2 className="text-base font-semibold text-white">
-                  Upload a document to launch your Idea Galaxy
-                </h2>
-                <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
-                  Every chunk becomes one luminous star at its real embedding
-                  position. Ask any question to light up exact source chunks and
-                  open their highlighted PDF pages in one click.
-                </p>
-                <button
-                  type="button"
-                  onClick={onOpenMobileSidebar}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/20 lg:hidden"
-                >
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Upload document</span>
-                </button>
-              </div>
-            </div>
-          ) : loading && !activeData ? (
-            <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-300">
-              <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-              <span>Projecting chunk embeddings into 3D space...</span>
-            </div>
-          ) : error ? (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-xs text-rose-400">
-              <p>{error}</p>
-            </div>
-          ) : activeData ? (
+          {/* Spiral Galaxy canvas visible immediately on load, even before documents are uploaded */}
+          {!error && (
             <GalaxyCanvas
-              stars={activeData.stars}
+              stars={activeData?.stars ?? []}
+              galaxies={activeData?.galaxies ?? []}
               hasQuery={hasActiveRetrieval}
               litRankByChunkId={litRankByChunkId}
               focusedStarId={focusedStarId}
+              focusedDocId={focusedDocId}
               hoveredStarId={hoveredStarId}
               resetSignal={resetSignal}
               reducedMotion={reduced}
               paused={paused}
               onHoverStar={setHoveredStarId}
+              onSelectSun={(docId) => {
+                setManualFocusedStarId(null);
+                setFocusedDocId(docId);
+              }}
               onSelectStar={(star) => {
                 setManualFocusedStarId(star.star_id);
                 onSelectCitation(
@@ -529,23 +458,71 @@ export function GalaxyWorkspace({
                 );
               }}
             />
-          ) : null}
+          )}
 
-          {/* Topic cluster legend */}
-          {activeData && activeData.clusters.length > 0 && (
-            <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[70%] flex-wrap gap-1.5">
-              {activeData.clusters.map((cluster) => (
-                <span
-                  key={cluster.cluster_id}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#070b16]/80 px-2.5 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-xs"
+          {!hasDocuments && !error && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-12 z-20 flex justify-center px-4">
+              <div className="pointer-events-auto max-w-md rounded-2xl border border-white/15 bg-black/70 px-5 py-3.5 text-center shadow-2xl backdrop-blur-md">
+                <div className="flex items-center justify-center gap-2 text-xs font-semibold text-white">
+                  <Compass className="h-4 w-4 text-amber-300" aria-hidden="true" />
+                  <span>Upload documents to spawn Solar Systems &amp; orbiting planets</span>
+                </div>
+                <p className="mt-1 text-[11px] text-zinc-300">
+                  Each file becomes a glowing sun; each chunk becomes a lit planet you can ask, fly to, and open.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenMobileSidebar}
+                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/20 lg:hidden"
                 >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: cluster.color }}
-                  />
-                  <span>{cluster.label}</span>
-                </span>
-              ))}
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Upload document</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {hasDocuments && loading && !activeData && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/70 px-4 py-2 text-xs text-slate-200 backdrop-blur-md">
+                <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+                <span>Spawning document solar systems...</span>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-xs text-rose-400">
+              <p>{error}</p>
+            </div>
+          )}
+
+          {/* Document Solar Systems navigation bar (replaces raw word-cluster labels) */}
+          {activeData?.galaxies && activeData.galaxies.length > 0 && (
+            <div className="absolute left-3 top-3 z-20 flex max-w-[72%] flex-wrap gap-1.5">
+              {activeData.galaxies.map((gal) => {
+                const isDocFocused = focusedDocId === gal.doc_id && !focusedStarId;
+                return (
+                  <button
+                    key={gal.doc_id}
+                    type="button"
+                    onClick={() => {
+                      setManualFocusedStarId(null);
+                      setFocusedDocId(gal.doc_id);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium backdrop-blur-xs transition"
+                    style={{
+                      borderColor: isDocFocused ? "#fbbf24" : "rgba(255,255,255,0.14)",
+                      backgroundColor: isDocFocused ? "rgba(251,191,36,0.16)" : "rgba(7,11,22,0.82)",
+                      color: isDocFocused ? "#fef3c7" : "#e2e8f0",
+                    }}
+                  >
+                    <Sun className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
+                    <span className="max-w-[160px] truncate">{gal.filename}</span>
+                    <span className="text-[10px] opacity-65">{gal.chunk_count}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -712,8 +689,8 @@ export function GalaxyWorkspace({
                           </p>
                         </button>
                         <div className="mt-2 flex items-center justify-between">
-                          <span className="text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                            {star.cluster_label}
+                          <span className="font-mono text-[10px]" style={{ color: "var(--text-tertiary)" }}>
+                            Chunk #{star.chunk_id.split("::")[1] ?? String(idx + 1).padStart(4, "0")}
                           </span>
                           <button
                             type="button"

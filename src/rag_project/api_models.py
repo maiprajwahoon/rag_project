@@ -201,7 +201,6 @@ class ChatRequest(BaseModel):
     workspace: Literal["uploads"] = "uploads"
     doc_ids: list[str] | None = None
     history: list[ChatMessage] = Field(default_factory=list, max_length=6)
-    mode: Literal["auto", "standard", "exhaustive"] = "auto"
     allow_general: bool = False
 
 

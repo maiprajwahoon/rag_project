@@ -542,14 +542,6 @@ export const MessageBubble = memo(function MessageBubble({
                     </span>
                   </motion.button>
                 )}
-                {message.searchMode === "exhaustive" && (
-                  <span
-                    className="rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]"
-                    style={{ backgroundColor: "var(--accent-soft)" }}
-                  >
-                    Deep scan
-                  </span>
-                )}
                 <motion.button
                   type="button"
                   whileTap={reduced ? undefined : PRESS_TAP}

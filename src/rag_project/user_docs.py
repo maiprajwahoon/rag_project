@@ -55,7 +55,6 @@ from rag_project.cache import (
 from rag_project.config import get_settings
 from rag_project.file_store import SessionFileStore
 from rag_project.galaxy import build_idea_galaxy
-from rag_project.generation.exhaustive import exhaustive_answer, is_exhaustive_query
 from rag_project.generation.generator import (
     UPLOADS_REFUSAL_TEXT,
     Generator,
@@ -1372,7 +1371,7 @@ def chat(
                     doc_ids=request.doc_ids,
                     model=model_id,
                     prompt_version=prompt_ver,
-                    mode=request.mode,
+                    mode="standard",
                     settings_fingerprint=settings_cache_fingerprint(settings),
                 )
                 if not request.history
@@ -1417,60 +1416,20 @@ def chat(
                     search_mode="general",
                 )
             else:
-                use_exhaustive = request.mode == "exhaustive" or (
-                    request.mode == "auto" and is_exhaustive_query(standalone_question)
+                searcher = _build_uploads_searcher(
+                    runtime,
+                    session_id=session_id,
+                    doc_ids=request.doc_ids,
+                    question=standalone_question,
                 )
-                session_chunks_fn = getattr(
-                    runtime.user_store, "session_chunks", None
+                service = RagService(
+                    query_embedder,
+                    searcher,
+                    runtime.uploads_generator,
+                    k=_UPLOADS_TOP_K,
                 )
-                if use_exhaustive and callable(session_chunks_fn):
-                    all_chunks: list[Chunk] = session_chunks_fn(
-                        session_id, request.doc_ids
-                    )
-                    if len(all_chunks) > _UPLOADS_TOP_K:
-                        with timed_stage("generate", {"exhaustive": len(all_chunks)}):
-                            t_ex = time.perf_counter()
-                            result = exhaustive_answer(
-                                standalone_question,
-                                all_chunks,
-                                _fast_llm(runtime),
-                                runtime.uploads_generator,
-                            )
-                            record_stage_metric(
-                                "ttft", (time.perf_counter() - t_ex) * 1000.0
-                            )
-                    else:
-                        searcher: ChunkSearcher = _build_uploads_searcher(
-                            runtime,
-                            session_id=session_id,
-                            doc_ids=request.doc_ids,
-                            question=standalone_question,
-                        )
-                        service = RagService(
-                            query_embedder,
-                            searcher,
-                            runtime.uploads_generator,
-                            k=_UPLOADS_TOP_K,
-                        )
-                        result = service.ask(standalone_question)
-                        result.search_mode = (
-                            "exhaustive" if request.mode == "exhaustive" else "hybrid"
-                        )
-                else:
-                    searcher = _build_uploads_searcher(
-                        runtime,
-                        session_id=session_id,
-                        doc_ids=request.doc_ids,
-                        question=standalone_question,
-                    )
-                    service = RagService(
-                        query_embedder,
-                        searcher,
-                        runtime.uploads_generator,
-                        k=_UPLOADS_TOP_K,
-                    )
-                    result = service.ask(standalone_question)
-                    result.search_mode = "hybrid"
+                result = service.ask(standalone_question)
+                result.search_mode = "hybrid"
 
                 if result.refused and request.allow_general:
                     hist_prefix = (

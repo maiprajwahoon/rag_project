@@ -1,6 +1,5 @@
 export type Workspace = "uploads";
 export type SidebarWorkspace = "galaxy";
-export type SearchMode = "auto" | "standard" | "exhaustive";
 export type ThemePreference = "system" | "light" | "dark";
 
 export type DocumentIndexingStatus = "processing" | "ready" | "failed";
@@ -143,7 +142,6 @@ export interface ChatRequestPayload {
   workspace: Workspace;
   doc_ids?: string[];
   history?: HistoryMessage[];
-  mode?: SearchMode;
   allow_general?: boolean;
 }
 
