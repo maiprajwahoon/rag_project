@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { AlertTriangle, MessageSquare } from "lucide-react";
+import { AlertTriangle, ExternalLink, FileText } from "lucide-react";
 
-import type { GalaxyGroup, GalaxyStar } from "@/lib/types";
+import { getCleanHeadingPath } from "@/lib/citationLabel";
+import type { GalaxyStar } from "@/lib/types";
 
 export interface ProjectedStarPoint {
   x: number;
@@ -14,19 +15,17 @@ export interface ProjectedStarPoint {
 
 interface GalaxyCanvasProps {
   stars: GalaxyStar[];
-  galaxies?: GalaxyGroup[];
   hasQuery: boolean;
+  /** Chunk IDs that actually supported the answer (sorted or mapped by retrieval rank). */
+  litRankByChunkId?: Record<string, number>;
   focusedStarId: string | null;
-  focusedDocId?: string | null;
   hoveredStarId: string | null;
   resetSignal: number;
   reducedMotion: boolean;
   paused?: boolean;
   onHoverStar: (starId: string | null) => void;
   onSelectStar: (star: GalaxyStar) => void;
-  onFallbackToChat: () => void;
   onProjectedCoords?: (coords: Record<string, ProjectedStarPoint>) => void;
-  onProjectedGalaxies?: (coords: Record<string, ProjectedStarPoint>) => void;
 }
 
 function canUseWebGL(): boolean {
@@ -43,21 +42,62 @@ function canUseWebGL(): boolean {
   }
 }
 
+/** Deterministic PRNG so decorative background galaxy is reproducible without jitter. */
+function mulberry32(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6d2b79f5;
+    let x = Math.imul(t ^ (t >>> 15), 1 | t);
+    x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createSoftGlowTexture(
+  innerColor: string,
+  midColor: string,
+  size = 128
+): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0.0, innerColor);
+  grad.addColorStop(0.28, midColor);
+  grad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const DECORATIVE_STAR_COLORS = [
+  new THREE.Color("#8fb5ff"),
+  new THREE.Color("#cbd9ff"),
+  new THREE.Color("#f5f3ff"),
+  new THREE.Color("#ffe9cf"),
+  new THREE.Color("#ffd09b"),
+];
+
 export function GalaxyCanvas({
   stars,
-  galaxies = [],
   hasQuery,
+  litRankByChunkId = {},
   focusedStarId,
-  focusedDocId = null,
   hoveredStarId,
   resetSignal,
   reducedMotion,
   paused = false,
   onHoverStar,
   onSelectStar,
-  onFallbackToChat,
   onProjectedCoords,
-  onProjectedGalaxies,
 }: GalaxyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(() =>
@@ -66,54 +106,39 @@ export function GalaxyCanvas({
 
   const hoveredRef = useRef<string | null>(hoveredStarId);
   const focusedRef = useRef<string | null>(focusedStarId);
-  const focusedDocRef = useRef<string | null>(focusedDocId);
   const hasQueryRef = useRef<boolean>(hasQuery);
+  const litRankRef = useRef<Record<string, number>>(litRankByChunkId);
   const reducedRef = useRef<boolean>(reducedMotion);
   const pausedRef = useRef<boolean>(paused);
   const onHoverRef = useRef(onHoverStar);
   const onSelectRef = useRef(onSelectStar);
   const onProjectRef = useRef(onProjectedCoords);
-  const onProjectGalaxiesRef = useRef(onProjectedGalaxies);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
 
-  const overviewRadius = useMemo(() => {
-    if (galaxies.length <= 1) return 26;
-    return Math.min(48, 22 + galaxies.length * 4);
-  }, [galaxies.length]);
-
   const targetPoint = useMemo(() => {
-    if (focusedStarId) {
-      const match = stars.find((s) => s.star_id === focusedStarId);
-      if (match) return new THREE.Vector3(match.x, match.y, match.z);
-    }
-    if (focusedDocId) {
-      const galaxy = galaxies.find((g) => g.doc_id === focusedDocId);
-      if (galaxy) {
-        return new THREE.Vector3(galaxy.center_x, galaxy.center_y, galaxy.center_z);
-      }
-    }
-    return new THREE.Vector3(0, 0, 0);
-  }, [stars, galaxies, focusedStarId, focusedDocId]);
+    if (!focusedStarId) return new THREE.Vector3(0, 0, 0);
+    const match = stars.find((s) => s.star_id === focusedStarId);
+    return match ? new THREE.Vector3(match.x, match.y, match.z) : new THREE.Vector3(0, 0, 0);
+  }, [stars, focusedStarId]);
 
   const targetVecRef = useRef<THREE.Vector3>(targetPoint);
 
   const orbitGoalRef = useRef<{ theta: number; phi: number; radius: number }>({
-    theta: 0.6,
-    phi: 1.15,
-    radius: overviewRadius,
+    theta: 0.65,
+    phi: 1.12,
+    radius: 25,
   });
 
   useEffect(() => {
     hoveredRef.current = hoveredStarId;
     focusedRef.current = focusedStarId;
-    focusedDocRef.current = focusedDocId;
     hasQueryRef.current = hasQuery;
+    litRankRef.current = litRankByChunkId;
     reducedRef.current = reducedMotion;
     pausedRef.current = paused;
     onHoverRef.current = onHoverStar;
     onSelectRef.current = onSelectStar;
     onProjectRef.current = onProjectedCoords;
-    onProjectGalaxiesRef.current = onProjectedGalaxies;
     targetVecRef.current = targetPoint;
     if (!paused) {
       scheduleRenderRef.current?.();
@@ -121,14 +146,13 @@ export function GalaxyCanvas({
   }, [
     hoveredStarId,
     focusedStarId,
-    focusedDocId,
     hasQuery,
+    litRankByChunkId,
     reducedMotion,
     paused,
     onHoverStar,
     onSelectStar,
     onProjectedCoords,
-    onProjectedGalaxies,
     targetPoint,
   ]);
 
@@ -136,27 +160,18 @@ export function GalaxyCanvas({
     if (focusedStarId) {
       orbitGoalRef.current = {
         ...orbitGoalRef.current,
-        radius: 13.5,
+        radius: 12.5,
       };
       scheduleRenderRef.current?.();
-    } else if (focusedDocId) {
-      const galaxy = galaxies.find((g) => g.doc_id === focusedDocId);
-      if (galaxy) {
-        orbitGoalRef.current = {
-          ...orbitGoalRef.current,
-          radius: Math.max(12, galaxy.radius * 2.35),
-        };
-        scheduleRenderRef.current?.();
-      }
     }
-  }, [focusedStarId, focusedDocId, galaxies]);
+  }, [focusedStarId]);
 
   useEffect(() => {
     if (resetSignal > 0) {
-      orbitGoalRef.current = { theta: 0.6, phi: 1.15, radius: overviewRadius };
+      orbitGoalRef.current = { theta: 0.65, phi: 1.12, radius: 25 };
       scheduleRenderRef.current?.();
     }
-  }, [resetSignal, overviewRadius]);
+  }, [resetSignal]);
 
   useEffect(() => {
     if (webglError) return;
@@ -165,7 +180,11 @@ export function GalaxyCanvas({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: "default",
+      });
     } catch {
       queueMicrotask(() =>
         setWebglError("Unable to initialize 3D WebGL renderer.")
@@ -175,143 +194,223 @@ export function GalaxyCanvas({
 
     const width = Math.max(container.clientWidth, 300);
     const height = Math.max(container.clientHeight, 300);
-    // Cap pixel ratio at 1.5 for smooth compositing on Retina/high-DPI screens
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    renderer.setPixelRatio(dpr);
     renderer.setSize(width, height);
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(52, width / height, 0.1, 200);
-    const starGroup = new THREE.Group();
-    scene.add(starGroup);
+    const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 240);
 
-    const dustGeom = new THREE.BufferGeometry();
-    const dustPositions = new Float32Array(220 * 3);
-    for (let i = 0; i < 220; i++) {
-      dustPositions[i * 3] = Math.sin(i * 12.9898) * 38;
-      dustPositions[i * 3 + 1] = Math.cos(i * 78.233) * 32;
-      dustPositions[i * 3 + 2] = Math.sin(i * 41.17) * 38;
-    }
-    dustGeom.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
-    const dustMat = new THREE.PointsMaterial({
-      size: 0.12,
-      color: 0x94a3b8,
-      transparent: true,
-      opacity: 0.3,
-    });
-    const dustPoints = new THREE.Points(dustGeom, dustMat);
-    scene.add(dustPoints);
+    // 1. Decorative deep-space background layer (NOT clickable, strictly dimmer than data stars)
+    const decorGroup = new THREE.Group();
+    scene.add(decorGroup);
 
-    const sphereGeom = new THREE.SphereGeometry(0.28, 16, 16);
-    const meshes: THREE.Mesh[] = [];
-    const starByUuid = new Map<string, GalaxyStar>();
-    const meshMaterials: THREE.MeshBasicMaterial[] = [];
+    const textures: THREE.CanvasTexture[] = [];
+    const disposables: Array<{ dispose: () => void }> = [];
 
-    for (const star of stars) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(star.color),
+    const coreTex = createSoftGlowTexture(
+      "rgba(255, 240, 212, 0.9)",
+      "rgba(126, 162, 224, 0.25)",
+      256
+    );
+    if (coreTex) {
+      textures.push(coreTex);
+      const coreMat = new THREE.SpriteMaterial({
+        map: coreTex,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.22,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
       });
-      const mesh = new THREE.Mesh(sphereGeom, mat);
-      mesh.position.set(star.x, star.y, star.z);
-      mesh.userData = { starId: star.star_id };
-      starGroup.add(mesh);
-      meshes.push(mesh);
-      meshMaterials.push(mat);
-      starByUuid.set(mesh.uuid, star);
+      disposables.push(coreMat);
+      const coreSprite = new THREE.Sprite(coreMat);
+      coreSprite.scale.set(18, 13, 1);
+      decorGroup.add(coreSprite);
     }
 
-    // Build intra-document constellation filaments so each document reads as its own star cluster.
-    const starsByDoc = new Map<string, GalaxyStar[]>();
-    for (const star of stars) {
-      const bucket = starsByDoc.get(star.doc_id);
-      if (bucket) {
-        bucket.push(star);
+    const nebulaSpecs = [
+      { pos: [-7.5, -1.2, -5.0], scale: [19, 13], inner: "rgba(96, 132, 215, 0.36)", opacity: 0.1 },
+      { pos: [8.0, 1.4, -4.5], scale: [17, 12], inner: "rgba(155, 118, 198, 0.3)", opacity: 0.085 },
+      { pos: [2.5, -2.0, 7.5], scale: [16, 11], inner: "rgba(74, 155, 175, 0.28)", opacity: 0.08 },
+      { pos: [-4.0, 2.2, 6.0], scale: [14, 10], inner: "rgba(218, 168, 122, 0.24)", opacity: 0.065 },
+    ];
+    for (const spec of nebulaSpecs) {
+      const nebTex = createSoftGlowTexture(spec.inner, "rgba(22, 34, 62, 0.08)", 192);
+      if (nebTex) {
+        textures.push(nebTex);
+        const nebMat = new THREE.SpriteMaterial({
+          map: nebTex,
+          transparent: true,
+          opacity: spec.opacity,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        disposables.push(nebMat);
+        const sprite = new THREE.Sprite(nebMat);
+        sprite.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+        sprite.scale.set(spec.scale[0], spec.scale[1], 1);
+        decorGroup.add(sprite);
+      }
+    }
+
+    // Faint 2-arm logarithmic spiral of non-clickable decorative background stars
+    const rng = mulberry32(42019);
+    const decorCount = 1350;
+    const decorPos = new Float32Array(decorCount * 3);
+    const decorCol = new Float32Array(decorCount * 3);
+    for (let i = 0; i < decorCount; i++) {
+      const inSpiral = i < 1050;
+      let px: number;
+      let py: number;
+      let pz: number;
+      if (inSpiral) {
+        const arm = i % 2;
+        const r = 1.4 + Math.pow(rng(), 0.85) * 26.0;
+        const spinAngle = r * 0.34 + arm * Math.PI;
+        const scatter = (rng() - 0.5) * (0.65 + r * 0.12);
+        px = Math.cos(spinAngle + scatter) * r;
+        pz = Math.sin(spinAngle + scatter) * r;
+        py = (rng() - 0.5) * (2.6 * Math.exp(-r / 18.0) + 0.55);
       } else {
-        starsByDoc.set(star.doc_id, [star]);
+        // Subtle distant outer field stars
+        const theta = rng() * Math.PI * 2;
+        const phi = Math.acos(2 * rng() - 1);
+        const r = 24 + rng() * 34;
+        px = r * Math.sin(phi) * Math.cos(theta);
+        py = r * Math.cos(phi) * 0.65;
+        pz = r * Math.sin(phi) * Math.sin(theta);
       }
+      decorPos[i * 3] = px;
+      decorPos[i * 3 + 1] = py;
+      decorPos[i * 3 + 2] = pz;
+
+      const c = DECORATIVE_STAR_COLORS[Math.floor(rng() * DECORATIVE_STAR_COLORS.length)];
+      const dimScale = inSpiral ? 0.34 + rng() * 0.28 : 0.24 + rng() * 0.22;
+      decorCol[i * 3] = c.r * dimScale;
+      decorCol[i * 3 + 1] = c.g * dimScale;
+      decorCol[i * 3 + 2] = c.b * dimScale;
     }
-    const filamentGeoms: THREE.BufferGeometry[] = [];
-    const filamentMats: Array<{ docId: string; mat: THREE.LineBasicMaterial; hasMatched: boolean }> = [];
-    starsByDoc.forEach((docStars, docId) => {
-      if (docStars.length < 2) return;
-      const positions: number[] = [];
-      for (let i = 0; i < docStars.length; i++) {
-        const a = docStars[i];
-        let bestIdx = i === 0 ? 1 : 0;
-        let bestDist = Infinity;
-        for (let j = 0; j < docStars.length; j++) {
-          if (i === j) continue;
-          const b = docStars[j];
-          const d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
-          if (d < bestDist) {
-            bestDist = d;
-            bestIdx = j;
-          }
-        }
-        const b = docStars[bestIdx];
-        positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      }
-      const lGeom = new THREE.BufferGeometry();
-      lGeom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-      const lMat = new THREE.LineBasicMaterial({
-        color: new THREE.Color(docStars[0].color),
-        transparent: true,
-        opacity: 0.16,
-      });
-      const lines = new THREE.LineSegments(lGeom, lMat);
-      starGroup.add(lines);
-      filamentGeoms.push(lGeom);
-      filamentMats.push({
-        docId,
-        mat: lMat,
-        hasMatched: docStars.some((s) => s.matched),
-      });
+
+    const decorGeom = new THREE.BufferGeometry();
+    decorGeom.setAttribute("position", new THREE.BufferAttribute(decorPos, 3));
+    decorGeom.setAttribute("color", new THREE.BufferAttribute(decorCol, 3));
+    disposables.push(decorGeom);
+
+    const decorStarTex = createSoftGlowTexture(
+      "rgba(255, 255, 255, 0.9)",
+      "rgba(200, 220, 255, 0.25)",
+      64
+    );
+    if (decorStarTex) textures.push(decorStarTex);
+
+    const decorMat = new THREE.PointsMaterial({
+      size: 0.24,
+      map: decorStarTex ?? undefined,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      sizeAttenuation: true,
+      blending: THREE.AdditiveBlending,
     });
+    disposables.push(decorMat);
+    const decorPoints = new THREE.Points(decorGeom, decorMat);
+    decorGroup.add(decorPoints);
 
-    // Subtle orbital boundary ring per document galaxy
-    const orbitRingGeoms: THREE.RingGeometry[] = [];
-    const orbitRingEntries: Array<{
-      docId: string;
-      center: THREE.Vector3;
-      mat: THREE.MeshBasicMaterial;
-      hasMatched: boolean;
-    }> = [];
-    for (let gi = 0; gi < galaxies.length; gi++) {
-      const g = galaxies[gi];
-      const rOuter = Math.max(2.5, g.radius * 1.04);
-      const rInner = Math.max(2.2, rOuter - 0.12);
-      const oGeom = new THREE.RingGeometry(rInner, rOuter, 48);
-      const docStars = starsByDoc.get(g.doc_id) ?? [];
-      const oMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(g.color),
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: galaxies.length > 1 ? 0.2 : 0.1,
-      });
-      const oMesh = new THREE.Mesh(oGeom, oMat);
-      oMesh.position.set(g.center_x, g.center_y, g.center_z);
-      oMesh.rotation.x = Math.PI / 2 - 0.28;
-      oMesh.rotation.z = gi * 0.45;
-      starGroup.add(oMesh);
-      orbitRingGeoms.push(oGeom);
-      orbitRingEntries.push({
-        docId: g.doc_id,
-        center: new THREE.Vector3(g.center_x, g.center_y, g.center_z),
-        mat: oMat,
-        hasMatched: docStars.some((s) => s.matched),
-      });
+    // 2. Data stars (1 star per chunk at exact PCA embedding coordinates — zero movement)
+    const starCount = stars.length;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const starSizes = new Float32Array(starCount);
+    const starAlphas = new Float32Array(starCount);
+    const starVectors: THREE.Vector3[] = [];
+
+    for (let i = 0; i < starCount; i++) {
+      const star = stars[i];
+      starPositions[i * 3] = star.x;
+      starPositions[i * 3 + 1] = star.y;
+      starPositions[i * 3 + 2] = star.z;
+      starVectors.push(new THREE.Vector3(star.x, star.y, star.z));
+
+      const c = new THREE.Color(star.color || "#fff4ea");
+      starColors[i * 3] = c.r;
+      starColors[i * 3 + 1] = c.g;
+      starColors[i * 3 + 2] = c.b;
+
+      starSizes[i] = 1.0;
+      starAlphas[i] = 0.88;
     }
 
-    const ringGeom = new THREE.RingGeometry(0.55, 0.72, 32);
+    const dataGeom = new THREE.BufferGeometry();
+    dataGeom.setAttribute("position", new THREE.BufferAttribute(starPositions, 3));
+    const colorAttr = new THREE.BufferAttribute(starColors, 3);
+    const sizeAttr = new THREE.BufferAttribute(starSizes, 1);
+    const alphaAttr = new THREE.BufferAttribute(starAlphas, 1);
+    dataGeom.setAttribute("aColor", colorAttr);
+    dataGeom.setAttribute("aSize", sizeAttr);
+    dataGeom.setAttribute("aAlpha", alphaAttr);
+    disposables.push(dataGeom);
+
+    const dataStarTex = createSoftGlowTexture(
+      "rgba(255, 255, 255, 1.0)",
+      "rgba(255, 255, 255, 0.36)",
+      128
+    );
+    if (dataStarTex) textures.push(dataStarTex);
+
+    const dataMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uPixelRatio: { value: dpr },
+        uMap: { value: dataStarTex },
+      },
+      vertexShader: `
+        attribute vec3 aColor;
+        attribute float aSize;
+        attribute float aAlpha;
+        uniform float uPixelRatio;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          vColor = aColor;
+          vAlpha = aAlpha;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = clamp(aSize * uPixelRatio * (340.0 / max(-mvPosition.z, 1.5)), 5.0, 68.0);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        varying vec3 vColor;
+        varying float vAlpha;
+        void main() {
+          vec4 tex = texture2D(uMap, gl_PointCoord);
+          float alpha = tex.a * vAlpha;
+          if (alpha < 0.01) discard;
+          vec3 coreBoost = mix(vColor, vec3(1.0), tex.a * 0.45);
+          gl_FragColor = vec4(coreBoost, alpha);
+        }
+      `,
+    });
+    disposables.push(dataMat);
+
+    const dataPoints = new THREE.Points(dataGeom, dataMat);
+    scene.add(dataPoints);
+
+    // Focus/hover reticle ring around selected chunk star
+    const ringGeom = new THREE.RingGeometry(0.46, 0.58, 36);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0,
+      depthWrite: false,
     });
+    disposables.push(ringGeom, ringMat);
     const haloRing = new THREE.Mesh(ringGeom, ringMat);
     scene.add(haloRing);
 
@@ -319,13 +418,13 @@ export function GalaxyCanvas({
     const orbitCurrent = { ...orbitGoalRef.current };
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
+    const tmpProj = new THREE.Vector3();
 
     let isDragging = false;
     let dragDistance = 0;
     let lastPointer = { x: 0, y: 0 };
     let pinchDistance: number | null = null;
     let rafId = 0;
-    const tmpProj = new THREE.Vector3();
 
     const canvasEl = renderer.domElement;
     canvasEl.style.touchAction = "none";
@@ -338,18 +437,26 @@ export function GalaxyCanvas({
     };
     scheduleRenderRef.current = scheduleRender;
 
-    const updatePointerFromClient = (clientX: number, clientY: number) => {
+    const pickDataStar = (clientX: number, clientY: number): GalaxyStar | null => {
+      if (starVectors.length === 0) return null;
       const rect = canvasEl.getBoundingClientRect();
       pointerNdc.x = ((clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / Math.max(rect.height, 1)) * 2 + 1;
-    };
-
-    const pickStar = (clientX: number, clientY: number): GalaxyStar | null => {
-      updatePointerFromClient(clientX, clientY);
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(meshes, false);
-      if (!hits.length) return null;
-      return starByUuid.get(hits[0].object.uuid) ?? null;
+
+      let bestIdx = -1;
+      let bestScore = Infinity;
+      for (let i = 0; i < starVectors.length; i++) {
+        const pos = starVectors[i];
+        const distToCam = Math.max(1.5, camera.position.distanceTo(pos));
+        const threshold = Math.max(0.38, distToCam * 0.028);
+        const sqDist = raycaster.ray.distanceSqToPoint(pos);
+        if (sqDist <= threshold * threshold && sqDist < bestScore) {
+          bestScore = sqDist;
+          bestIdx = i;
+        }
+      }
+      return bestIdx >= 0 ? stars[bestIdx] : null;
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -374,7 +481,7 @@ export function GalaxyCanvas({
         scheduleRender();
         return;
       }
-      const hit = pickStar(e.clientX, e.clientY);
+      const hit = pickDataStar(e.clientX, e.clientY);
       canvasEl.style.cursor = hit ? "pointer" : "grab";
       const nextId = hit ? hit.star_id : null;
       if (nextId !== hoveredRef.current) {
@@ -387,7 +494,7 @@ export function GalaxyCanvas({
       const wasClick = isDragging && dragDistance < 6;
       isDragging = false;
       if (wasClick && !isHiddenOrPaused()) {
-        const hit = pickStar(e.clientX, e.clientY);
+        const hit = pickDataStar(e.clientX, e.clientY);
         if (hit) {
           onSelectRef.current(hit);
         }
@@ -398,7 +505,7 @@ export function GalaxyCanvas({
       if (isHiddenOrPaused()) return;
       e.preventDefault();
       orbitGoalRef.current.radius = Math.max(
-        6,
+        5,
         Math.min(55, orbitGoalRef.current.radius + e.deltaY * 0.025)
       );
       scheduleRender();
@@ -413,7 +520,7 @@ export function GalaxyCanvas({
         if (pinchDistance !== null) {
           const delta = pinchDistance - dist;
           orbitGoalRef.current.radius = Math.max(
-            6,
+            5,
             Math.min(55, orbitGoalRef.current.radius + delta * 0.05)
           );
           scheduleRender();
@@ -483,69 +590,53 @@ export function GalaxyCanvas({
 
       const activeHover = hoveredRef.current;
       const activeFocus = focusedRef.current;
-      const activeDocFocus = focusedDocRef.current;
       const querying = hasQueryRef.current;
-      let haloTarget: THREE.Mesh | null = null;
+      const litMap = litRankRef.current;
+      const hasAnyLit = Object.keys(litMap).length > 0;
 
-      for (let i = 0; i < meshes.length; i++) {
+      let haloIdx = -1;
+      for (let i = 0; i < starCount; i++) {
         const star = stars[i];
-        const mesh = meshes[i];
-        const mat = meshMaterials[i];
+        const rank = litMap[star.chunk_id];
+        const isLit = typeof rank === "number";
         const isHovered = star.star_id === activeHover;
         const isFocused = star.star_id === activeFocus;
-        const inFocusedDoc = activeDocFocus ? star.doc_id === activeDocFocus : true;
 
-        let targetScale = 1;
-        let targetOpacity = inFocusedDoc ? 0.9 : 0.28;
+        let targetSize = 1.15;
+        let targetAlpha = 0.86;
         if (querying) {
-          targetScale = star.matched ? 1.55 : 0.72;
-          targetOpacity = star.matched ? 1.0 : 0.16;
+          if (!hasAnyLit) {
+            // Nothing matched -> highlight nothing, calm dimmed galaxy
+            targetSize = 0.92;
+            targetAlpha = 0.45;
+          } else if (isLit) {
+            // Exact chunks used for the answer, scaled by retrieval rank (#1 brightest)
+            targetSize = Math.max(1.35, 2.35 - (rank - 1) * 0.15);
+            targetAlpha = 1.0;
+          } else {
+            targetSize = 0.62;
+            targetAlpha = 0.16;
+          }
         }
         if (isFocused) {
-          targetScale = Math.max(targetScale, 1.85);
-          targetOpacity = 1.0;
-          haloTarget = mesh;
+          targetSize = Math.max(targetSize, 2.25);
+          targetAlpha = 1.0;
+          haloIdx = i;
         }
         if (isHovered) {
-          targetScale = Math.max(targetScale, 2.05);
-          targetOpacity = 1.0;
-          haloTarget = mesh;
+          targetSize = Math.max(targetSize, 2.45);
+          targetAlpha = 1.0;
+          haloIdx = i;
         }
 
-        mesh.scale.setScalar(targetScale);
-        mat.opacity = targetOpacity;
+        starSizes[i] = targetSize;
+        starAlphas[i] = targetAlpha;
       }
+      sizeAttr.needsUpdate = true;
+      alphaAttr.needsUpdate = true;
 
-      for (const f of filamentMats) {
-        const isDocFocused = activeDocFocus ? f.docId === activeDocFocus : false;
-        f.mat.opacity = querying
-          ? f.hasMatched
-            ? 0.28
-            : 0.05
-          : activeDocFocus
-            ? isDocFocused
-              ? 0.24
-              : 0.05
-            : 0.16;
-      }
-
-      for (const ring of orbitRingEntries) {
-        const isDocFocused = activeDocFocus ? ring.docId === activeDocFocus : false;
-        ring.mat.opacity = querying
-          ? ring.hasMatched
-            ? 0.34
-            : 0.06
-          : isDocFocused
-            ? 0.45
-            : activeDocFocus
-              ? 0.08
-              : galaxies.length > 1
-                ? 0.2
-                : 0.1;
-      }
-
-      if (haloTarget) {
-        haloRing.position.copy(haloTarget.position);
+      if (haloIdx >= 0) {
+        haloRing.position.copy(starVectors[haloIdx]);
         haloRing.lookAt(camera.position);
         ringMat.opacity = 0.85;
       } else {
@@ -561,35 +652,19 @@ export function GalaxyCanvas({
           Math.abs(dRad) > 0.015 ||
           distTarget > 0.015);
 
-      if (onProjectRef.current || onProjectGalaxiesRef.current) {
+      if (onProjectRef.current) {
         const rect = canvasEl.getBoundingClientRect();
-        if (onProjectRef.current) {
-          const coords: Record<string, ProjectedStarPoint> = {};
-          for (let i = 0; i < meshes.length; i++) {
-            const star = stars[i];
-            tmpProj.copy(meshes[i].position).project(camera);
-            const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
-            coords[star.star_id] = {
-              x: rect.left + ((tmpProj.x + 1) * 0.5) * rect.width,
-              y: rect.top + ((-tmpProj.y + 1) * 0.5) * rect.height,
-              visible: inFront,
-            };
-          }
-          onProjectRef.current(coords);
+        const coords: Record<string, ProjectedStarPoint> = {};
+        for (let i = 0; i < starVectors.length; i++) {
+          tmpProj.copy(starVectors[i]).project(camera);
+          const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
+          coords[stars[i].star_id] = {
+            x: rect.left + ((tmpProj.x + 1) * 0.5) * rect.width,
+            y: rect.top + ((-tmpProj.y + 1) * 0.5) * rect.height,
+            visible: inFront,
+          };
         }
-        if (onProjectGalaxiesRef.current && orbitRingEntries.length > 0) {
-          const gCoords: Record<string, ProjectedStarPoint> = {};
-          for (const entry of orbitRingEntries) {
-            tmpProj.copy(entry.center).project(camera);
-            const inFront = tmpProj.z >= -1 && tmpProj.z <= 1;
-            gCoords[entry.docId] = {
-              x: ((tmpProj.x + 1) * 0.5) * rect.width,
-              y: ((-tmpProj.y + 1) * 0.5) * rect.height,
-              visible: inFront,
-            };
-          }
-          onProjectGalaxiesRef.current(gCoords);
-        }
+        onProjectRef.current(coords);
       }
 
       if (stillMoving) {
@@ -597,7 +672,6 @@ export function GalaxyCanvas({
       }
     }
 
-    // Initial render
     scheduleRender();
 
     return () => {
@@ -613,48 +687,93 @@ export function GalaxyCanvas({
       canvasEl.removeEventListener("touchmove", onTouchMove);
       canvasEl.removeEventListener("touchend", onTouchEnd);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      sphereGeom.dispose();
-      ringGeom.dispose();
-      ringMat.dispose();
-      dustGeom.dispose();
-      dustMat.dispose();
-      for (const fg of filamentGeoms) fg.dispose();
-      for (const fm of filamentMats) fm.mat.dispose();
-      for (const og of orbitRingGeoms) og.dispose();
-      for (const oe of orbitRingEntries) oe.mat.dispose();
-      for (const m of meshMaterials) m.dispose();
+      for (const tex of textures) tex.dispose();
+      for (const item of disposables) item.dispose();
       renderer.dispose();
     };
-  }, [stars, galaxies, webglError]);
+  }, [stars, webglError]);
 
   if (webglError) {
     return (
       <div
         role="status"
         data-testid="galaxy-webgl-fallback"
-        className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center"
+        className="flex h-full flex-col overflow-y-auto p-6"
+        style={{ color: "var(--text-primary)" }}
       >
-        <div className="max-w-md rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5">
-          <AlertTriangle
-            className="mx-auto mb-2.5 h-6 w-6 text-amber-500"
-            aria-hidden="true"
-          />
-          <h3 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-            3D WebGL view unavailable
-          </h3>
-          <p className="mt-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
-            {webglError} You can still browse results in the list or return to
-            normal chat.
-          </p>
-          <button
-            type="button"
-            onClick={onFallbackToChat}
-            className="accent-gradient mt-4 inline-flex min-h-[38px] items-center gap-2 rounded-xl px-4 text-xs font-semibold text-white transition hover:brightness-105"
-          >
-            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Back to normal chat</span>
-          </button>
+        <div className="mx-auto mb-4 w-full max-w-2xl rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-left">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-amber-500"
+              aria-hidden="true"
+            />
+            <div>
+              <h3 className="text-sm font-semibold">
+                3D WebGL view unavailable — showing text index
+              </h3>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                {webglError} Every chunk star remains browsable and clickable below.
+              </p>
+            </div>
+          </div>
         </div>
+
+        <ul className="mx-auto w-full max-w-2xl space-y-2">
+          {stars.map((star) => {
+            const rank = litRankByChunkId[star.chunk_id];
+            const isLit = typeof rank === "number";
+            const cleanHeading = getCleanHeadingPath(
+              star.heading_path,
+              star.page_number
+            );
+            return (
+              <li
+                key={star.star_id}
+                className="rounded-2xl border p-3.5 text-xs transition"
+                style={{
+                  backgroundColor: "var(--bg-surface-solid)",
+                  borderColor: isLit ? "var(--accent)" : "var(--border-hairline)",
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium">
+                    <FileText
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{star.filename}</span>
+                    <span style={{ color: "var(--text-tertiary)" }}>
+                      ·{" "}
+                      {typeof star.page_number === "number"
+                        ? `Page ${star.page_number}`
+                        : "page unavailable"}
+                      {cleanHeading ? ` · ${cleanHeading}` : ""}
+                    </span>
+                  </span>
+                  {isLit && (
+                    <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                      Match #{rank}
+                    </span>
+                  )}
+                </div>
+                <p
+                  className="mt-1.5 line-clamp-3 leading-relaxed"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {star.text}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectStar(star)}
+                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                >
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  <span>Open source</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     );
   }
@@ -664,6 +783,10 @@ export function GalaxyCanvas({
       ref={containerRef}
       data-testid="galaxy-webgl-container"
       className="h-full w-full select-none"
+      style={{
+        background:
+          "radial-gradient(ellipse at 50% 45%, #0c1428 0%, #050811 58%, #020308 100%)",
+      }}
       aria-label="3D Idea Galaxy visualization"
     />
   );

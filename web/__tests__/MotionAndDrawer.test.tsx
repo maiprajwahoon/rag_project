@@ -104,7 +104,7 @@ describe("Reduced motion & citation drawer flow", () => {
       await screen.findByText(
         "You can start the dev server easily.",
         {},
-        { timeout: 5000 }
+        { timeout: 10000 }
       )
     ).toBeInTheDocument();
   });

@@ -142,8 +142,6 @@ export function useChat({
       if (question.length < 1) return;
 
       const convId = activeConversation.id;
-      const workspace: Workspace =
-        options?.workspaceOverride ?? activeConversation.workspace;
 
       const recentHistory: HistoryMessage[] = activeConversation.messages
         .filter((m) => !m.error && m.content.trim().length > 0)
@@ -177,18 +175,15 @@ export function useChat({
 
       const payload = {
         question,
-        workspace,
-        doc_ids:
-          workspace === "uploads" && selectedDocIds.length > 0
-            ? selectedDocIds
-            : undefined,
+        workspace: "uploads" as const,
+        doc_ids: selectedDocIds.length > 0 ? selectedDocIds : undefined,
         history: recentHistory,
-        mode: workspace === "uploads" ? searchMode : ("standard" as const),
-        allow_general: workspace === "uploads",
+        mode: searchMode,
+        allow_general: false,
       };
 
       // Exhaustive Deep scan uses multi-batch map-reduce; standard/auto streams over SSE.
-      const useExhaustive = workspace === "uploads" && searchMode === "exhaustive";
+      const useExhaustive = searchMode === "exhaustive";
       if (useExhaustive) {
         try {
           const response = await sendChat(sessionId, payload, {

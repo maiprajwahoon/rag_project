@@ -30,7 +30,10 @@ function loadConversations(): Conversation[] {
     if (!raw) return [createEmptyConversation("uploads")];
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed as Conversation[];
+      return (parsed as Conversation[]).map((c) => ({
+        ...c,
+        workspace: "uploads" as const,
+      }));
     }
   } catch {
     // Fall back to fresh conversation

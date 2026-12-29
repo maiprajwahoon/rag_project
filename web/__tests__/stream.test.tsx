@@ -270,23 +270,5 @@ describe("Streaming SSE client and background indexing", () => {
       />
     );
     expect(screen.getByText(/Stopped · unverified/i)).toBeInTheDocument();
-
-    rerender(
-      <MessageBubble
-        message={{
-          id: "m3",
-          role: "assistant",
-          content: "Hello! How can I help?",
-          isStreaming: false,
-          searchMode: "general",
-          createdAt: "2026-12-27T00:00:00Z",
-        }}
-        animateReveal={false}
-        onSelectCitation={() => {}}
-      />
-    );
-    expect(
-      screen.getByText(/General knowledge · not from your documents/i)
-    ).toBeInTheDocument();
   });
 });

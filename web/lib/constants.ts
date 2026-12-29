@@ -20,9 +20,4 @@ export const EXAMPLE_QUESTIONS: Record<Workspace, readonly [string, string, stri
     "What key dates, numbers, or action items are mentioned?",
     "Are there any risks, caveats, or open questions noted in the files?",
   ],
-  fastapi: [
-    "How do I declare a query parameter with validation?",
-    "How does dependency injection work in FastAPI?",
-    "How can I return a custom response status code?",
-  ],
 };

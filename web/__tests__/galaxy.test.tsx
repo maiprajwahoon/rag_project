@@ -4,20 +4,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GalaxyCanvas } from "@/components/galaxy/GalaxyCanvas";
 import { GalaxyWorkspace } from "@/components/galaxy/GalaxyWorkspace";
-import type { GalaxyResponse } from "@/lib/types";
+import type { Conversation, GalaxyResponse } from "@/lib/types";
 
 const MOCK_GALAXY: GalaxyResponse = {
-  granularity: "sentence",
+  granularity: "chunk",
   total_chunks: 2,
   total_stars: 2,
-  query: "warranty",
+  query: null,
   documents: [{ doc_id: "d1", filename: "manual.txt", chunks: 2 }],
   clusters: [
-    { cluster_id: 0, label: "warranty · service", color: "#60a5fa", count: 2 },
+    { cluster_id: 0, label: "warranty · service", color: "#9bbcff", count: 2 },
   ],
   stars: [
     {
-      star_id: "d1::0000::s000",
+      star_id: "d1::0000",
       chunk_id: "d1::0000",
       doc_id: "d1",
       filename: "manual.txt",
@@ -32,9 +32,29 @@ const MOCK_GALAXY: GalaxyResponse = {
       z: 0.2,
       cluster_id: 0,
       cluster_label: "warranty · service",
-      color: "#60a5fa",
-      score: 0.91,
-      matched: true,
+      color: "#9bbcff",
+      score: null,
+      matched: false,
+    },
+    {
+      star_id: "d1::0001",
+      chunk_id: "d1::0001",
+      doc_id: "d1",
+      filename: "manual.txt",
+      heading_path: "Specs",
+      page_number: null,
+      char_start: 43,
+      char_end: 85,
+      text: "Operating voltage is 240V AC.",
+      highlight: "Operating voltage is 240V AC.",
+      x: -1.5,
+      y: 0.5,
+      z: -0.2,
+      cluster_id: 0,
+      cluster_label: "warranty · service",
+      color: "#cad7ff",
+      score: null,
+      matched: false,
     },
   ],
 };
@@ -52,27 +72,28 @@ afterEach(() => {
 });
 
 describe("Idea Galaxy", () => {
-  it("falls back cleanly to normal chat when WebGL is unavailable", async () => {
+  it("falls back cleanly to a text view when WebGL is unavailable", async () => {
     const user = userEvent.setup();
-    const onFallback = vi.fn();
+    const onSelectStar = vi.fn();
 
     render(
       <GalaxyCanvas
         stars={MOCK_GALAXY.stars}
-        hasQuery={false}
-        focusedStarId={null}
+        hasQuery={true}
+        litRankByChunkId={{ "d1::0000": 1 }}
+        focusedStarId="d1::0000"
         hoveredStarId={null}
         resetSignal={0}
         reducedMotion={true}
         onHoverStar={() => {}}
-        onSelectStar={() => {}}
-        onFallbackToChat={onFallback}
+        onSelectStar={onSelectStar}
       />
     );
 
     expect(screen.getByTestId("galaxy-webgl-fallback")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /back to normal chat/i }));
-    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Match #1")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /open source/i })[0]);
+    expect(onSelectStar).toHaveBeenCalledTimes(1);
   });
 
   it("displays 'page unavailable' for unpaged docs and triggers Open source", async () => {
@@ -85,126 +106,95 @@ describe("Idea Galaxy", () => {
         hasDocuments={true}
         selectedDocIds={[]}
         activeConversation={null}
-        themePreference="dark"
-        onCycleTheme={() => {}}
         onOpenMobileSidebar={() => {}}
         onSelectCitation={onSelectCitation}
-        onReturnToChat={() => {}}
       />
     );
 
     const matches = await screen.findAllByText("manual.txt");
     expect(matches.length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("page unavailable")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /open source/i }));
+    expect(screen.getAllByText("page unavailable").length).toBeGreaterThanOrEqual(1);
+    await user.click(screen.getAllByRole("button", { name: /open source/i })[0]);
     expect(onSelectCitation).toHaveBeenCalledTimes(1);
   });
 
-  it("renders separate document galaxy pills and filters results when focused", async () => {
-    const user = userEvent.setup();
-    const apiMod = await import("@/lib/api");
-    vi.mocked(apiMod.fetchIdeaGalaxy).mockResolvedValueOnce({
-      granularity: "sentence",
-      total_chunks: 2,
-      total_stars: 2,
-      query: null,
-      documents: [
-        { doc_id: "d1", filename: "alpha.pdf", chunks: 1 },
-        { doc_id: "d2", filename: "beta.pdf", chunks: 1 },
-      ],
-      galaxies: [
+  it("shows ranked matched chunks on grounded answer and 'Nothing matched' on refusal", async () => {
+    const answeredConv: Conversation = {
+      id: "c1",
+      title: "Warranty",
+      workspace: "uploads",
+      createdAt: "2026-12-29T00:00:00Z",
+      updatedAt: "2026-12-29T00:00:01Z",
+      messages: [
         {
-          doc_id: "d1",
-          filename: "alpha.pdf",
-          color: "#60a5fa",
-          granularity: "sentence",
-          chunk_count: 1,
-          star_count: 1,
-          center_x: -6,
-          center_y: 0,
-          center_z: 0,
-          radius: 5.2,
+          id: "u1",
+          role: "user",
+          content: "How long is the warranty?",
+          createdAt: "2026-12-29T00:00:00Z",
         },
         {
-          doc_id: "d2",
-          filename: "beta.pdf",
-          color: "#a78bfa",
-          granularity: "sentence",
-          chunk_count: 1,
-          star_count: 1,
-          center_x: 6,
-          center_y: 0,
-          center_z: 0,
-          radius: 5.2,
+          id: "a1",
+          role: "assistant",
+          content: "The warranty lasts 5 years [d1::0000].",
+          refused: false,
+          citations: [
+            {
+              chunk_id: "d1::0000",
+              source_path: "manual.txt",
+              heading_path: "Warranty",
+              text: "The 5-year service warranty covers batteries.",
+              retrieval_score: 0.912,
+              retrieval_rank: 1,
+            },
+          ],
+          createdAt: "2026-12-29T00:00:01Z",
         },
       ],
-      clusters: [
-        { cluster_id: 0, label: "alpha.pdf", color: "#60a5fa", count: 1 },
-        { cluster_id: 1, label: "beta.pdf", color: "#a78bfa", count: 1 },
-      ],
-      stars: [
-        {
-          star_id: "d1::0000::s000",
-          chunk_id: "d1::0000",
-          doc_id: "d1",
-          filename: "alpha.pdf",
-          heading_path: "Page 1",
-          page_number: 1,
-          text: "Alpha range metric 400 km.",
-          highlight: "Alpha range metric 400 km.",
-          x: -6,
-          y: 0,
-          z: 0,
-          cluster_id: 0,
-          cluster_label: "alpha.pdf",
-          color: "#60a5fa",
-          matched: false,
-        },
-        {
-          star_id: "d2::0000::s000",
-          chunk_id: "d2::0000",
-          doc_id: "d2",
-          filename: "beta.pdf",
-          heading_path: "Page 1",
-          page_number: 1,
-          text: "Beta warranty term 5 years.",
-          highlight: "Beta warranty term 5 years.",
-          x: 6,
-          y: 0,
-          z: 0,
-          cluster_id: 1,
-          cluster_label: "beta.pdf",
-          color: "#a78bfa",
-          matched: false,
-        },
-      ],
-    });
+    };
 
-    render(
+    const { rerender } = render(
       <GalaxyWorkspace
         sessionId="00000000-0000-4000-8000-000000000001"
         hasDocuments={true}
         selectedDocIds={[]}
-        activeConversation={null}
-        themePreference="dark"
-        onCycleTheme={() => {}}
+        activeConversation={answeredConv}
         onOpenMobileSidebar={() => {}}
         onSelectCitation={() => {}}
-        onReturnToChat={() => {}}
       />
     );
 
     expect(
-      await screen.findByText(/2 document galaxies/i)
+      await screen.findByText(/Answer · 1 matched star/i)
     ).toBeInTheDocument();
-    expect(screen.getByText("Alpha range metric 400 km.")).toBeInTheDocument();
-    expect(screen.getByText("Beta warranty term 5 years.")).toBeInTheDocument();
+    expect(screen.getByText("0.912")).toBeInTheDocument();
 
-    const alphaPill = screen.getByRole("button", { name: /alpha\.pdf 1★/i });
-    await user.click(alphaPill);
-    expect(screen.getByText("Alpha range metric 400 km.")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Beta warranty term 5 years.")
-    ).not.toBeInTheDocument();
+    const refusedConv: Conversation = {
+      ...answeredConv,
+      messages: [
+        answeredConv.messages[0],
+        {
+          id: "a2",
+          role: "assistant",
+          content: "I could not find enough support in your uploaded documents.",
+          refused: true,
+          citations: [],
+          createdAt: "2026-12-29T00:00:02Z",
+        },
+      ],
+    };
+
+    rerender(
+      <GalaxyWorkspace
+        sessionId="00000000-0000-4000-8000-000000000001"
+        hasDocuments={true}
+        selectedDocIds={[]}
+        activeConversation={refusedConv}
+        onOpenMobileSidebar={() => {}}
+        onSelectCitation={() => {}}
+      />
+    );
+
+    expect(screen.getByTestId("galaxy-no-match")).toBeInTheDocument();
+    expect(screen.getByText(/0 stars highlighted/i)).toBeInTheDocument();
   });
 });
