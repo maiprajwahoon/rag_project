@@ -7,8 +7,11 @@ import {
   Info,
   Loader2,
   Menu,
+  Pause,
+  Play,
   RotateCcw,
   Search,
+  SkipForward,
   Sparkles,
   Square,
   Sun,
@@ -26,10 +29,12 @@ import type {
   Conversation,
   GalaxyResponse,
   GalaxyStar,
+  ReplayTrace,
+  StoredMessage,
 } from "@/lib/types";
 
 import { MessageBubble } from "../MessageBubble";
-import { GalaxyCanvas } from "./GalaxyCanvas";
+import { GalaxyCanvas, type ReplayHighlightState } from "./GalaxyCanvas";
 
 interface GalaxyWorkspaceProps {
   sessionId: string | null;
@@ -88,7 +93,12 @@ export function GalaxyWorkspace({
   onClearAnswer,
   onSelectCitation,
 }: GalaxyWorkspaceProps) {
-  const reduced = Boolean(useReducedMotion());
+  const hookReduced = Boolean(useReducedMotion());
+  const reduced =
+    hookReduced ||
+    (typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      Boolean(window.matchMedia("(prefers-reduced-motion: reduce)")?.matches));
   const [data, setData] = useState<GalaxyResponse | null>(null);
   const [loadedKey, setLoadedKey] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +108,12 @@ export function GalaxyWorkspace({
   const [manualFocusedStarId, setManualFocusedStarId] = useState<string | null>(null);
   const [focusedDocId, setFocusedDocId] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
+  const [replay, setReplay] = useState<{
+    messageId: string;
+    trace: ReplayTrace;
+    stepIndex: number;
+    paused: boolean;
+  } | null>(null);
 
   const effectiveDocIds = useMemo(() => {
     if (filterDocId) return [filterDocId];
@@ -228,6 +244,7 @@ export function GalaxyWorkspace({
     const trimmed = queryInput.trim();
     if (!trimmed || isSending) return;
     setManualFocusedStarId(null);
+    setReplay(null);
     onSendQuestion?.(trimmed);
   };
 
@@ -236,8 +253,105 @@ export function GalaxyWorkspace({
     setManualFocusedStarId(null);
     setFocusedDocId(null);
     setHoveredStarId(null);
+    setReplay(null);
     setResetSignal((n) => n + 1);
     onClearAnswer?.();
+  };
+
+  const activeReplay =
+    replay && !isSending && latestAssistant?.id === replay.messageId
+      ? replay
+      : null;
+
+  const replayStage = activeReplay
+    ? activeReplay.trace.stages[activeReplay.stepIndex] ?? null
+    : null;
+
+  const droppedByStage = useMemo(() => {
+    if (!activeReplay || !replayStage) return [];
+    const prevStage =
+      activeReplay.stepIndex > 0
+        ? activeReplay.trace.stages[activeReplay.stepIndex - 1]
+        : null;
+    const allIds = Array.from(
+      new Set(
+        (activeReplay.trace.stages[0]?.candidates ?? []).map((c) => c.chunk_id)
+      )
+    );
+    const stageSet = new Set(replayStage.candidates.map((c) => c.chunk_id));
+    if (replayStage.id === "candidates" || replayStage.id === "fusion") {
+      return [];
+    }
+    const pool =
+      replayStage.id === "cited"
+        ? allIds
+        : prevStage
+          ? prevStage.candidates.map((c) => c.chunk_id)
+          : allIds;
+    return pool.filter((id) => !stageSet.has(id));
+  }, [activeReplay, replayStage]);
+
+  const replayOverride = useMemo<ReplayHighlightState | null>(() => {
+    if (!activeReplay || !replayStage) return null;
+    const stageIds = replayStage.candidates.map((c) => c.chunk_id);
+    const focusChunkId = replayStage.candidates[0]?.chunk_id ?? null;
+
+    if (replayStage.id === "candidates" || replayStage.id === "fusion") {
+      return {
+        candidateChunkIds: stageIds,
+        mutedChunkIds: [],
+        litChunkIds: [],
+        focusChunkId,
+        cameraRadius: 19,
+      };
+    }
+
+    if (replayStage.id === "rerank" || replayStage.id === "context") {
+      return {
+        candidateChunkIds: stageIds,
+        mutedChunkIds: droppedByStage,
+        litChunkIds: [],
+        focusChunkId,
+        cameraRadius: 15,
+      };
+    }
+
+    return {
+      candidateChunkIds: [],
+      mutedChunkIds: droppedByStage,
+      litChunkIds: stageIds,
+      focusChunkId,
+      cameraRadius: 11.5,
+    };
+  }, [activeReplay, replayStage, droppedByStage]);
+
+  useEffect(() => {
+    if (!activeReplay || activeReplay.paused || reduced) return;
+    const totalStages = activeReplay.trace.stages.length;
+    if (totalStages === 0) return;
+    const stepMs = Math.max(900, Math.round(6000 / totalStages));
+    const timer = window.setTimeout(() => {
+      setReplay((prev) => {
+        if (!prev || prev.messageId !== activeReplay.messageId) return prev;
+        if (prev.stepIndex + 1 >= prev.trace.stages.length) {
+          return null;
+        }
+        return { ...prev, stepIndex: prev.stepIndex + 1 };
+      });
+    }, stepMs);
+    return () => window.clearTimeout(timer);
+  }, [activeReplay, reduced]);
+
+  const startReplay = (msg: StoredMessage) => {
+    if (!msg.replayTrace || msg.replayTrace.stages.length === 0) return;
+    setManualFocusedStarId(null);
+    setFocusedDocId(null);
+    setReplay({
+      messageId: msg.id,
+      trace: msg.replayTrace,
+      stepIndex: 0,
+      paused: reduced,
+    });
   };
 
   const handleKeyNavigation = (event: React.KeyboardEvent) => {
@@ -434,11 +548,12 @@ export function GalaxyWorkspace({
             <GalaxyCanvas
               stars={activeData?.stars ?? []}
               galaxies={activeData?.galaxies ?? []}
-              hasQuery={hasActiveRetrieval}
+              hasQuery={hasActiveRetrieval || Boolean(replayOverride)}
               litRankByChunkId={litRankByChunkId}
               focusedStarId={focusedStarId}
               focusedDocId={focusedDocId}
               hoveredStarId={hoveredStarId}
+              replayState={replayOverride}
               resetSignal={resetSignal}
               reducedMotion={reduced}
               paused={paused}
@@ -458,6 +573,120 @@ export function GalaxyWorkspace({
                 );
               }}
             />
+          )}
+
+          {activeReplay && replayStage && (
+            <div
+              role="region"
+              aria-label="Answer Replay controls"
+              data-testid="replay-hud"
+              className="pointer-events-auto absolute bottom-11 left-4 right-4 z-30 mx-auto max-w-xl rounded-2xl border border-amber-400/35 bg-[#070b16]/92 p-3.5 text-xs text-slate-100 shadow-2xl backdrop-blur-md"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-2 w-2 rounded-full bg-amber-400" />
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                    Answer Replay · Step {activeReplay.stepIndex + 1} /{" "}
+                    {activeReplay.trace.stages.length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReplay((prev) =>
+                        prev ? { ...prev, paused: !prev.paused } : prev
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-100 transition hover:bg-white/15"
+                  >
+                    {activeReplay.paused ? (
+                      <>
+                        <Play className="h-3 w-3" aria-hidden="true" />
+                        <span>Resume</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3 w-3" aria-hidden="true" />
+                        <span>Pause</span>
+                      </>
+                    )}
+                  </button>
+                  {activeReplay.paused &&
+                    activeReplay.stepIndex + 1 <
+                      activeReplay.trace.stages.length && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReplay((prev) =>
+                            prev
+                              ? { ...prev, stepIndex: prev.stepIndex + 1 }
+                              : prev
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-100 transition hover:bg-white/15"
+                      >
+                        <span>Next</span>
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => setReplay(null)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15"
+                  >
+                    <SkipForward className="h-3 w-3" aria-hidden="true" />
+                    <span>Skip</span>
+                  </button>
+                </div>
+              </div>
+              <p className="mt-1.5 text-sm font-semibold text-white">
+                {replayStage.label}
+              </p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">
+                {replayStage.detail}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {replayStage.candidates.slice(0, 5).map((cand, i) => (
+                  <span
+                    key={`${cand.chunk_id}-${i}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-200"
+                  >
+                    <span className="max-w-[140px] truncate">{cand.filename}</span>
+                    {typeof cand.score === "number" && (
+                      <span className="text-sky-300">
+                        {cand.score.toFixed(3)}
+                      </span>
+                    )}
+                  </span>
+                ))}
+                {droppedByStage.length > 0 && (
+                  <span className="inline-flex items-center rounded-full border border-rose-400/25 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-200">
+                    {droppedByStage.length} faded
+                  </span>
+                )}
+              </div>
+              <div className="mt-2 flex gap-1">
+                {activeReplay.trace.stages.map((st, idx) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    aria-label={`Jump to replay step ${idx + 1}: ${st.label}`}
+                    onClick={() =>
+                      setReplay((prev) =>
+                        prev ? { ...prev, stepIndex: idx, paused: true } : prev
+                      )
+                    }
+                    className="h-1.5 flex-1 rounded-full transition"
+                    style={{
+                      backgroundColor:
+                        idx <= activeReplay.stepIndex
+                          ? "#fbbf24"
+                          : "rgba(255,255,255,0.16)",
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
           )}
 
           {!hasDocuments && !error && (
@@ -772,6 +1001,18 @@ export function GalaxyWorkspace({
                           0 stars highlighted. Try uploading relevant files,
                           clearing document filters, or rephrasing your question.
                         </p>
+                        {latestAssistant.replayTrace &&
+                          latestAssistant.replayTrace.stages.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => startReplay(latestAssistant)}
+                              aria-label="Replay retrieval and answer"
+                              className="mt-1 inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium transition hover:bg-amber-500/25"
+                            >
+                              <Play className="h-3 w-3" aria-hidden="true" />
+                              <span>Replay</span>
+                            </button>
+                          )}
                       </div>
                     </div>
                   </div>
@@ -783,6 +1024,7 @@ export function GalaxyWorkspace({
                     onSelectCitation={onSelectCitation}
                     onRetry={onRetryLast}
                     onOpenUploads={onOpenMobileSidebar}
+                    onReplay={startReplay}
                   />
                 ) : null}
 

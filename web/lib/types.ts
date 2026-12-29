@@ -145,6 +145,28 @@ export interface ChatRequestPayload {
   allow_general?: boolean;
 }
 
+export interface ReplayCandidate {
+  chunk_id: string;
+  filename: string;
+  page_number?: number | null;
+  heading_path?: string;
+  score: number;
+  score_label?: string;
+}
+
+export interface ReplayStage {
+  id: string;
+  label: string;
+  detail: string;
+  candidates: ReplayCandidate[];
+}
+
+export interface ReplayTrace {
+  stages: ReplayStage[];
+  sent_chunk_ids: string[];
+  cited_chunk_ids: string[];
+}
+
 export interface ChatResponse {
   answer: string;
   refused: boolean;
@@ -154,6 +176,7 @@ export interface ChatResponse {
   citations: Citation[];
   groundedness_score?: number | null;
   search_mode?: string;
+  replay_trace?: ReplayTrace | null;
 }
 
 export interface HealthResponse {
@@ -196,6 +219,7 @@ export interface StoredMessage {
   groundednessScore?: number | null;
   claims?: ClaimVerification[];
   searchMode?: string;
+  replayTrace?: ReplayTrace | null;
   isStreaming?: boolean;
   isVerifying?: boolean;
   aborted?: boolean;

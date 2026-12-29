@@ -10,6 +10,7 @@ import type {
   GalaxyResponse,
   HealthResponse,
   IndexingStatusResponse,
+  ReplayTrace,
   UploadResponse,
 } from "./types";
 
@@ -446,6 +447,7 @@ export type StreamChatEvent =
       attempts: number;
       retrieval_scores: number[];
       search_mode: string;
+      replay_trace?: ReplayTrace | null;
     }
   | { type: "error"; status: number; detail: string };
 

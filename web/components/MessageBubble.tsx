@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   Info,
+  Play,
   RotateCcw,
   ShieldCheck,
   Upload,
@@ -166,6 +167,7 @@ interface MessageBubbleProps {
   ) => void;
   onRetry?: () => void;
   onOpenUploads?: () => void;
+  onReplay?: (message: StoredMessage) => void;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -175,6 +177,7 @@ export const MessageBubble = memo(function MessageBubble({
   onSelectCitation,
   onRetry,
   onOpenUploads,
+  onReplay,
 }: MessageBubbleProps) {
   const reduced = useReducedMotion();
   const [copiedAnswer, setCopiedAnswer] = useState(false);
@@ -542,6 +545,24 @@ export const MessageBubble = memo(function MessageBubble({
                     </span>
                   </motion.button>
                 )}
+                {onReplay &&
+                  !message.isStreaming &&
+                  message.replayTrace &&
+                  message.replayTrace.stages.length > 0 && (
+                    <motion.button
+                      type="button"
+                      whileTap={reduced ? undefined : PRESS_TAP}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onReplay(message);
+                      }}
+                      aria-label="Replay retrieval and answer"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      <span>Replay</span>
+                    </motion.button>
+                  )}
                 <motion.button
                   type="button"
                   whileTap={reduced ? undefined : PRESS_TAP}

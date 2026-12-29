@@ -198,4 +198,248 @@ describe("Idea Galaxy", () => {
     expect(screen.getByTestId("galaxy-no-match")).toBeInTheDocument();
     expect(screen.getByText(/0 stars highlighted/i)).toBeInTheDocument();
   });
+
+  it("replays real logged stages without re-running retrieval or LLM, with pause and skip", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const onSendQuestion = vi.fn();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const replayConv: Conversation = {
+      id: "c-replay",
+      title: "Warranty",
+      workspace: "uploads",
+      createdAt: "2026-12-29T00:00:00Z",
+      updatedAt: "2026-12-29T00:00:01Z",
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          content: "How long is the warranty?",
+          createdAt: "2026-12-29T00:00:00Z",
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "The warranty is 5 years [d1::0000].",
+          refused: false,
+          citations: [
+            {
+              chunk_id: "d1::0000",
+              source_path: "manual.txt",
+              heading_path: "Warranty",
+              text: "The 5-year service warranty covers batteries.",
+              retrieval_rank: 1,
+              retrieval_score: 0.912,
+            },
+          ],
+          replayTrace: {
+            sent_chunk_ids: ["d1::0000"],
+            cited_chunk_ids: ["d1::0000"],
+            stages: [
+              {
+                id: "candidates",
+                label: "Retrieved candidates",
+                detail: "2 candidate planets matched.",
+                candidates: [
+                  {
+                    chunk_id: "d1::0000",
+                    filename: "manual.txt",
+                    heading_path: "Warranty",
+                    score: 0.912,
+                    score_label: "cosine",
+                  },
+                  {
+                    chunk_id: "d1::0001",
+                    filename: "manual.txt",
+                    heading_path: "Specs",
+                    score: 0.41,
+                    score_label: "cosine",
+                  },
+                ],
+              },
+              {
+                id: "context",
+                label: "Sent to answer model",
+                detail: "Kept 1 chunk; faded 1 lower-scoring chunk.",
+                candidates: [
+                  {
+                    chunk_id: "d1::0000",
+                    filename: "manual.txt",
+                    heading_path: "Warranty",
+                    score: 0.912,
+                    score_label: "rrf",
+                  },
+                ],
+              },
+              {
+                id: "cited",
+                label: "Final cited sources",
+                detail: "Highlighted 1 cited source.",
+                candidates: [
+                  {
+                    chunk_id: "d1::0000",
+                    filename: "manual.txt",
+                    heading_path: "Warranty",
+                    score: 0.912,
+                    score_label: "cited",
+                  },
+                ],
+              },
+            ],
+          },
+          createdAt: "2026-12-29T00:00:01Z",
+        },
+      ],
+    };
+
+    try {
+      render(
+        <GalaxyWorkspace
+          sessionId="00000000-0000-4000-8000-000000000001"
+          hasDocuments={true}
+          selectedDocIds={[]}
+          activeConversation={replayConv}
+          onOpenMobileSidebar={() => {}}
+          onSendQuestion={onSendQuestion}
+          onSelectCitation={() => {}}
+        />
+      );
+
+      const replayBtn = await screen.findByRole("button", {
+        name: /replay retrieval and answer/i,
+      });
+      const fetchCallsBefore = fetchSpy.mock.calls.length;
+
+      await user.click(replayBtn);
+
+      const hud = screen.getByTestId("replay-hud");
+      expect(hud).toHaveTextContent("Answer Replay · Step 1 / 3");
+      expect(hud).toHaveTextContent("Retrieved candidates");
+      expect(hud).toHaveTextContent("0.912");
+      expect(hud).not.toHaveTextContent(/rerank/i);
+      expect(onSendQuestion).not.toHaveBeenCalled();
+      expect(fetchSpy.mock.calls.length).toBe(fetchCallsBefore);
+
+      // Pause, jump to step 2 (shows faded chunk count), then skip cleanly
+      await user.click(screen.getByRole("button", { name: /pause/i }));
+      expect(screen.getByRole("button", { name: /resume/i })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /next/i }));
+      expect(screen.getByTestId("replay-hud")).toHaveTextContent("1 faded");
+      expect(screen.getByTestId("replay-hud")).toHaveTextContent(
+        "Sent to answer model"
+      );
+
+      await user.click(screen.getByRole("button", { name: /skip/i }));
+      expect(screen.queryByTestId("replay-hud")).not.toBeInTheDocument();
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts Answer Replay paused when prefers-reduced-motion is enabled", async () => {
+    const user = userEvent.setup();
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    const replayConv: Conversation = {
+      id: "c-reduced",
+      title: "Warranty",
+      workspace: "uploads",
+      createdAt: "2026-12-29T00:00:00Z",
+      updatedAt: "2026-12-29T00:00:01Z",
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          content: "Warranty?",
+          createdAt: "2026-12-29T00:00:00Z",
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "5 years [d1::0000].",
+          refused: false,
+          citations: [
+            {
+              chunk_id: "d1::0000",
+              source_path: "manual.txt",
+              heading_path: "Warranty",
+              text: "The 5-year service warranty covers batteries.",
+            },
+          ],
+          replayTrace: {
+            sent_chunk_ids: ["d1::0000"],
+            cited_chunk_ids: ["d1::0000"],
+            stages: [
+              {
+                id: "candidates",
+                label: "Retrieved candidates",
+                detail: "1 candidate matched.",
+                candidates: [
+                  {
+                    chunk_id: "d1::0000",
+                    filename: "manual.txt",
+                    heading_path: "Warranty",
+                    score: 0.91,
+                    score_label: "cosine",
+                  },
+                ],
+              },
+              {
+                id: "cited",
+                label: "Final cited sources",
+                detail: "Highlighted 1 cited source.",
+                candidates: [
+                  {
+                    chunk_id: "d1::0000",
+                    filename: "manual.txt",
+                    heading_path: "Warranty",
+                    score: 0.91,
+                    score_label: "cited",
+                  },
+                ],
+              },
+            ],
+          },
+          createdAt: "2026-12-29T00:00:01Z",
+        },
+      ],
+    };
+
+    try {
+      render(
+        <GalaxyWorkspace
+          sessionId="00000000-0000-4000-8000-000000000001"
+          hasDocuments={true}
+          selectedDocIds={[]}
+          activeConversation={replayConv}
+          onOpenMobileSidebar={() => {}}
+          onSelectCitation={() => {}}
+        />
+      );
+
+      await user.click(
+        await screen.findByRole("button", { name: /replay retrieval and answer/i })
+      );
+
+      const hud = screen.getByTestId("replay-hud");
+      expect(hud).toHaveTextContent("Answer Replay · Step 1 / 2");
+      expect(screen.getByRole("button", { name: /resume/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /next/i })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

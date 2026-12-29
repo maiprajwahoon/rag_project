@@ -260,6 +260,7 @@ export function useChat({
                 refusalReason: ev.refusal_reason,
                 retrievalScores: ev.retrieval_scores,
                 searchMode: ev.search_mode,
+                replayTrace: ev.replay_trace ?? m.replayTrace ?? null,
               }));
               setLastRetryQuestion(null);
             } else if (ev.type === "error") {

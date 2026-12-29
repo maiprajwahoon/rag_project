@@ -28,6 +28,19 @@ export interface ProjectedLabelPoint {
   kind: "sun" | "match";
 }
 
+export interface ReplayHighlightState {
+  /** Candidate planets glowing in cool cyan during early replay steps. */
+  candidateChunkIds: string[];
+  /** Rejected candidate planets fading down once filtered out. */
+  mutedChunkIds: string[];
+  /** Final kept/cited planets glowing brightly in warm gold. */
+  litChunkIds: string[];
+  /** Planet to focus during the current replay stage, if any. */
+  focusChunkId: string | null;
+  /** Optional zoom distance override during replay (wide on candidates, closer on final sources). */
+  cameraRadius?: number;
+}
+
 interface GalaxyCanvasProps {
   stars: GalaxyStar[];
   galaxies?: GalaxyGroup[];
@@ -40,6 +53,7 @@ interface GalaxyCanvasProps {
   resetSignal: number;
   reducedMotion: boolean;
   paused?: boolean;
+  replayState?: ReplayHighlightState | null;
   onHoverStar: (starId: string | null) => void;
   onSelectStar: (star: GalaxyStar) => void;
   onSelectSun?: (docId: string) => void;
@@ -106,6 +120,7 @@ export function GalaxyCanvas({
   resetSignal,
   reducedMotion,
   paused = false,
+  replayState = null,
   onHoverStar,
   onSelectStar,
   onSelectSun,
@@ -124,6 +139,7 @@ export function GalaxyCanvas({
   const litRankRef = useRef<Record<string, number>>(litRankByChunkId);
   const reducedRef = useRef<boolean>(reducedMotion);
   const pausedRef = useRef<boolean>(paused);
+  const replayRef = useRef<ReplayHighlightState | null>(replayState);
   const onHoverRef = useRef(onHoverStar);
   const onSelectRef = useRef(onSelectStar);
   const onSelectSunRef = useRef(onSelectSun);
@@ -172,6 +188,7 @@ export function GalaxyCanvas({
     litRankRef.current = litRankByChunkId;
     reducedRef.current = reducedMotion;
     pausedRef.current = paused;
+    replayRef.current = replayState;
     onHoverRef.current = onHoverStar;
     onSelectRef.current = onSelectStar;
     onSelectSunRef.current = onSelectSun;
@@ -183,13 +200,19 @@ export function GalaxyCanvas({
     litRankByChunkId,
     reducedMotion,
     paused,
+    replayState,
     onHoverStar,
     onSelectStar,
     onSelectSun,
   ]);
 
-  // Camera zoom presets on target change or reset
+  // Camera zoom presets on target change, replay stage, or reset
   useEffect(() => {
+    if (replayState) {
+      orbitGoalRef.current.radius = replayState.cameraRadius ?? (replayState.focusChunkId ? 7.2 : 24);
+      orbitGoalRef.current.phi = replayState.focusChunkId ? 1.15 : 1.02;
+      return;
+    }
     if (focusedStarId) {
       orbitGoalRef.current.radius = 5.4;
       orbitGoalRef.current.phi = 1.18;
@@ -197,7 +220,7 @@ export function GalaxyCanvas({
       orbitGoalRef.current.radius = 12.5;
       orbitGoalRef.current.phi = 1.04;
     }
-  }, [focusedStarId, focusedDocId]);
+  }, [focusedStarId, focusedDocId, replayState]);
 
   useEffect(() => {
     if (resetSignal > 0) {
@@ -871,18 +894,50 @@ export function GalaxyCanvas({
         }
       }
 
-      // Highlight ONLY chunks used in the answer; dim others when query is active
+      // Highlight ONLY chunks used in the answer, OR animate replay step overrides
       const litMap = litRankRef.current;
       const litCount = Object.keys(litMap).length;
       const queryActive = hasQueryRef.current;
       const hovId = hoveredRef.current;
-      const focStarId = focusedStarRef.current;
+      const activeReplay = replayRef.current;
+      const focStarId = activeReplay?.focusChunkId ?? focusedStarRef.current;
+
+      const replayCandSet = activeReplay ? new Set(activeReplay.candidateChunkIds) : null;
+      const replayLitSet = activeReplay ? new Set(activeReplay.litChunkIds) : null;
+      const replayMutedSet = activeReplay ? new Set(activeReplay.mutedChunkIds) : null;
 
       for (const p of planetRuntimes) {
         const rank = litMap[p.star.chunk_id];
         const isLit = typeof rank === "number";
         const isFocus = p.star.star_id === focStarId;
         const isHover = p.star.star_id === hovId;
+
+        if (activeReplay && replayCandSet && replayLitSet && replayMutedSet) {
+          if (replayLitSet.has(p.star.chunk_id)) {
+            p.mat.emissive.setHex(0xffd275);
+            p.mat.emissiveIntensity = 1.45;
+            p.haloMat.color.setHex(0xffdca8);
+            p.haloMat.opacity = 0.96;
+            p.mesh.scale.setScalar(p.radius * 1.26);
+          } else if (replayCandSet.has(p.star.chunk_id)) {
+            p.mat.emissive.setHex(0x38bdf8);
+            p.mat.emissiveIntensity = 1.05;
+            p.haloMat.color.setHex(0x7dd3fc);
+            p.haloMat.opacity = 0.82;
+            p.mesh.scale.setScalar(p.radius * 1.15);
+          } else if (replayMutedSet.has(p.star.chunk_id)) {
+            p.mat.emissive.setHex(0x000000);
+            p.mat.emissiveIntensity = 0.0;
+            p.haloMat.opacity = 0.0;
+            p.mesh.scale.setScalar(p.radius * 0.72);
+          } else {
+            p.mat.emissive.setHex(0x000000);
+            p.mat.emissiveIntensity = 0.0;
+            p.haloMat.opacity = 0.0;
+            p.mesh.scale.setScalar(p.radius * 0.82);
+          }
+          continue;
+        }
 
         if (queryActive && litCount > 0) {
           if (isLit) {
@@ -1065,14 +1120,30 @@ export function GalaxyCanvas({
           {stars.map((star) => {
             const cleanHeading = getCleanHeadingPath(star.heading_path, star.page_number);
             const rank = litRankByChunkId[star.chunk_id];
-            const isMatched = typeof rank === "number";
+            const replayLit = replayState?.litChunkIds.includes(star.chunk_id);
+            const replayCand = replayState?.candidateChunkIds.includes(star.chunk_id);
+            const replayMuted = replayState?.mutedChunkIds.includes(star.chunk_id);
+            const isMatched = typeof rank === "number" || Boolean(replayLit);
             return (
               <li
                 key={star.star_id}
                 className="flex flex-col justify-between rounded-2xl border p-3 text-xs transition"
                 style={{
-                  borderColor: isMatched ? "#60a5fa" : "rgba(255,255,255,0.1)",
-                  backgroundColor: isMatched ? "rgba(59,130,246,0.14)" : "rgba(255,255,255,0.04)",
+                  borderColor: replayLit
+                    ? "#fbbf24"
+                    : replayCand
+                      ? "#38bdf8"
+                      : isMatched
+                        ? "#60a5fa"
+                        : "rgba(255,255,255,0.1)",
+                  backgroundColor: replayLit
+                    ? "rgba(251,191,36,0.14)"
+                    : replayCand
+                      ? "rgba(56,189,248,0.14)"
+                      : isMatched
+                        ? "rgba(59,130,246,0.14)"
+                        : "rgba(255,255,255,0.04)",
+                  opacity: replayMuted && !replayLit && !replayCand ? 0.42 : 1,
                 }}
               >
                 <div>
