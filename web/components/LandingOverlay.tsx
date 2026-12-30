@@ -91,8 +91,7 @@ export function LandingOverlay({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[40px] px-2 text-[13px] font-medium underline underline-offset-4 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
-                style={{ color: "var(--text-primary)" }}
+                className="ed-link min-h-[40px] px-2 text-[13px] font-medium"
               >
                 Add a document
               </button>

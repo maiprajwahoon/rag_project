@@ -12,7 +12,7 @@ import { useDocuments } from "@/hooks/useDocuments";
 import { useHealth } from "@/hooks/useHealth";
 import { useSession } from "@/hooks/useSession";
 import { useTheme } from "@/hooks/useTheme";
-import { REDUCED_FADE_TRANSITION, SPRING_GENTLE } from "@/lib/motion";
+import { PANEL_TRANSITION, REDUCED_FADE_TRANSITION } from "@/lib/motion";
 import type { Citation } from "@/lib/types";
 
 const CitationDrawer = dynamic(
@@ -154,10 +154,10 @@ export default function HomePage() {
             ) : (
               <motion.div
                 key="workspace-shell"
-                initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.99 }}
-                transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={reduced ? REDUCED_FADE_TRANSITION : PANEL_TRANSITION}
                 className="relative z-10 flex h-dvh w-full overflow-hidden"
               >
                 <Sidebar

@@ -222,7 +222,7 @@ export function PdfSourceViewer({
               setPageNumber((p) => Math.max(1, p - 1));
             }}
             aria-label="Previous page"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-[border-color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
             style={{ borderColor: "var(--border-hairline)" }}
           >
             <ChevronLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -239,7 +239,7 @@ export function PdfSourceViewer({
               setPageNumber((p) => (numPages > 0 ? Math.min(numPages, p + 1) : p + 1));
             }}
             aria-label="Next page"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-[border-color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
             style={{ borderColor: "var(--border-hairline)" }}
           >
             <ChevronRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -251,7 +251,7 @@ export function PdfSourceViewer({
             type="button"
             onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
             aria-label="Zoom out"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-[border-color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
             style={{ borderColor: "var(--border-hairline)" }}
           >
             <ZoomOut className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -263,7 +263,7 @@ export function PdfSourceViewer({
             type="button"
             onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
             aria-label="Zoom in"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-[border-color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
             style={{ borderColor: "var(--border-hairline)" }}
           >
             <ZoomIn className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -275,7 +275,7 @@ export function PdfSourceViewer({
               setZoom(1.0);
             }}
             aria-pressed={fitWidth}
-            className="inline-flex h-8 items-center gap-2 rounded-[10px] border px-2 text-[13px] font-medium transition-colors"
+            className="inline-flex h-8 items-center gap-2 rounded-[10px] border px-2 text-[13px] font-medium transition-[border-color,color,opacity,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
             style={{
               borderColor: fitWidth ? "var(--text-primary)" : "var(--border-hairline)",
               color: fitWidth ? "var(--text-primary)" : "var(--text-secondary)",

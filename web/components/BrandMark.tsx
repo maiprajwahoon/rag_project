@@ -40,7 +40,7 @@ export function BrandMark({ onClick, title }: BrandMarkProps) {
       type="button"
       onClick={onClick}
       title={title}
-      className="inline-flex items-center gap-2 rounded-[10px] text-left transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+      className="inline-flex items-center gap-2 rounded-[10px] text-left transition-[opacity,transform] duration-150 ease-out hover:opacity-85 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
     >
       {inner}
     </button>

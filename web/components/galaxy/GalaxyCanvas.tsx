@@ -1039,7 +1039,7 @@ export function GalaxyCanvas({
             return (
               <li
                 key={star.star_id}
-                className="ed-card flex flex-col justify-between p-4 text-[13px] transition-colors"
+                className="ed-row flex flex-col justify-between p-4 text-[13px]"
                 style={{
                   borderColor:
                     replayLit || isMatched || replayCand

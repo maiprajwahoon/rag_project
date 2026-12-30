@@ -18,9 +18,10 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { formatCitationChipLabel } from "@/lib/citationLabel";
 import {
   getMessageMotionProps,
+  HOVER_TRANSITION,
+  PANEL_TRANSITION,
   PRESS_TAP,
   REDUCED_FADE_TRANSITION,
-  SPRING_SNAPPY,
 } from "@/lib/motion";
 import type { Citation, StoredMessage } from "@/lib/types";
 
@@ -439,24 +440,22 @@ export const MessageBubble = memo(function MessageBubble({
                     <motion.button
                       key={`${citation.chunk_id}-${idx}`}
                       type="button"
-                      layoutId={reduced ? undefined : chipLayoutId}
                       initial={
                         reduced ? { opacity: 0 } : { opacity: 0, y: 6 }
                       }
                       animate={{ opacity: isOpenInDrawer ? 0.35 : 1, y: 0 }}
-                      whileHover={reduced ? undefined : { y: -2 }}
                       whileTap={reduced ? undefined : PRESS_TAP}
                       transition={
                         reduced
                           ? REDUCED_FADE_TRANSITION
-                          : { ...SPRING_SNAPPY, delay: idx * 0.05 }
+                          : { ...HOVER_TRANSITION, delay: idx * 0.04 }
                       }
                       onClick={(e) => {
                         e.stopPropagation();
                         onSelectCitation(citation, idx + 1, chipLayoutId, message.content);
                       }}
                       aria-label={`Open citation ${idx + 1}: ${citation.source_path}`}
-                      className="inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-colors hover:border-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+                      className="inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-[border-color,background-color,color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                       style={{
                         backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",
@@ -514,7 +513,7 @@ export const MessageBubble = memo(function MessageBubble({
                         setShowClaims((prev) => !prev);
                       }
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] border px-2 py-1 text-[13px] transition-colors hover:border-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+                    className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] border px-2 py-1 text-[13px] transition-[border-color,color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                     style={{
                       backgroundColor: "var(--bg-canvas)",
                       borderColor: "var(--border-hairline)",
@@ -549,7 +548,7 @@ export const MessageBubble = memo(function MessageBubble({
                         onReplay(message);
                       }}
                       aria-label="Replay retrieval and answer"
-                      className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-colors hover:border-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+                      className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-[border-color,color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                       style={{
                         backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",
@@ -567,7 +566,7 @@ export const MessageBubble = memo(function MessageBubble({
                     void handleCopyAnswer();
                   }}
                   aria-label="Copy whole answer"
-                  className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] px-2 py-1 text-[13px] transition-colors hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+                  className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] px-2 py-1 text-[13px] transition-[background-color,color,opacity,transform] duration-150 ease-out hover:bg-[var(--bg-canvas)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                   style={{ color: "var(--text-secondary)" }}
                 >
                   {copiedAnswer ? (
@@ -593,11 +592,11 @@ export const MessageBubble = memo(function MessageBubble({
             message.claims.length > 0 && (
             <motion.ul
               aria-label="Line-by-line check"
-              initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-              transition={REDUCED_FADE_TRANSITION}
-              className="space-y-2 overflow-hidden border-t pt-4 text-[13px]"
+              initial={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={reduced ? REDUCED_FADE_TRANSITION : PANEL_TRANSITION}
+              className="space-y-2 border-t pt-4 text-[13px]"
               style={{ borderColor: "var(--border-hairline)" }}
             >
               {(showClaims ? message.claims : unsupportedClaims).map((claim, cIdx) => (

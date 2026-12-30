@@ -5,7 +5,7 @@ import { AlertCircle, Check, FileText, Trash2, UploadCloud, X } from "lucide-rea
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import { ACCEPTED_MIME_STRING, DEFAULT_MAX_UPLOAD_MB } from "@/lib/constants";
-import { REDUCED_FADE_TRANSITION, SPRING_SNAPPY } from "@/lib/motion";
+import { HOVER_TRANSITION, REDUCED_FADE_TRANSITION } from "@/lib/motion";
 import type { DocumentSummary, UploadingFileItem } from "@/lib/types";
 
 interface DocumentsPanelProps {
@@ -103,20 +103,19 @@ export function DocumentsPanel({
           Documents ({documents.length})
         </h2>
         <AnimatePresence>
-          {selectedDocIds.length > 0 && (
-            <motion.button
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
-              type="button"
-              onClick={onClearSelection}
-              className="text-[13px] font-medium underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
-              style={{ color: "var(--text-primary)" }}
-            >
-              Clear ({selectedDocIds.length})
-            </motion.button>
-          )}
+        {selectedDocIds.length > 0 && (
+          <motion.button
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reduced ? REDUCED_FADE_TRANSITION : HOVER_TRANSITION}
+            type="button"
+            onClick={onClearSelection}
+            className="ed-link text-[13px] font-medium"
+          >
+            Clear ({selectedDocIds.length})
+          </motion.button>
+        )}
         </AnimatePresence>
       </div>
 
@@ -127,7 +126,7 @@ export function DocumentsPanel({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
-        className="rounded-[10px] border border-dashed p-4 text-center transition-colors"
+        className="rounded-[10px] border border-dashed p-4 text-center transition-[border-color,background-color] duration-150 ease-out"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: dragging ? "var(--text-primary)" : "var(--border-hairline)",
@@ -158,8 +157,7 @@ export function DocumentsPanel({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="font-medium underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
-            style={{ color: "var(--text-primary)" }}
+            className="ed-link font-medium"
           >
             add a document
           </button>
@@ -177,14 +175,12 @@ export function DocumentsPanel({
               return (
                 <motion.li
                   key={item.id}
-                  layout={!reduced}
                   initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
-                  className="overflow-hidden rounded-[10px] border p-2 text-[13px]"
+                  exit={{ opacity: 0 }}
+                  transition={reduced ? REDUCED_FADE_TRANSITION : HOVER_TRANSITION}
+                  className="ed-row overflow-hidden p-2 text-[13px]"
                   style={{
-                    backgroundColor: "var(--bg-surface)",
                     borderColor: isError ? "var(--text-secondary)" : "var(--border-hairline)",
                   }}
                 >
@@ -220,7 +216,7 @@ export function DocumentsPanel({
                       type="button"
                       onClick={() => onDismissUpload(item.id)}
                       aria-label={`Dismiss upload status for ${item.filename}`}
-                      className="rounded-[10px] p-1 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+                      className="rounded-[10px] p-1 transition-[opacity,transform] duration-150 ease-out hover:opacity-80 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -278,13 +274,12 @@ export function DocumentsPanel({
               return (
                 <motion.li
                   key={doc.doc_id}
-                  layout={!reduced}
                   initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                  transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                  exit={{ opacity: 0 }}
+                  transition={reduced ? REDUCED_FADE_TRANSITION : HOVER_TRANSITION}
                   title={isFailed && doc.error ? doc.error : undefined}
-                  className="group flex min-h-[40px] items-center justify-between gap-2 rounded-[10px] px-2 py-1 text-[13px] transition-colors hover:bg-[var(--bg-surface)]"
+                  className="ed-row group flex min-h-[40px] items-center justify-between gap-2 px-2 py-1 text-[13px]"
                 >
                   <label
                     className={`flex min-w-0 flex-1 items-center gap-2 ${
@@ -301,7 +296,7 @@ export function DocumentsPanel({
                     />
                     <span
                       aria-hidden="true"
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--text-primary)]"
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-[background-color,border-color,color] duration-150 ease-out peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--text-primary)]"
                       style={{
                         backgroundColor: checked
                           ? "var(--btn-primary-bg)"
@@ -342,7 +337,7 @@ export function DocumentsPanel({
                     type="button"
                     onClick={() => onDeleteDocument(doc.doc_id)}
                     aria-label={`Delete ${doc.filename}`}
-                    className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[10px] opacity-65 transition hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+                    className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[10px] opacity-65 transition-[opacity,transform] duration-150 ease-out hover:opacity-100 active:scale-[0.98] focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />

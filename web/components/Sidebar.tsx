@@ -10,7 +10,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import type { HealthStatus } from "@/hooks/useHealth";
-import { REDUCED_FADE_TRANSITION, SPRING_GENTLE } from "@/lib/motion";
+import { PANEL_TRANSITION, REDUCED_FADE_TRANSITION } from "@/lib/motion";
 import type {
   DocumentSummary,
   ThemePreference,
@@ -85,7 +85,7 @@ export function Sidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close sidebar"
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[var(--bg-surface)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -96,7 +96,7 @@ export function Sidebar({
             onClick={() => setCollapsed(true)}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[var(--bg-surface)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -143,7 +143,7 @@ export function Sidebar({
           onClick={() => setCollapsed(false)}
           aria-label="Expand sidebar"
           title="Expand sidebar"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[var(--bg-surface)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -154,7 +154,7 @@ export function Sidebar({
           onClick={() => setCollapsed(false)}
           aria-label={`Documents (${documents.length})`}
           title={`Documents (${documents.length})`}
-          className="relative inline-flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+          className="relative inline-flex h-10 w-10 items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[var(--bg-surface)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <FolderOpen className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -182,14 +182,13 @@ export function Sidebar({
 
   return (
     <>
-      <motion.aside
-        initial={false}
-        animate={{ width: collapsed ? 64 : 240 }}
-        transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
-        className="hidden shrink-0 overflow-hidden lg:block"
+      <aside
+        className={`hidden shrink-0 overflow-hidden lg:block ${
+          collapsed ? "w-16" : "w-60"
+        }`}
       >
         {collapsed ? renderCollapsedRail() : renderFullSidebar(false)}
-      </motion.aside>
+      </aside>
 
       <AnimatePresence>
         {mobileOpen && (
@@ -210,7 +209,7 @@ export function Sidebar({
               initial={reduced ? { opacity: 0 } : { x: "-100%" }}
               animate={reduced ? { opacity: 1 } : { x: 0 }}
               exit={reduced ? { opacity: 0 } : { x: "-100%" }}
-              transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
+              transition={reduced ? REDUCED_FADE_TRANSITION : PANEL_TRANSITION}
               drag={reduced ? false : "x"}
               dragConstraints={{ left: -280, right: 0 }}
               dragElastic={0.1}

@@ -1,24 +1,25 @@
 import type { Transition } from "motion/react";
 
-export const SPRING_SNAPPY: Transition = {
-  type: "spring",
-  stiffness: 380,
-  damping: 32,
-  mass: 0.9,
+export const HOVER_TRANSITION: Transition = {
+  duration: 0.15,
+  ease: "easeOut",
 };
 
-export const SPRING_GENTLE: Transition = {
-  type: "spring",
-  stiffness: 260,
-  damping: 28,
-  mass: 1,
+export const PANEL_TRANSITION: Transition = {
+  duration: 0.2,
+  ease: "easeOut",
 };
+
+export const SPRING_SNAPPY: Transition = HOVER_TRANSITION;
+
+export const SPRING_GENTLE: Transition = PANEL_TRANSITION;
 
 export const REDUCED_FADE_TRANSITION: Transition = {
-  duration: 0.16,
+  duration: 0.15,
+  ease: "easeOut",
 };
 
-export const PRESS_TAP = { scale: 0.97 };
+export const PRESS_TAP = { scale: 0.98 };
 
 export function getMessageMotionProps(
   reducedMotion: boolean | null,
@@ -33,9 +34,9 @@ export function getMessageMotionProps(
     };
   }
   return {
-    initial: { opacity: 0, y: 8, filter: "blur(4px)" },
-    animate: { opacity: 1, y: 0, filter: "blur(0px)" },
-    exit: { opacity: 0, y: -4, filter: "blur(2px)" },
-    transition: { ...SPRING_SNAPPY, delay: delaySeconds },
+    initial: { opacity: 0, y: 8 },
+    animate: { opacity: 1, y: 0 },
+    exit: { opacity: 0, y: -4 },
+    transition: { ...PANEL_TRANSITION, delay: delaySeconds },
   };
 }

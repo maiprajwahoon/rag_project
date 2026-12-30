@@ -92,11 +92,17 @@ body {
     font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
-    transition: opacity 150ms ease;
+    transition-property: transform, opacity, background-color, border-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
   }
 
   .ed-btn-primary:hover:not(:disabled) {
     opacity: 0.9;
+  }
+
+  .ed-btn-primary:active:not(:disabled) {
+    transform: scale(0.98);
   }
 
   .ed-btn-primary:disabled {
@@ -119,16 +125,60 @@ body {
     font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
-    transition: border-color 150ms ease;
+    transition-property: transform, opacity, background-color, border-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
   }
 
   .ed-btn-secondary:hover:not(:disabled) {
     border-color: var(--text-secondary);
   }
 
+  .ed-btn-secondary:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
   .ed-btn-secondary:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+  }
+
+  .ed-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    border-radius: var(--radius);
+    transition-property: transform, opacity, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  .ed-link:hover:not(:disabled) {
+    opacity: 0.8;
+  }
+
+  .ed-link:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .ed-row {
+    border: 1px solid var(--border-hairline);
+    background-color: var(--bg-surface);
+    border-radius: var(--radius);
+    transition-property: transform, opacity, background-color, border-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  .ed-row:hover {
+    border-color: var(--text-secondary);
+  }
+
+  .ed-row:active {
+    transform: scale(0.98);
   }
 
   .ed-input {
@@ -140,20 +190,27 @@ body {
     background-color: var(--bg-surface);
     color: var(--text-primary);
     font-size: var(--fs-15);
-    transition: border-color 150ms ease;
+    transition-property: opacity, background-color, border-color, color;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
   }
 
   .ed-input::placeholder {
     color: var(--text-secondary);
   }
 
-  .ed-input:focus {
+  .ed-input:focus,
+  .ed-input:focus-within {
     outline: none;
     border-color: var(--text-secondary);
   }
 
   .ed-btn-primary:focus-visible,
-  .ed-btn-secondary:focus-visible {
+  .ed-btn-secondary:focus-visible,
+  .ed-link:focus-visible,
+  .ed-row:focus-visible,
+  .ed-input:focus-visible,
+  .ed-input:has(> input:focus-visible) {
     outline: 2px solid var(--text-primary);
     outline-offset: 2px;
   }
@@ -177,6 +234,24 @@ body {
 *::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb);
   border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-btn-primary,
+  .ed-btn-secondary,
+  .ed-link,
+  .ed-row,
+  .ed-input {
+    transition-property: opacity, background-color, border-color, color;
+    transition-duration: 0.01ms;
+  }
+
+  .ed-btn-primary:active:not(:disabled),
+  .ed-btn-secondary:active:not(:disabled),
+  .ed-link:active:not(:disabled),
+  .ed-row:active {
+    transform: none;
+  }
 }
 
 *::-webkit-scrollbar-thumb:hover {

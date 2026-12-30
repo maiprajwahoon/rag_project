@@ -26,9 +26,10 @@ import {
 } from "@/lib/highlightMatcher";
 import { getCleanHeadingPath } from "@/lib/citationLabel";
 import {
+  HOVER_TRANSITION,
+  PANEL_TRANSITION,
   PRESS_TAP,
   REDUCED_FADE_TRANSITION,
-  SPRING_GENTLE,
 } from "@/lib/motion";
 import type {
   Citation,
@@ -127,7 +128,6 @@ export function CitationDrawer({
   citation,
   citationIndex,
   answerText,
-  layoutId,
   sessionId,
   autoOpenSource = false,
   onClose,
@@ -317,24 +317,11 @@ export function CitationDrawer({
             role="dialog"
             aria-modal="true"
             aria-label={`Citation ${citationIndex ?? ""} details`}
-            layoutId={reduced ? undefined : layoutId}
-            initial={
-              reduced || layoutId
-                ? { opacity: 0 }
-                : { x: 36, opacity: 0 }
-            }
-            animate={
-              reduced || layoutId
-                ? { opacity: 1 }
-                : { x: 0, opacity: 1 }
-            }
-            exit={
-              reduced || layoutId
-                ? { opacity: 0 }
-                : { x: 36, opacity: 0 }
-            }
-            transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_GENTLE}
-            className={`flex h-full w-full min-w-0 flex-col overflow-x-hidden border-l transition-[max-width] duration-200 ${
+            initial={reduced ? { opacity: 0 } : { x: 24, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={reduced ? { opacity: 0 } : { x: 24, opacity: 0 }}
+            transition={reduced ? REDUCED_FADE_TRANSITION : PANEL_TRANSITION}
+            className={`flex h-full w-full min-w-0 flex-col overflow-x-hidden border-l ${
               sourceOpen ? "max-w-4xl" : "max-w-lg"
             }`}
             style={{
@@ -391,10 +378,10 @@ export function CitationDrawer({
                 ref={closeButtonRef}
                 type="button"
                 whileTap={reduced ? undefined : PRESS_TAP}
+                transition={HOVER_TRANSITION}
                 onClick={onClose}
                 aria-label="Close citation drawer"
-                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
-                style={{ color: "var(--text-secondary)" }}
+                className="ed-btn-secondary min-h-[40px] min-w-[40px] px-2"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               </motion.button>

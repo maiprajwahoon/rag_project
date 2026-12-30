@@ -31,7 +31,7 @@ export function HealthBadge({
       onClick={onRefresh}
       aria-label={`API health status: ${label}. Click to refresh.`}
       title={`API status: ${label}`}
-      className="inline-flex min-h-[32px] items-center gap-2 rounded-[10px] px-2 text-[13px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+      className="inline-flex min-h-[32px] items-center gap-2 rounded-[10px] px-2 text-[13px] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[var(--bg-surface)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
       style={{ color: "var(--text-secondary)" }}
     >
       <span

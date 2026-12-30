@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CitationDrawer } from "@/components/CitationDrawer";
 import { MessageBubble } from "@/components/MessageBubble";
-import { getMessageMotionProps } from "@/lib/motion";
+import {
+  getMessageMotionProps,
+  HOVER_TRANSITION,
+  PANEL_TRANSITION,
+  PRESS_TAP,
+} from "@/lib/motion";
 import type { Citation, StoredMessage } from "@/lib/types";
 
 afterEach(() => {
@@ -65,8 +70,12 @@ describe("Reduced motion & citation drawer flow", () => {
     expect(reduced.animate).toEqual({ opacity: 1 });
 
     const normal = getMessageMotionProps(false);
-    expect(normal.initial).toMatchObject({ opacity: 0, y: 8, filter: "blur(4px)" });
-    expect(normal.animate).toMatchObject({ opacity: 1, y: 0, filter: "blur(0px)" });
+    expect(normal.initial).toMatchObject({ opacity: 0, y: 8 });
+    expect(normal.animate).toMatchObject({ opacity: 1, y: 0 });
+    expect("filter" in normal.initial).toBe(false);
+    expect(HOVER_TRANSITION).toMatchObject({ duration: 0.15, ease: "easeOut" });
+    expect(PANEL_TRANSITION).toMatchObject({ duration: 0.2, ease: "easeOut" });
+    expect(PRESS_TAP).toEqual({ scale: 0.98 });
   });
 
   it("renders newly arrived answer immediately when prefers-reduced-motion matches", async () => {
