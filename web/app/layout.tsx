@@ -1,25 +1,18 @@
 import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono, Source_Serif_4 } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 
 import { APP_NAME } from "@/lib/constants";
 
 import "./globals.css";
 
-const inter = Inter({
+const geist = Geist({
   variable: "--font-ui-sans",
   subsets: ["latin"],
   display: "swap",
 });
 
-const sourceSerif = Source_Serif_4({
-  variable: "--font-ui-serif",
-  weight: ["400", "500", "600"],
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   variable: "--font-ui-mono",
   subsets: ["latin"],
   display: "swap",
@@ -27,16 +20,14 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: `${APP_NAME} — Ask your documents`,
+    default: `${APP_NAME} — Your notes, written in the stars`,
     template: `%s · ${APP_NAME}`,
   },
-  description:
-    "Upload PDF, DOCX, TXT, or Markdown files, ask questions, and inspect cited source passages.",
+  description: "Ask a question and see the exact page that answers it.",
   applicationName: APP_NAME,
   openGraph: {
-    title: `${APP_NAME} — Ask your documents`,
-    description:
-      "Upload PDF, DOCX, TXT, or Markdown files, ask questions, and inspect cited source passages.",
+    title: `${APP_NAME} — Your notes, written in the stars`,
+    description: "Ask a question and see the exact page that answers it.",
     type: "website",
     siteName: APP_NAME,
   },
@@ -46,7 +37,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#171614",
+  themeColor: "#0B0C0E",
 };
 
 export default function RootLayout({
@@ -56,7 +47,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${sourceSerif.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${geist.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">{children}</body>
     </html>

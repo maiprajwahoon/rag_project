@@ -2,7 +2,7 @@
 
 import { APP_NAME } from "@/lib/constants";
 
-import { PixelCatLogo } from "./PixelCatLogo";
+import { StarLogo } from "./PixelCatLogo";
 
 interface BrandMarkProps {
   onClick?: () => void;
@@ -13,17 +13,17 @@ export function BrandMark({ onClick, title }: BrandMarkProps) {
   const inner = (
     <>
       <span
-        className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border"
         style={{
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-hairline)",
           color: "var(--text-primary)",
         }}
       >
-        <PixelCatLogo className="h-4 w-4" />
+        <StarLogo className="h-4 w-4" />
       </span>
       <span
-        className="font-heading text-[20px] font-medium tracking-[-0.01em]"
+        className="text-[20px] font-medium tracking-[-0.02em]"
         style={{ color: "var(--text-primary)" }}
       >
         {APP_NAME}
@@ -40,7 +40,7 @@ export function BrandMark({ onClick, title }: BrandMarkProps) {
       type="button"
       onClick={onClick}
       title={title}
-      className="inline-flex items-center gap-2 rounded-[8px] text-left transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      className="inline-flex items-center gap-2 rounded-[10px] text-left transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
     >
       {inner}
     </button>

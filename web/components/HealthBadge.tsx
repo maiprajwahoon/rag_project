@@ -16,26 +16,22 @@ export function HealthBadge({
   compact = false,
 }: HealthBadgeProps) {
   const dotColor =
-    status === "online"
-      ? "#4A9E74"
-      : status === "offline"
-        ? "#D97757"
-        : "#A8A29A";
+    status === "online" ? "var(--text-primary)" : "var(--text-secondary)";
 
   const label =
     status === "online"
-      ? "API online"
+      ? "Connected"
       : status === "offline"
-        ? "API offline"
-        : "Checking API...";
+        ? "Server offline"
+        : "Connecting...";
 
   return (
     <button
       type="button"
       onClick={onRefresh}
       aria-label={`API health status: ${label}. Click to refresh.`}
-      title={`API health: ${label}`}
-      className="inline-flex min-h-[36px] items-center gap-2 rounded-[8px] px-2 text-[14px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      title={`API status: ${label}`}
+      className="inline-flex min-h-[32px] items-center gap-2 rounded-[10px] px-2 text-[13px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
       style={{ color: "var(--text-secondary)" }}
     >
       <span

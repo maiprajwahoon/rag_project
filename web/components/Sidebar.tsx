@@ -72,7 +72,7 @@ export function Sidebar({
       }}
     >
       <div
-        className="flex h-16 items-center justify-between border-b px-4"
+        className="flex h-16 shrink-0 items-center justify-between border-b px-4"
         style={{ borderColor: "var(--border-hairline)" }}
       >
         <BrandMark
@@ -85,7 +85,7 @@ export function Sidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close sidebar"
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -96,7 +96,7 @@ export function Sidebar({
             onClick={() => setCollapsed(true)}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
             style={{ color: "var(--text-secondary)" }}
           >
             <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -121,7 +121,7 @@ export function Sidebar({
       </div>
 
       <div
-        className="flex items-center justify-between border-t px-4 py-2"
+        className="flex h-[72px] shrink-0 items-center justify-between border-t p-4"
         style={{ borderColor: "var(--border-hairline)" }}
       >
         <HealthBadge status={healthStatus} onRefresh={onRefreshHealth} />
@@ -143,7 +143,7 @@ export function Sidebar({
           onClick={() => setCollapsed(false)}
           aria-label="Expand sidebar"
           title="Expand sidebar"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <PanelLeftOpen className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -154,16 +154,16 @@ export function Sidebar({
           onClick={() => setCollapsed(false)}
           aria-label={`Documents (${documents.length})`}
           title={`Documents (${documents.length})`}
-          className="relative inline-flex h-10 w-10 items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="relative inline-flex h-10 w-10 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <FolderOpen className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           {documents.length > 0 && (
             <span
-              className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-[4px] px-1 text-[14px] font-medium"
+              className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-[4px] px-1 text-[13px] font-medium"
               style={{
-                backgroundColor: "var(--accent)",
-                color: "#171614",
+                backgroundColor: "var(--btn-primary-bg)",
+                color: "var(--btn-primary-fg)",
               }}
             >
               {documents.length}
@@ -199,7 +199,7 @@ export function Sidebar({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={REDUCED_FADE_TRANSITION}
-              className="fixed inset-0 bg-black/55"
+              className="fixed inset-0 bg-black/60"
               onClick={onCloseMobile}
               aria-hidden="true"
             />

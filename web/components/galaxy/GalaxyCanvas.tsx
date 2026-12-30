@@ -251,42 +251,42 @@ export function GalaxyCanvas({
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
-    renderer.setClearColor(0x141311, 1);
+    renderer.setClearColor(0x0b0c0e, 1);
 
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x141311);
-    scene.fog = new THREE.FogExp2(0x141311, 0.0055);
+    scene.background = new THREE.Color(0x0b0c0e);
+    scene.fog = new THREE.FogExp2(0x0b0c0e, 0.0045);
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 260);
 
-    // Subtle bloom only on the highest-energy highlights; no glaring haze
+    // Subtle bloom only on bright sun/highlights
     const composer = new EffectComposer(renderer);
     const renderPass = new RenderPass(scene, camera);
     composer.addPass(renderPass);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(width, height),
-      0.14, // calm low strength
-      0.18, // tight radius
-      0.88 // high threshold
+      0.14,
+      0.18,
+      0.88
     );
     composer.addPass(bloomPass);
     const outputPass = new OutputPass();
     composer.addPass(outputPass);
 
     // Quiet fill light so unlit sides of planets stay legible without haze
-    const ambientLight = new THREE.AmbientLight(0x8c847a, 0.65);
+    const ambientLight = new THREE.AmbientLight(0x8b8f98, 0.65);
     scene.add(ambientLight);
-    const galacticCoreLight = new THREE.PointLight(0xe8d9c5, 6, 55, 1.4);
+    const galacticCoreLight = new THREE.PointLight(0xedeef0, 5, 55, 1.4);
     galacticCoreLight.position.set(0, 0, 0);
     scene.add(galacticCoreLight);
 
     const disposables: Array<{ dispose: () => void }> = [];
     const textures: THREE.Texture[] = [];
 
-    // 1. Quiet, sparse dark-space starfield (much fewer particles, zero central haze)
+    // 1. Quiet dark night-sky starfield (color comes only from planets/suns)
     const galaxyGroup = new THREE.Group();
     scene.add(galaxyGroup);
 
@@ -295,11 +295,10 @@ export function GalaxyCanvas({
     const gPos = new Float32Array(starParticleCount * 3);
     const gCol = new Float32Array(starParticleCount * 3);
 
-    const coreWarm = new THREE.Color("#d9cfc0");
-    const armInner = new THREE.Color("#b5ada1");
-    const armMid = new THREE.Color("#8a837a");
-    const armOuter = new THREE.Color("#5f5a53");
-    const accentEmber = new THREE.Color("#d97757");
+    const coreStar = new THREE.Color("#edeef0");
+    const armInner = new THREE.Color("#b4b8c0");
+    const armMid = new THREE.Color("#8b8f98");
+    const armOuter = new THREE.Color("#565a62");
     const tmpCol = new THREE.Color();
 
     const armCount = 4;
@@ -316,7 +315,7 @@ export function GalaxyCanvas({
         z = u * Math.sin(phi) * Math.sin(theta);
         y = u * Math.cos(phi) * 0.48;
         const fade = 1 - u / 7.5;
-        tmpCol.copy(coreWarm).multiplyScalar(0.38 + 0.32 * fade);
+        tmpCol.copy(coreStar).multiplyScalar(0.35 + 0.3 * fade);
       } else if (i < 1020) {
         const armIdx = i % armCount;
         const t = Math.pow(rng(), 0.78);
@@ -334,16 +333,13 @@ export function GalaxyCanvas({
 
         const mixT = Math.min(1, radius / 32);
         if (mixT < 0.25) {
-          tmpCol.copy(coreWarm).lerp(armInner, mixT * 4);
+          tmpCol.copy(coreStar).lerp(armInner, mixT * 4);
         } else if (mixT < 0.65) {
           tmpCol.copy(armInner).lerp(armMid, (mixT - 0.25) / 0.4);
         } else {
           tmpCol.copy(armMid).lerp(armOuter, (mixT - 0.65) / 0.35);
         }
-        if (rng() < 0.05) {
-          tmpCol.lerp(accentEmber, 0.35);
-        }
-        tmpCol.multiplyScalar(0.28 + rng() * 0.38);
+        tmpCol.multiplyScalar(0.28 + rng() * 0.36);
       } else {
         const r = 28 + rng() * 46;
         const theta = rng() * Math.PI * 2;
@@ -369,8 +365,8 @@ export function GalaxyCanvas({
 
     const starSpriteTex = createRadialGlowTexture(
       [
-        [0, "rgba(242,239,232,0.9)"],
-        [0.32, "rgba(242,239,232,0.28)"],
+        [0, "rgba(237,238,240,0.9)"],
+        [0.32, "rgba(237,238,240,0.28)"],
         [1, "rgba(0,0,0,0)"],
       ],
       64
@@ -472,8 +468,8 @@ export function GalaxyCanvas({
       const sunMat = new THREE.MeshStandardMaterial({
         map: sunMap ?? undefined,
         emissiveMap: sunMap ?? undefined,
-        emissive: new THREE.Color("#d97757"),
-        emissiveIntensity: 0.62,
+        emissive: new THREE.Color("#f5d090"),
+        emissiveIntensity: 0.48,
         roughness: 0.55,
         metalness: 0.0,
       });
@@ -775,14 +771,14 @@ export function GalaxyCanvas({
 
     const syncLookAtAndVisuals = (dt: number) => {
       if (!reducedRef.current) {
-        // Gentle galactic drift & planet orbits
-        galaxyGroup.rotation.y += dt * 0.022;
+        // Gentle, slow orbital and galactic motion
+        galaxyGroup.rotation.y += dt * 0.007;
         for (const s of sunRuntimes) {
-          s.mesh.rotation.y += dt * 0.14;
+          s.mesh.rotation.y += dt * 0.045;
         }
         for (const p of planetRuntimes) {
-          p.pivot.rotation.y += dt * p.orbitSpeed;
-          p.mesh.rotation.y += dt * p.spinSpeed;
+          p.pivot.rotation.y += dt * p.orbitSpeed * 0.35;
+          p.mesh.rotation.y += dt * p.spinSpeed * 0.35;
         }
       }
 
@@ -806,16 +802,16 @@ export function GalaxyCanvas({
 
         if (activeReplay && replayCandSet && replayLitSet && replayMutedSet) {
           if (replayLitSet.has(p.star.chunk_id)) {
-            p.mat.emissive.setHex(0xd97757);
-            p.mat.emissiveIntensity = 0.68;
-            p.haloMat.color.setHex(0xd97757);
-            p.haloMat.opacity = 0.42;
+            p.mat.emissive.setHex(0xffffff);
+            p.mat.emissiveIntensity = 0.08;
+            p.haloMat.color.setHex(0xedeef0);
+            p.haloMat.opacity = 0.34;
             p.mesh.scale.setScalar(p.radius * 1.24);
           } else if (replayCandSet.has(p.star.chunk_id)) {
-            p.mat.emissive.setHex(0xa8a29a);
-            p.mat.emissiveIntensity = 0.42;
-            p.haloMat.color.setHex(0xf2efe8);
-            p.haloMat.opacity = 0.28;
+            p.mat.emissive.setHex(0x8b8f98);
+            p.mat.emissiveIntensity = 0.1;
+            p.haloMat.color.setHex(0xedeef0);
+            p.haloMat.opacity = 0.22;
             p.mesh.scale.setScalar(p.radius * 1.12);
           } else if (replayMutedSet.has(p.star.chunk_id)) {
             p.mat.emissive.setHex(0x000000);
@@ -833,22 +829,22 @@ export function GalaxyCanvas({
 
         if (queryActive && litCount > 0) {
           if (isLit) {
-            p.mat.emissive.setHex(rank === 1 ? 0xd97757 : 0xb58668);
-            p.mat.emissiveIntensity = rank === 1 ? 0.65 : 0.38;
-            p.haloMat.color.setHex(0xd97757);
-            p.haloMat.opacity = rank === 1 ? 0.4 : 0.24;
+            p.mat.emissive.setHex(0xedeef0);
+            p.mat.emissiveIntensity = rank === 1 ? 0.07 : 0.04;
+            p.haloMat.color.setHex(0xedeef0);
+            p.haloMat.opacity = rank === 1 ? 0.32 : 0.18;
             p.mesh.scale.setScalar(p.radius * (rank === 1 ? 1.22 : 1.1));
           } else {
             p.mat.emissive.setHex(0x000000);
             p.mat.emissiveIntensity = 0.0;
-            p.haloMat.opacity = isHover || isFocus ? 0.24 : 0.0;
+            p.haloMat.opacity = isHover || isFocus ? 0.2 : 0.0;
             p.mesh.scale.setScalar(p.radius * (isHover || isFocus ? 1.08 : 0.84));
           }
         } else {
-          p.mat.emissive.setHex(isFocus || isHover ? 0xd97757 : 0x171614);
-          p.mat.emissiveIntensity = isFocus || isHover ? 0.36 : 0.08;
-          p.haloMat.color.setHex(0xd97757);
-          p.haloMat.opacity = isFocus || isHover ? 0.26 : 0.0;
+          p.mat.emissive.setHex(isFocus || isHover ? 0xedeef0 : 0x0b0c0e);
+          p.mat.emissiveIntensity = isFocus || isHover ? 0.08 : 0.02;
+          p.haloMat.color.setHex(0xedeef0);
+          p.haloMat.opacity = isFocus || isHover ? 0.22 : 0.0;
           p.mesh.scale.setScalar(p.radius * (isFocus || isHover ? 1.12 : 1.0));
         }
       }
@@ -887,17 +883,26 @@ export function GalaxyCanvas({
       const next: ProjectedLabelPoint[] = [];
       const litMap = litRankRef.current;
 
+      const clampX = (px: number, pad: number) =>
+        Math.max(pad, Math.min(w - pad, px));
+      const clampY = (py: number) => Math.max(40, Math.min(h - 14, py));
+
       for (const s of sunRuntimes) {
         tmpProj.copy(s.group.position);
         tmpProj.y += s.radius + 0.8;
         tmpProj.project(camera);
-        if (tmpProj.z > 0 && tmpProj.z < 1) {
+        if (
+          tmpProj.z > 0 &&
+          tmpProj.z < 1 &&
+          Math.abs(tmpProj.x) <= 1.0 &&
+          Math.abs(tmpProj.y) <= 1.0
+        ) {
           next.push({
             id: `sun-${s.docId}`,
             label: s.filename,
             sublabel: `${s.chunkCount} planet${s.chunkCount === 1 ? "" : "s"}`,
-            x: (tmpProj.x * 0.5 + 0.5) * w,
-            y: (-tmpProj.y * 0.5 + 0.5) * h,
+            x: clampX((tmpProj.x * 0.5 + 0.5) * w, Math.min(104, w * 0.32)),
+            y: clampY((-tmpProj.y * 0.5 + 0.5) * h),
             visible: true,
             kind: "sun",
           });
@@ -914,8 +919,8 @@ export function GalaxyCanvas({
           next.push({
             id: `match-${p.star.star_id}`,
             label: `#${rank}`,
-            x: (tmpWorldPos.x * 0.5 + 0.5) * w,
-            y: (-tmpWorldPos.y * 0.5 + 0.5) * h,
+            x: clampX((tmpWorldPos.x * 0.5 + 0.5) * w, 32),
+            y: clampY((-tmpWorldPos.y * 0.5 + 0.5) * h),
             visible: true,
             kind: "match",
           });
@@ -936,11 +941,12 @@ export function GalaxyCanvas({
 
       syncLookAtAndVisuals(dt);
 
-      const lerpAlpha = reducedRef.current ? 1 : 0.1;
-      orbitCurrent.theta += (orbitGoalRef.current.theta - orbitCurrent.theta) * lerpAlpha;
-      orbitCurrent.phi += (orbitGoalRef.current.phi - orbitCurrent.phi) * lerpAlpha;
-      orbitCurrent.radius += (orbitGoalRef.current.radius - orbitCurrent.radius) * lerpAlpha;
-      lookAtCurrent.lerp(lookAtTarget, reducedRef.current ? 1 : 0.11);
+      // Smooth camera glide rather than a sudden jump
+      const glideAlpha = reducedRef.current ? 1 : 1 - Math.exp(-dt * 2.2);
+      orbitCurrent.theta += (orbitGoalRef.current.theta - orbitCurrent.theta) * glideAlpha;
+      orbitCurrent.phi += (orbitGoalRef.current.phi - orbitCurrent.phi) * glideAlpha;
+      orbitCurrent.radius += (orbitGoalRef.current.radius - orbitCurrent.radius) * glideAlpha;
+      lookAtCurrent.lerp(lookAtTarget, glideAlpha);
 
       const sinPhi = Math.sin(orbitCurrent.phi);
       camera.position.set(
@@ -1006,12 +1012,8 @@ export function GalaxyCanvas({
         }}
       >
         <div
-          className="flex items-start gap-2 rounded-[8px] border px-4 py-3 text-[14px]"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            borderColor: "var(--border-hairline)",
-            color: "var(--text-primary)",
-          }}
+          className="ed-card flex items-start gap-2 p-4 text-[13px]"
+          style={{ color: "var(--text-primary)" }}
         >
           <AlertTriangle
             className="mt-0.5 h-4 w-4 shrink-0"
@@ -1020,8 +1022,8 @@ export function GalaxyCanvas({
             aria-hidden="true"
           />
           <div>
-            <p className="font-medium">3D view unavailable — showing sources</p>
-            <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+            <p className="font-medium text-[15px]">3D view unavailable — showing sources</p>
+            <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
               {webglError}
             </p>
           </div>
@@ -1037,13 +1039,12 @@ export function GalaxyCanvas({
             return (
               <li
                 key={star.star_id}
-                className="flex flex-col justify-between rounded-[8px] border p-4 text-[14px] transition-colors"
+                className="ed-card flex flex-col justify-between p-4 text-[13px] transition-colors"
                 style={{
                   borderColor:
                     replayLit || isMatched || replayCand
-                      ? "var(--accent)"
+                      ? "var(--text-primary)"
                       : "var(--border-hairline)",
-                  backgroundColor: "var(--bg-surface)",
                   opacity: replayMuted && !replayLit && !replayCand ? 0.45 : 1,
                 }}
               >
@@ -1058,28 +1059,28 @@ export function GalaxyCanvas({
                       />
                       <span className="truncate">{star.filename}</span>
                     </span>
-                    <span className="shrink-0 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                    <span className="font-mono shrink-0 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                       {typeof star.page_number === "number"
                         ? `Page ${star.page_number}`
                         : "page unavailable"}
                     </span>
                   </div>
                   {cleanHeading && (
-                    <p className="mt-1 truncate text-[14px]" style={{ color: "var(--accent)" }}>
+                    <p className="mt-1 truncate text-[13px]" style={{ color: "var(--text-primary)" }}>
                       {cleanHeading}
                     </p>
                   )}
-                  <p className="mt-2 line-clamp-3 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                  <p className="mt-2 line-clamp-3 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                     {star.highlight}
                   </p>
                 </div>
                 <div className="mt-4 flex items-center justify-between">
                   {isMatched ? (
-                    <span className="text-[14px] font-medium" style={{ color: "var(--accent)" }}>
-                      Source #{rank}
+                    <span className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
+                      Source <span className="font-mono">#{rank}</span>
                     </span>
                   ) : (
-                    <span className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                    <span className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
                       Source
                     </span>
                   )}
@@ -1089,7 +1090,7 @@ export function GalaxyCanvas({
                     className="ed-btn-secondary"
                   >
                     <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Open source</span>
+                    <span>Show me the page</span>
                   </button>
                 </div>
               </li>
@@ -1105,11 +1106,11 @@ export function GalaxyCanvas({
       <div
         ref={containerRef}
         data-testid="galaxy-webgl-container"
-        aria-label="3D interactive document map of uploaded documents and sources"
+        aria-label="3D interactive document map"
         className="h-full w-full touch-none select-none"
       />
 
-      {/* Projected 3D labels: one clean document label per sun + source beacons */}
+      {/* Projected 3D labels: one document label per sun + neutral source markers */}
       <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
         {projectedLabels.map((lbl) => (
           <div
@@ -1121,7 +1122,7 @@ export function GalaxyCanvas({
           >
             {lbl.kind === "sun" ? (
               <div
-                className="inline-flex items-center gap-2 rounded-[8px] border px-2 py-1 text-[14px] font-medium"
+                className="inline-flex items-center gap-2 rounded-[10px] border px-2 py-1 text-[13px] font-medium"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-hairline)",
@@ -1132,11 +1133,11 @@ export function GalaxyCanvas({
               </div>
             ) : (
               <div
-                className="rounded-[8px] border px-2 py-0.5 text-[14px] font-medium"
+                className="font-mono rounded-[10px] border px-2 py-0.5 text-[13px] font-medium"
                 style={{
-                  backgroundColor: "var(--accent)",
-                  borderColor: "var(--border-hairline)",
-                  color: "#171614",
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--text-primary)",
+                  color: "var(--text-primary)",
                 }}
               >
                 {lbl.label}

@@ -211,13 +211,9 @@ export function PdfSourceViewer({
     <div className="flex h-full min-h-[380px] min-w-0 flex-col gap-3">
       {/* Compact toolbar */}
       <div
-        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs"
-        style={{
-          backgroundColor: "var(--bg-elevated)",
-          borderColor: "var(--border-hairline)",
-        }}
+        className="ed-card flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[13px]"
       >
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             disabled={pageNumber <= 1}
@@ -226,12 +222,12 @@ export function PdfSourceViewer({
               setPageNumber((p) => Math.max(1, p - 1));
             }}
             aria-label="Previous page"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:bg-[var(--bg-surface-solid)] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)] disabled:opacity-40"
             style={{ borderColor: "var(--border-hairline)" }}
           >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
-          <span className="min-w-[82px] text-center font-medium" style={{ color: "var(--text-primary)" }}>
+          <span className="font-mono min-w-[82px] text-center font-medium" style={{ color: "var(--text-primary)" }}>
             Page {pageNumber}
             {numPages > 0 ? ` / ${numPages}` : ""}
           </span>
@@ -243,34 +239,34 @@ export function PdfSourceViewer({
               setPageNumber((p) => (numPages > 0 ? Math.min(numPages, p + 1) : p + 1));
             }}
             aria-label="Next page"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:bg-[var(--bg-surface-solid)] disabled:opacity-40"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)] disabled:opacity-40"
             style={{ borderColor: "var(--border-hairline)" }}
           >
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            <ChevronRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
             aria-label="Zoom out"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:bg-[var(--bg-surface-solid)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)]"
             style={{ borderColor: "var(--border-hairline)" }}
           >
-            <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <ZoomOut className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
-          <span className="min-w-[44px] text-center font-mono text-[11px]" style={{ color: "var(--text-secondary)" }}>
+          <span className="min-w-[44px] text-center text-[13px]" style={{ color: "var(--text-secondary)" }}>
             {Math.round(zoom * 100)}%
           </span>
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
             aria-label="Zoom in"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition hover:bg-[var(--bg-surface-solid)]"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] border transition-colors hover:border-[var(--text-secondary)]"
             style={{ borderColor: "var(--border-hairline)" }}
           >
-            <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+            <ZoomIn className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -279,13 +275,13 @@ export function PdfSourceViewer({
               setZoom(1.0);
             }}
             aria-pressed={fitWidth}
-            className="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition hover:bg-[var(--bg-surface-solid)]"
+            className="inline-flex h-8 items-center gap-2 rounded-[10px] border px-2 text-[13px] font-medium transition-colors"
             style={{
-              borderColor: fitWidth ? "var(--accent)" : "var(--border-hairline)",
-              color: fitWidth ? "var(--accent)" : "var(--text-secondary)",
+              borderColor: fitWidth ? "var(--text-primary)" : "var(--border-hairline)",
+              color: fitWidth ? "var(--text-primary)" : "var(--text-secondary)",
             }}
           >
-            <Maximize2 className="h-3 w-3" aria-hidden="true" />
+            <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>Fit width</span>
           </button>
         </div>
@@ -295,27 +291,27 @@ export function PdfSourceViewer({
         <div
           role="status"
           data-testid="no-confident-match-notice"
-          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+          className="ed-card flex items-center gap-2 p-3 text-[13px]"
+          style={{ color: "var(--text-primary)" }}
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+          <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} style={{ color: "var(--text-secondary)" }} aria-hidden="true" />
           <span>
-            No confident sentence highlight match on page {pageNumber}; showing the page without a highlight.
+            Showing page {pageNumber} without a highlight because no single line stood out.
           </span>
         </div>
       )}
 
       {pdfLoadError ? (
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-500">
+        <div
+          className="ed-card p-4 text-[13px]"
+          style={{ color: "var(--text-primary)" }}
+        >
           {pdfLoadError}
         </div>
       ) : (
         <div
           ref={scrollWrapRef}
-          className="flex-1 overflow-auto rounded-2xl border p-3"
-          style={{
-            backgroundColor: "var(--bg-elevated)",
-            borderColor: "var(--border-hairline)",
-          }}
+          className="ed-card flex-1 overflow-auto p-4"
         >
           <Document
             file={fileObj}
@@ -326,12 +322,12 @@ export function PdfSourceViewer({
               setPageNumber((prev) => Math.min(Math.max(1, prev), total));
             }}
             onLoadError={(err) =>
-              setPdfLoadError(err instanceof Error ? err.message : "Failed to render PDF document.")
+              setPdfLoadError(err instanceof Error ? err.message : "Failed to load the PDF file.")
             }
             loading={
-              <div className="flex items-center justify-center gap-2 py-12 text-xs" style={{ color: "var(--text-secondary)" }}>
-                <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-                <span>Rendering PDF page...</span>
+              <div className="flex items-center justify-center gap-2 py-12 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
+                <span>Reading your pages...</span>
               </div>
             }
           >
@@ -344,7 +340,7 @@ export function PdfSourceViewer({
                     ref={isActive ? activePageRef : undefined}
                     className={
                       isActive
-                        ? "relative overflow-hidden rounded-lg bg-white shadow-sm"
+                        ? "relative overflow-hidden rounded-[10px] bg-white"
                         : "sr-only"
                     }
                     aria-hidden={!isActive}

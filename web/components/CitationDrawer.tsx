@@ -42,14 +42,11 @@ const PdfSourceViewer = dynamic(
     ssr: false,
     loading: () => (
       <div
-        className="flex items-center justify-center gap-2 rounded-2xl border py-12 text-xs"
-        style={{
-          borderColor: "var(--border-hairline)",
-          color: "var(--text-secondary)",
-        }}
+        className="ed-card flex items-center justify-center gap-2 py-12 text-[13px]"
+        style={{ color: "var(--text-secondary)" }}
       >
-        <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" aria-hidden="true" />
-        <span>Loading PDF viewer...</span>
+        <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} style={{ color: "var(--text-primary)" }} aria-hidden="true" />
+        <span>Reading your pages...</span>
       </div>
     ),
   }
@@ -352,11 +349,11 @@ export function CitationDrawer({
               style={{ borderColor: "var(--border-hairline)" }}
             >
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-[var(--accent)]">
+                <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
                   <BookOpen className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>Source [{citationIndex ?? 1}]</span>
                   <span
-                    className="rounded-[8px] border px-2 py-0.5 text-[14px] font-normal"
+                    className="font-mono rounded-[10px] border px-2 py-0.5 text-[13px] font-normal"
                     style={{
                       borderColor: "var(--border-hairline)",
                       backgroundColor: "var(--bg-canvas)",
@@ -370,7 +367,7 @@ export function CitationDrawer({
                   </span>
                 </div>
                 <h2
-                  className="font-heading mt-2 flex items-center gap-2 truncate text-[16px] font-medium"
+                  className="mt-2 flex items-center gap-2 truncate text-[15px] font-medium"
                   style={{ color: "var(--text-primary)" }}
                 >
                   <FileText
@@ -383,7 +380,7 @@ export function CitationDrawer({
                 </h2>
                 {cleanHeadingPath && (
                   <p
-                    className="mt-0.5 text-xs"
+                    className="mt-1 text-[13px]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     {cleanHeadingPath}
@@ -396,28 +393,27 @@ export function CitationDrawer({
                 whileTap={reduced ? undefined : PRESS_TAP}
                 onClick={onClose}
                 aria-label="Close citation drawer"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:min-h-[36px] sm:min-w-[36px]"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                 style={{ color: "var(--text-secondary)" }}
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               </motion.button>
             </div>
 
-            <div className="flex flex-1 flex-col overflow-y-auto px-5 py-4">
+            <div className="flex flex-1 flex-col overflow-y-auto p-6">
               {sourceOpen ? (
-                <div className="flex flex-1 flex-col gap-3">
+                <div className="flex flex-1 flex-col gap-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => setOpenForChunkId(null)}
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition hover:bg-[var(--bg-elevated)]"
-                      style={{ color: "var(--text-secondary)" }}
+                      className="ed-btn-secondary"
                     >
-                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                       <span>Back to excerpt</span>
                     </button>
                     <span
-                      className="text-xs font-medium"
+                      className="font-mono text-[13px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       {activePdfState?.bytes
@@ -432,26 +428,19 @@ export function CitationDrawer({
 
                   {sourceLoading ? (
                     <div
-                      className="flex items-center gap-2 rounded-2xl border p-4 text-xs"
-                      style={{
-                        borderColor: "var(--border-hairline)",
-                        color: "var(--text-secondary)",
-                      }}
+                      className="ed-card flex items-center gap-2 p-4 text-[13px]"
+                      style={{ color: "var(--text-secondary)" }}
                     >
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      <span>Loading document viewer...</span>
+                      <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Reading your pages...</span>
                     </div>
                   ) : sourceError ? (
                     <div
-                      className="space-y-3 rounded-2xl border p-4 text-xs"
-                      style={{
-                        borderColor: "var(--border-hairline)",
-                        backgroundColor: "var(--bg-elevated)",
-                        color: "var(--text-secondary)",
-                      }}
+                      className="ed-card space-y-4 p-4 text-[13px]"
+                      style={{ color: "var(--text-secondary)" }}
                     >
                       <p>{sourceError}</p>
-                      <div className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[var(--text-primary)]">
+                      <div className="whitespace-pre-wrap text-[15px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
                         {renderHighlightedTextBlock(
                           citation.text,
                           highlightPick.sentences,
@@ -469,15 +458,18 @@ export function CitationDrawer({
                       reducedMotion={reduced}
                     />
                   ) : targetBlock ? (
-                    <div className="space-y-3">
+                    <div className="space-y-4">
                       {activePdfState?.missingNotice && (
                         <div
                           role="status"
                           data-testid="missing-pdf-notice"
-                          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                          className="ed-card flex items-center gap-2 p-3 text-[13px]"
+                          style={{ color: "var(--text-primary)" }}
                         >
                           <AlertCircle
-                            className="h-3.5 w-3.5 shrink-0 text-amber-500"
+                            className="h-4 w-4 shrink-0"
+                            strokeWidth={1.75}
+                            style={{ color: "var(--text-secondary)" }}
                             aria-hidden="true"
                           />
                           <span>{activePdfState.missingNotice}</span>
@@ -487,25 +479,24 @@ export function CitationDrawer({
                         <div
                           role="status"
                           data-testid="no-confident-match-notice"
-                          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                          className="ed-card flex items-center gap-2 p-3 text-[13px]"
+                          style={{ color: "var(--text-primary)" }}
                         >
                           <AlertCircle
-                            className="h-3.5 w-3.5 shrink-0 text-amber-500"
+                            className="h-4 w-4 shrink-0"
+                            strokeWidth={1.75}
+                            style={{ color: "var(--text-secondary)" }}
                             aria-hidden="true"
                           />
                           <span>
-                            No confident sentence highlight match; showing text without a highlight.
+                            Showing the page without a highlight because no single line stood out.
                           </span>
                         </div>
                       )}
                       <div
                         data-testid="source-passage-view"
-                        className="whitespace-pre-wrap rounded-2xl border p-4 font-mono text-xs leading-relaxed"
-                        style={{
-                          backgroundColor: "var(--bg-elevated)",
-                          borderColor: "var(--border-hairline)",
-                          color: "var(--text-primary)",
-                        }}
+                        className="ed-card whitespace-pre-wrap p-4 text-[15px] leading-relaxed"
+                        style={{ color: "var(--text-primary)" }}
                       >
                         {renderHighlightedTextBlock(
                           targetBlock.text,
@@ -519,60 +510,46 @@ export function CitationDrawer({
                 </div>
               ) : (
                 <>
-                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <div className="mb-4 flex items-center justify-between gap-2">
                     <span
-                      className="text-xs font-medium"
+                      className="text-[13px] font-medium"
                       style={{ color: "var(--text-secondary)" }}
                     >
-                      Cited excerpt
+                      Excerpt
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      <motion.button
+                    <div className="flex items-center gap-2">
+                      <button
                         type="button"
-                        whileTap={reduced ? undefined : PRESS_TAP}
                         onClick={() => void handleOpenSource()}
                         aria-label="Open source passage"
-                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition hover:border-[var(--accent)] hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={{
-                          borderColor: "var(--border-hairline)",
-                          color: "var(--text-primary)",
-                        }}
+                        className="ed-btn-secondary"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Open source</span>
-                      </motion.button>
-                      <motion.button
+                        <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        <span>Show me the page</span>
+                      </button>
+                      <button
                         type="button"
-                        whileTap={reduced ? undefined : PRESS_TAP}
                         onClick={handleCopy}
                         aria-label="Copy cited text"
-                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-                        style={{ color: "var(--text-secondary)" }}
+                        className="ed-btn-secondary"
                       >
                         {copied ? (
                           <>
-                            <Check
-                              className="h-3.5 w-3.5 text-emerald-500"
-                              aria-hidden="true"
-                            />
+                            <Check className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                             <span>Copied</span>
                           </>
                         ) : (
                           <>
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Copy className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                             <span>Copy</span>
                           </>
                         )}
-                      </motion.button>
+                      </button>
                     </div>
                   </div>
                   <div
-                    className="whitespace-pre-wrap rounded-2xl border p-4 font-mono text-xs leading-relaxed"
-                    style={{
-                      backgroundColor: "var(--bg-elevated)",
-                      borderColor: "var(--border-hairline)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="ed-card whitespace-pre-wrap p-4 text-[15px] leading-relaxed"
+                    style={{ color: "var(--text-primary)" }}
                   >
                     {renderHighlightedTextBlock(
                       citation.text,
@@ -581,19 +558,16 @@ export function CitationDrawer({
                     )}
                   </div>
                   <p
-                    className="mt-3 text-[11px]"
-                    style={{ color: "var(--text-tertiary)" }}
+                    className="mt-4 text-[13px]"
+                    style={{ color: "var(--text-secondary)" }}
                   >
-                    Chunk ID: <code className="font-mono">{citation.chunk_id}</code>
-                    {typeof citation.char_start === "number" &&
-                      typeof citation.char_end === "number" && (
-                        <span>
-                          {" "}
-                          · Pos {citation.char_start}–{citation.char_end}
-                        </span>
-                      )}
+                    Ref: <code>{citation.chunk_id}</code>
                     {typeof citation.score === "number" && (
-                      <span> · Claim support: {Math.round(citation.score * 100)}%</span>
+                      <span>
+                        {" "}
+                        · Match{" "}
+                        <span className="font-mono">{Math.round(citation.score * 100)}%</span>
+                      </span>
                     )}
                   </p>
                 </>

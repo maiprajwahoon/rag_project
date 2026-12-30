@@ -91,8 +91,8 @@ describe("Idea Galaxy", () => {
     );
 
     expect(screen.getByTestId("galaxy-webgl-fallback")).toBeInTheDocument();
-    expect(screen.getByText("Source #1")).toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: /open source/i })[0]);
+    expect(screen.getByText(/#1/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: /show me the page/i })[0]);
     expect(onSelectStar).toHaveBeenCalledTimes(1);
   });
 
@@ -114,7 +114,7 @@ describe("Idea Galaxy", () => {
     const matches = await screen.findAllByText("manual.txt");
     expect(matches.length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("page unavailable").length).toBeGreaterThanOrEqual(1);
-    await user.click(screen.getAllByRole("button", { name: /open source/i })[0]);
+    await user.click(screen.getAllByRole("button", { name: /show me the page/i })[0]);
     expect(onSelectCitation).toHaveBeenCalledTimes(1);
     expect(onSelectCitation.mock.calls[0]?.[4]).toBe(true);
   });

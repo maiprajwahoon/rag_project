@@ -1,10 +1,11 @@
 "use client";
 
-interface PixelCatLogoProps {
+interface StarLogoProps {
   className?: string;
 }
 
-export function PixelCatLogo({ className = "h-5 w-5" }: PixelCatLogoProps) {
+/** Simple, slightly hand-drawn four-point star mark for Starcite. */
+export function StarLogo({ className = "h-5 w-5" }: StarLogoProps) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -12,18 +13,17 @@ export function PixelCatLogo({ className = "h-5 w-5" }: PixelCatLogoProps) {
       aria-hidden="true"
       className={className}
     >
-      {/* Left & right pixel ears */}
-      <rect x="3" y="3" width="4" height="4" fill="currentColor" />
-      <rect x="17" y="3" width="4" height="4" fill="currentColor" />
-      <rect x="3" y="7" width="6" height="3" fill="currentColor" />
-      <rect x="15" y="7" width="6" height="3" fill="currentColor" />
-      {/* Pixel face block with cutouts for eyes & nose */}
       <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d="M3 10H21V19H18V21H6V19H3V10ZM7 13H10V16H7V13ZM14 13H17V16H14V13ZM11 16H13V18H11V16Z"
+        d="M12.2 2.4C12.7 7.9 15.8 11 21.5 11.8C15.9 12.7 12.8 15.8 11.9 21.6C11.1 15.9 8 12.8 2.5 12.1C8.1 11.1 11.2 8 12.2 2.4Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
         fill="currentColor"
+        fillOpacity="0.14"
       />
     </svg>
   );
 }
+
+export const PixelCatLogo = StarLogo;

@@ -43,7 +43,7 @@ function ProgressRing({ progress }: { progress: number }) {
         cy="10"
         r={radius}
         fill="none"
-        stroke="var(--accent)"
+        stroke="var(--text-primary)"
         strokeWidth="2"
         strokeLinecap="round"
         strokeDasharray={circumference}
@@ -97,7 +97,7 @@ export function DocumentsPanel({
     <section aria-label="Uploaded documents" className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <h2
-          className="font-heading text-[16px] font-medium"
+          className="text-[15px] font-medium"
           style={{ color: "var(--text-primary)" }}
         >
           Documents ({documents.length})
@@ -111,7 +111,8 @@ export function DocumentsPanel({
               transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
               type="button"
               onClick={onClearSelection}
-              className="text-[14px] font-medium text-[var(--accent)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              className="text-[13px] font-medium underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+              style={{ color: "var(--text-primary)" }}
             >
               Clear ({selectedDocIds.length})
             </motion.button>
@@ -126,10 +127,10 @@ export function DocumentsPanel({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
-        className="rounded-[8px] border border-dashed p-4 text-center transition-colors"
+        className="rounded-[10px] border border-dashed p-4 text-center transition-colors"
         style={{
-          backgroundColor: dragging ? "var(--bg-elevated)" : "var(--bg-surface)",
-          borderColor: dragging ? "var(--accent)" : "var(--border-hairline)",
+          backgroundColor: "var(--bg-surface)",
+          borderColor: dragging ? "var(--text-primary)" : "var(--border-hairline)",
         }}
       >
         <input
@@ -149,55 +150,42 @@ export function DocumentsPanel({
         <UploadCloud
           className="mx-auto h-5 w-5"
           strokeWidth={1.75}
-          style={{ color: dragging ? "var(--accent)" : "var(--text-secondary)" }}
+          style={{ color: dragging ? "var(--text-primary)" : "var(--text-secondary)" }}
           aria-hidden="true"
         />
-        <p className="mt-2 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+        <p className="mt-2 text-[13px]" style={{ color: "var(--text-secondary)" }}>
           Drop files or{" "}
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="font-medium text-[var(--accent)] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            className="font-medium underline underline-offset-4 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
+            style={{ color: "var(--text-primary)" }}
           >
-            browse
+            add a document
           </button>
         </p>
-        <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+        <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
           PDF, DOCX, TXT, MD · {DEFAULT_MAX_UPLOAD_MB} MB
         </p>
       </div>
 
       <AnimatePresence initial={false}>
         {uploads.length > 0 && (
-          <ul className="space-y-1.5" aria-label="Upload progress">
+          <ul className="space-y-2" aria-label="Upload progress">
             {uploads.map((item) => {
               const isError = item.status === "error";
               return (
                 <motion.li
                   key={item.id}
                   layout={!reduced}
-                  initial={
-                    reduced
-                      ? { opacity: 0 }
-                      : { opacity: 0, y: 6, x: 0 }
-                  }
-                  animate={
-                    isError && !reduced
-                      ? { opacity: 1, y: 0, x: [0, -6, 6, -3, 3, 0] }
-                      : { opacity: 1, y: 0, x: 0 }
-                  }
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, height: 0 }}
-                  transition={
-                    isError && !reduced
-                      ? { duration: 0.36 }
-                      : reduced
-                        ? REDUCED_FADE_TRANSITION
-                        : SPRING_SNAPPY
-                  }
-                  className="overflow-hidden rounded-[8px] border p-2 text-[14px]"
+                  transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
+                  className="overflow-hidden rounded-[10px] border p-2 text-[13px]"
                   style={{
                     backgroundColor: "var(--bg-surface)",
-                    borderColor: isError ? "var(--accent)" : "var(--border-hairline)",
+                    borderColor: isError ? "var(--text-secondary)" : "var(--border-hairline)",
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -209,7 +197,7 @@ export function DocumentsPanel({
                         <Check
                           className="h-4 w-4 shrink-0"
                           strokeWidth={1.75}
-                          style={{ color: "var(--accent)" }}
+                          style={{ color: "var(--text-primary)" }}
                           aria-hidden="true"
                         />
                       )}
@@ -217,7 +205,7 @@ export function DocumentsPanel({
                         <AlertCircle
                           className="h-4 w-4 shrink-0"
                           strokeWidth={1.75}
-                          style={{ color: "var(--accent)" }}
+                          style={{ color: "var(--text-primary)" }}
                           aria-hidden="true"
                         />
                       )}
@@ -232,19 +220,19 @@ export function DocumentsPanel({
                       type="button"
                       onClick={() => onDismissUpload(item.id)}
                       aria-label={`Dismiss upload status for ${item.filename}`}
-                      className="rounded-[8px] p-1 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="rounded-[10px] p-1 transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   </div>
                   {item.status === "done" && item.note && (
-                    <p className="mt-1 pl-6 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                    <p className="mt-1 pl-6 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                       {item.note}
                     </p>
                   )}
                   {item.status === "error" && item.error && (
-                    <p className="mt-1 pl-6 text-[14px]" style={{ color: "var(--accent)" }}>
+                    <p className="mt-1 pl-6 text-[13px]" style={{ color: "var(--text-primary)" }}>
                       {item.error}
                     </p>
                   )}
@@ -258,11 +246,11 @@ export function DocumentsPanel({
       {error && (
         <p
           role="alert"
-          className="rounded-[8px] border px-3 py-2 text-[14px]"
+          className="rounded-[10px] border p-3 text-[13px]"
           style={{
             backgroundColor: "var(--bg-surface)",
-            borderColor: "var(--accent)",
-            color: "var(--accent)",
+            borderColor: "var(--text-secondary)",
+            color: "var(--text-primary)",
           }}
         >
           {error}
@@ -271,13 +259,13 @@ export function DocumentsPanel({
 
       {loading && documents.length === 0 ? (
         <div className="space-y-2" aria-label="Loading documents">
-          <div className="skeleton-shimmer h-10 rounded-[8px]" />
-          <div className="skeleton-shimmer h-10 rounded-[8px]" />
-          <div className="skeleton-shimmer h-10 rounded-[8px]" />
+          <div className="skeleton-shimmer h-10 rounded-[10px]" />
+          <div className="skeleton-shimmer h-10 rounded-[10px]" />
+          <div className="skeleton-shimmer h-10 rounded-[10px]" />
         </div>
       ) : documents.length === 0 ? (
-        <p className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
-          No documents uploaded yet.
+        <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+          Your sky is empty. Add a document to light it up.
         </p>
       ) : (
         <ul className="max-h-64 space-y-2 overflow-y-auto">
@@ -296,7 +284,7 @@ export function DocumentsPanel({
                   exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
                   transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
                   title={isFailed && doc.error ? doc.error : undefined}
-                  className="group flex min-h-[40px] items-center justify-between gap-2 rounded-[8px] px-2 py-1 text-[14px] transition-colors hover:bg-[var(--bg-surface)]"
+                  className="group flex min-h-[40px] items-center justify-between gap-2 rounded-[10px] px-2 py-1 text-[13px] transition-colors hover:bg-[var(--bg-surface)]"
                 >
                   <label
                     className={`flex min-w-0 flex-1 items-center gap-2 ${
@@ -309,14 +297,30 @@ export function DocumentsPanel({
                       disabled={isProcessing || isFailed}
                       onChange={() => onToggleSelect(doc.doc_id)}
                       aria-label={`Scope questions to ${doc.filename}`}
-                      className="h-4 w-4 rounded-[4px] accent-[var(--accent)] focus:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="peer sr-only"
                     />
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--text-primary)]"
+                      style={{
+                        backgroundColor: checked
+                          ? "var(--btn-primary-bg)"
+                          : "var(--bg-surface)",
+                        borderColor: checked
+                          ? "var(--btn-primary-bg)"
+                          : "var(--border-hairline)",
+                        color: "var(--btn-primary-fg)",
+                      }}
+                    >
+                      {checked && <Check className="h-3 w-3" strokeWidth={2.5} />}
+                    </span>
                     {isProcessing ? (
                       <ProgressRing progress={doc.progress ?? 15} />
                     ) : isFailed ? (
                       <AlertCircle
-                        className="h-4 w-4 shrink-0 text-[var(--accent)]"
+                        className="h-4 w-4 shrink-0"
                         strokeWidth={1.75}
+                        style={{ color: "var(--text-secondary)" }}
                         aria-hidden="true"
                       />
                     ) : (
@@ -338,7 +342,7 @@ export function DocumentsPanel({
                     type="button"
                     onClick={() => onDeleteDocument(doc.doc_id)}
                     aria-label={`Delete ${doc.filename}`}
-                    className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[8px] opacity-65 transition hover:text-[var(--accent)] group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[10px] opacity-65 transition hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -372,7 +376,7 @@ export function DocumentsPanel({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={REDUCED_FADE_TRANSITION}
-              className="ed-card p-4 text-[14px]"
+              className="ed-card p-4 text-[13px]"
             >
               <p style={{ color: "var(--text-primary)" }}>
                 Delete all uploaded documents and chat history?

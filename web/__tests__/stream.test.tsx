@@ -226,7 +226,7 @@ describe("Streaming SSE client and background indexing", () => {
         onSelectCitation={() => {}}
       />
     );
-    expect(screen.getByText(/Verifying claims/i)).toBeInTheDocument();
+    expect(screen.getByText(/Checking against your pages/i)).toBeInTheDocument();
 
     rerender(
       <MessageBubble
@@ -251,9 +251,11 @@ describe("Streaming SSE client and background indexing", () => {
         onSelectCitation={() => {}}
       />
     );
-    expect(screen.getByText(/50% grounded · 1 unsupported/i)).toBeInTheDocument();
+    expect(screen.getByText(/50%/)).toBeInTheDocument();
+    expect(screen.getByText(/supported · 1 unclear/i)).toBeInTheDocument();
     expect(screen.getByText("Invented unsupported figure 99%.")).toBeInTheDocument();
-    expect(screen.getByText(/Unsupported \(10%\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Check/i)).toBeInTheDocument();
+    expect(screen.getByText(/10%/)).toBeInTheDocument();
 
     rerender(
       <MessageBubble
@@ -269,6 +271,6 @@ describe("Streaming SSE client and background indexing", () => {
         onSelectCitation={() => {}}
       />
     );
-    expect(screen.getByText(/Stopped · unverified/i)).toBeInTheDocument();
+    expect(screen.getByText(/Stopped · unchecked/i)).toBeInTheDocument();
   });
 });

@@ -43,9 +43,9 @@ export function LandingOverlay({
         color: "var(--text-primary)",
       }}
     >
-      {/* Shared minimal editorial header */}
-      <header className="ed-header shrink-0 px-4 py-2 lg:px-8">
-        <div className="mx-auto flex h-12 w-full max-w-[1280px] items-center justify-between gap-4">
+      {/* Shared minimal header aligned on 8px grid */}
+      <header className="ed-header h-16 shrink-0 px-4 lg:px-8">
+        <div className="mx-auto flex h-full w-full max-w-[1280px] items-center justify-between gap-4">
           <BrandMark />
           <button
             type="button"
@@ -57,23 +57,22 @@ export function LandingOverlay({
         </div>
       </header>
 
-      {/* Main split fitting cleanly on a 1366x768 laptop screen */}
+      {/* Fits a single 1366x768 laptop screen cleanly */}
       <main className="mx-auto flex w-full max-w-[1280px] flex-1 items-center px-4 py-6 lg:px-8 lg:py-8">
         <div className="grid w-full grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
           <div className="flex flex-col items-start text-left lg:col-span-5">
             <h1
-              className="font-heading text-[32px] font-normal leading-[1.08] tracking-[-0.02em] lg:text-[56px]"
+              className="text-[28px] font-medium leading-[1.1] tracking-[-0.03em] lg:text-[48px]"
               style={{ color: "var(--text-primary)" }}
             >
-              Ask your documents. See the source.
+              Your notes, written in the stars.
             </h1>
 
             <p
-              className="mt-4 max-w-[460px] text-[16px] leading-[1.6]"
+              className="mt-4 max-w-[440px] text-[15px] leading-[1.6]"
               style={{ color: "var(--text-secondary)" }}
             >
-              Upload PDF, Word, Markdown, or text files, get cited answers, and inspect
-              each supporting passage inside the 3D document map.
+              Ask a question and see the exact page that answers it.
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-6">
@@ -92,10 +91,10 @@ export function LandingOverlay({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[40px] px-2 text-[14px] font-medium underline underline-offset-4 transition-colors hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                className="min-h-[40px] px-2 text-[13px] font-medium underline underline-offset-4 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                 style={{ color: "var(--text-primary)" }}
               >
-                Upload documents
+                Add a document
               </button>
 
               <input
@@ -104,7 +103,7 @@ export function LandingOverlay({
                 multiple
                 accept={ACCEPTED_MIME_STRING}
                 className="sr-only"
-                aria-label="Upload documents from landing page"
+                aria-label="Add a document from landing page"
                 onChange={(e) => {
                   if (e.target.files && e.target.files.length > 0) {
                     onUploadAndEnter(e.target.files);
@@ -119,11 +118,12 @@ export function LandingOverlay({
             <div className="ed-card overflow-hidden p-2">
               <Image
                 src="/images/workspace-preview.png"
-                alt="Meow Doc workspace with document list, 3D source map, and cited answer panel"
+                alt="Starcite workspace with documents, source map, and cited answer"
                 width={1366}
                 height={768}
                 priority
-                className="block h-auto w-full rounded-[8px] object-cover"
+                unoptimized
+                className="block h-auto w-full rounded-[10px] object-cover"
                 style={{ border: "1px solid var(--border-hairline)" }}
               />
             </div>

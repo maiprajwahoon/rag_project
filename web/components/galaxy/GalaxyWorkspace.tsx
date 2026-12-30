@@ -81,7 +81,6 @@ export function GalaxyWorkspace({
   selectedDocIds,
   activeConversation,
   isSending = false,
-  thinkingPhase = null,
   isColdStart = false,
   activeCitationLayoutId = null,
   paused = false,
@@ -401,10 +400,7 @@ export function GalaxyWorkspace({
     (latestAssistant.refused || rankedCitations.length === 0)
   );
 
-  const thinkingLabel =
-    thinkingPhase === "writing"
-      ? "Writing grounded answer..."
-      : "Searching your documents...";
+  const thinkingLabel = "Reading your pages...";
 
   return (
     <section
@@ -413,28 +409,28 @@ export function GalaxyWorkspace({
       className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
       style={{ backgroundColor: "var(--bg-canvas)" }}
     >
-      {/* Shared editorial top header */}
+      {/* Shared header aligned with Sidebar header (64px) */}
       <header className="ed-header z-20 flex h-16 shrink-0 items-center justify-between gap-4 px-4">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={onOpenMobileSidebar}
             aria-label="Open sidebar"
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--bg-surface)] lg:hidden"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] lg:hidden"
             style={{ color: "var(--text-primary)" }}
           >
             <Menu className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
           <div className="flex min-w-0 items-baseline gap-2">
             <h1
-              className="font-heading min-w-0 truncate text-[20px] font-medium"
+              className="min-w-0 truncate text-[20px] font-medium"
               style={{ color: "var(--text-primary)" }}
             >
-              Source map
+              Your sky
             </h1>
             {activeData && (
               <span
-                className="hidden truncate text-[14px] md:inline"
+                className="hidden truncate text-[13px] md:inline"
                 style={{ color: "var(--text-secondary)" }}
               >
                 {activeData.total_stars} {activeData.total_stars === 1 ? "source" : "sources"} ·{" "}
@@ -450,9 +446,9 @@ export function GalaxyWorkspace({
               aria-label="Filter galaxy by document"
               value={filterDocId}
               onChange={(e) => setFilterDocId(e.target.value)}
-              className="ed-input hidden w-auto max-w-[180px] sm:block"
+              className="ed-input hidden w-auto max-w-[180px] text-[13px] sm:block"
             >
-              <option value="">All docs ({activeData.documents.length})</option>
+              <option value="">All documents ({activeData.documents.length})</option>
               {activeData.documents.map((d) => (
                 <option key={d.doc_id} value={d.doc_id}>
                   {d.filename}
@@ -486,11 +482,13 @@ export function GalaxyWorkspace({
         </div>
       </header>
 
-      {/* Main split: center 3D galaxy + bottom question box | right Sources & Answer panel */}
+      {/* Main split: center sky + bottom question box | right Answer & Sources panel */}
       <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div className="relative flex min-h-[340px] min-w-0 flex-1 flex-col overflow-hidden bg-[#141311]">
+        <div
+          className="relative flex min-h-[340px] min-w-0 flex-1 flex-col overflow-hidden"
+          style={{ backgroundColor: "var(--bg-canvas)" }}
+        >
           <div className="relative min-h-0 flex-1 overflow-hidden">
-            {/* Darker, calm 3D document map */}
             {!error && (
               <GalaxyCanvas
                 stars={activeData?.stars ?? []}
@@ -526,32 +524,32 @@ export function GalaxyWorkspace({
               <div
                 role="dialog"
                 aria-label="About and texture credits"
-                className="ed-card absolute right-4 top-4 z-30 w-80 max-w-[calc(100%-32px)] p-4 text-[14px]"
+                className="ed-card absolute right-4 top-4 z-30 w-80 max-w-[calc(100%-32px)] p-4 text-[13px]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-heading text-[16px] font-medium" style={{ color: "var(--text-primary)" }}>
-                    About this map
+                  <h2 className="text-[15px] font-medium" style={{ color: "var(--text-primary)" }}>
+                    About Starcite
                   </h2>
                   <button
                     type="button"
                     aria-label="Close about panel"
                     onClick={() => setShowAbout(false)}
-                    className="rounded-[8px] p-1 hover:bg-[var(--bg-elevated)]"
+                    className="rounded-[10px] p-1 hover:bg-[var(--bg-canvas)]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 </div>
                 <p className="mt-2 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                  Each document renders as a sun orbited by its passages. Asking a question highlights retrieved sources in the panel and map.
+                  Each document appears as a sun orbited by its passages. Ask a question to glide to the answer and inspect the exact page.
                 </p>
                 <p className="mt-2" style={{ color: "var(--text-secondary)" }}>
-                  Planetary &amp; solar textures:{" "}
+                  Planet and solar textures:{" "}
                   <a
                     href={TEXTURE_CREDITS.licenseUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="underline underline-offset-4 hover:text-[var(--accent)]"
+                    className="underline underline-offset-4 hover:opacity-80"
                     style={{ color: "var(--text-primary)" }}
                   >
                     {TEXTURE_CREDITS.attribution} ({TEXTURE_CREDITS.license})
@@ -565,10 +563,10 @@ export function GalaxyWorkspace({
                 role="region"
                 aria-label="Answer Replay controls"
                 data-testid="replay-hud"
-                className="ed-card pointer-events-auto absolute bottom-4 left-4 right-4 z-30 mx-auto max-w-xl p-4 text-[14px]"
+                className="ed-card pointer-events-auto absolute bottom-4 left-4 right-4 z-30 mx-auto max-w-xl p-4 text-[13px]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[14px] font-medium" style={{ color: "var(--accent)" }}>
+                  <span className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
                     Answer Replay · Step {activeReplay.stepIndex + 1} /{" "}
                     {activeReplay.trace.stages.length}
                   </span>
@@ -621,17 +619,17 @@ export function GalaxyWorkspace({
                     </button>
                   </div>
                 </div>
-                <p className="font-heading mt-2 text-[16px] font-medium" style={{ color: "var(--text-primary)" }}>
+                <p className="mt-2 text-[15px] font-medium" style={{ color: "var(--text-primary)" }}>
                   {replayStage.label}
                 </p>
-                <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                   {replayStage.detail}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {replayStage.candidates.slice(0, 5).map((cand, i) => (
                     <span
                       key={`${cand.chunk_id}-${i}`}
-                      className="inline-flex items-center gap-2 rounded-[8px] border px-2 py-0.5 text-[14px]"
+                      className="inline-flex items-center gap-2 rounded-[10px] border px-2 py-0.5 text-[13px]"
                       style={{
                         backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",
@@ -640,7 +638,7 @@ export function GalaxyWorkspace({
                     >
                       <span className="max-w-[140px] truncate">{cand.filename}</span>
                       {typeof cand.score === "number" && (
-                        <span style={{ color: "var(--accent)" }}>
+                        <span className="font-mono" style={{ color: "var(--text-secondary)" }}>
                           {cand.score.toFixed(3)}
                         </span>
                       )}
@@ -648,7 +646,7 @@ export function GalaxyWorkspace({
                   ))}
                   {droppedByStage.length > 0 && (
                     <span
-                      className="inline-flex items-center rounded-[8px] border px-2 py-0.5 text-[14px]"
+                      className="inline-flex items-center rounded-[10px] border px-2 py-0.5 text-[13px]"
                       style={{
                         backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",
@@ -674,7 +672,7 @@ export function GalaxyWorkspace({
                       style={{
                         backgroundColor:
                           idx <= activeReplay.stepIndex
-                            ? "var(--accent)"
+                            ? "var(--text-primary)"
                             : "var(--border-hairline)",
                       }}
                     />
@@ -686,12 +684,12 @@ export function GalaxyWorkspace({
             {!hasDocuments && !error && (
               <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center px-4">
                 <div className="ed-card pointer-events-auto max-w-md p-4 text-center">
-                  <div className="flex items-center justify-center gap-2 text-[16px] font-medium" style={{ color: "var(--text-primary)" }}>
-                    <Compass className="h-4 w-4" strokeWidth={1.75} style={{ color: "var(--accent)" }} aria-hidden="true" />
-                    <span>Upload documents to begin</span>
+                  <div className="flex items-center justify-center gap-2 text-[15px] font-medium" style={{ color: "var(--text-primary)" }}>
+                    <Compass className="h-4 w-4" strokeWidth={1.75} style={{ color: "var(--text-secondary)" }} aria-hidden="true" />
+                    <span>Your sky is empty</span>
                   </div>
-                  <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
-                    Uploaded files appear in the sidebar and on the map as navigable sources.
+                  <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                    Your sky is empty. Add a document to light it up.
                   </p>
                   <button
                     type="button"
@@ -699,7 +697,7 @@ export function GalaxyWorkspace({
                     className="ed-btn-secondary mt-4 lg:hidden"
                   >
                     <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Upload document</span>
+                    <span>Add a document</span>
                   </button>
                 </div>
               </div>
@@ -707,28 +705,31 @@ export function GalaxyWorkspace({
 
             {hasDocuments && loading && !activeData && (
               <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-                <div className="ed-card inline-flex items-center gap-2 px-4 py-2 text-[14px]" style={{ color: "var(--text-secondary)" }}>
-                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} style={{ color: "var(--accent)" }} />
-                  <span>Loading document map...</span>
+                <div className="ed-card inline-flex items-center gap-2 px-4 py-2 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} style={{ color: "var(--text-primary)" }} />
+                  <span>Reading your pages...</span>
                 </div>
               </div>
             )}
 
             {error && (
-              <div className="flex h-full flex-col items-center justify-center p-8 text-center text-[14px]" style={{ color: "var(--accent)" }}>
-                <p>{error}</p>
+              <div className="flex h-full flex-col items-center justify-center p-8 text-center text-[13px]" style={{ color: "var(--text-primary)" }}>
+                <p>Couldn&apos;t load your sky just now. Check your connection and refresh.</p>
+                <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                  {error}
+                </p>
               </div>
             )}
 
             {/* Planet details shown ONLY on hover or selection */}
             {activeStar && (
-              <div className="ed-card absolute right-4 top-4 z-20 w-80 max-w-[calc(100%-32px)] p-4 text-[14px]">
+              <div className="ed-card absolute right-4 top-4 z-20 w-80 max-w-[calc(100%-32px)] p-4 text-[13px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
                     {activeStar.filename}
                   </span>
                   <div className="flex items-center gap-2">
-                    <span className="shrink-0 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                    <span className="font-mono shrink-0 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                       {typeof activeStar.page_number === "number"
                         ? `Page ${activeStar.page_number}`
                         : "page unavailable"}
@@ -740,7 +741,7 @@ export function GalaxyWorkspace({
                         setManualFocusedStarId(null);
                         setHoveredStarId(null);
                       }}
-                      className="rounded-[8px] p-1 hover:bg-[var(--bg-elevated)]"
+                      className="rounded-[10px] p-1 hover:bg-[var(--bg-canvas)]"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -748,11 +749,11 @@ export function GalaxyWorkspace({
                   </div>
                 </div>
                 {activeStarCleanHeading && (
-                  <p className="mt-1 truncate text-[14px]" style={{ color: "var(--accent)" }}>
+                  <p className="mt-1 truncate text-[13px]" style={{ color: "var(--text-primary)" }}>
                     {activeStarCleanHeading}
                   </p>
                 )}
-                <p className="mt-2 line-clamp-3 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                <p className="mt-2 line-clamp-3 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                   {activeStar.highlight}
                 </p>
                 <button
@@ -766,26 +767,26 @@ export function GalaxyWorkspace({
                       true
                     )
                   }
-                  className="mt-2 inline-flex items-center gap-1 text-[14px] font-medium hover:underline"
-                  style={{ color: "var(--accent)" }}
+                  className="mt-2 inline-flex items-center gap-2 text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
+                  style={{ color: "var(--text-primary)" }}
                 >
                   <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  <span>Open source</span>
+                  <span>Show me the page</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Question box pinned at the bottom of the centre area */}
+          {/* Question box pinned at the bottom of the centre area (72px, aligned with Sidebar footer) */}
           <div
-            className="shrink-0 border-t p-4"
+            className="flex h-[72px] shrink-0 items-center border-t p-4"
             style={{
               backgroundColor: "var(--bg-canvas)",
               borderColor: "var(--border-hairline)",
             }}
           >
-            <form onSubmit={handleSubmitQuery} className="flex items-center gap-2">
-              <div className="ed-input flex min-w-0 flex-1 items-center gap-2 px-3 focus-within:border-[var(--accent)]">
+            <form onSubmit={handleSubmitQuery} className="flex w-full items-center gap-2">
+              <div className="ed-input flex min-w-0 flex-1 items-center gap-2 px-3 focus-within:border-[var(--text-secondary)]">
                 <Search
                   className="h-4 w-4 shrink-0"
                   strokeWidth={1.75}
@@ -796,16 +797,16 @@ export function GalaxyWorkspace({
                   type="text"
                   value={queryInput}
                   onChange={(e) => setQueryInput(e.target.value)}
-                  placeholder="Ask a question across your documents..."
+                  placeholder="What are you looking for?"
                   aria-label="Search or ask inside Idea Galaxy"
-                  className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
                 />
                 {(queryInput || hasActiveRetrieval) && !isSending && (
                   <button
                     type="button"
                     aria-label="Clear search"
                     onClick={handleClearRetrieval}
-                    className="shrink-0 rounded-[8px] p-1 hover:bg-[var(--bg-elevated)]"
+                    className="shrink-0 rounded-[10px] p-1 hover:bg-[var(--bg-canvas)]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -846,26 +847,27 @@ export function GalaxyWorkspace({
           }}
         >
           <div
-            className="flex items-center justify-between border-b px-4 py-3 text-[14px]"
+            className="flex items-center justify-between border-b px-4 py-4 text-[13px]"
             style={{
               borderColor: "var(--border-hairline)",
               color: "var(--text-primary)",
             }}
           >
-            <span className="font-heading text-[16px] font-medium">
+            <span className="text-[15px] font-medium">
               {hasActiveRetrieval
                 ? rankedCitations.length > 0
                   ? `Answer · ${rankedCitations.length} ${rankedCitations.length === 1 ? "source" : "sources"}`
                   : noMatchRefusal
-                    ? "No match in documents"
-                    : "Searching documents..."
+                    ? "Not in your documents"
+                    : "Reading your pages..."
                 : `Sources (${displayedChunks.length})`}
             </span>
             {hasActiveRetrieval && (
               <button
                 type="button"
                 onClick={handleClearRetrieval}
-                className="text-[14px] font-medium text-[var(--accent)] hover:underline"
+                className="text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
+                style={{ color: "var(--text-primary)" }}
               >
                 Show all sources
               </button>
@@ -875,18 +877,18 @@ export function GalaxyWorkspace({
           <div className="flex-1 space-y-4 overflow-y-auto p-4">
             {!hasActiveRetrieval ? (
               !hasDocuments ? (
-                <div className="space-y-4 text-[14px]" style={{ color: "var(--text-secondary)" }}>
-                  <p>Upload a PDF, DOCX, TXT, or Markdown file to inspect its sources.</p>
+                <div className="space-y-4 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                  <p>Your sky is empty. Add a document to light it up.</p>
                   <div className="space-y-2">
-                    <p className="text-[14px] font-medium" style={{ color: "var(--text-primary)" }}>
-                      Example questions
+                    <p className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
+                      Try asking
                     </p>
                     {EXAMPLE_QUESTIONS.uploads.map((q) => (
                       <button
                         key={q}
                         type="button"
                         onClick={() => setQueryInput(q)}
-                        className="ed-card block w-full p-3 text-left text-[14px] transition-colors hover:border-[var(--accent)]"
+                        className="ed-card block w-full p-4 text-left text-[13px] transition-colors hover:border-[var(--text-secondary)]"
                         style={{ color: "var(--text-primary)" }}
                       >
                         {q}
@@ -908,10 +910,10 @@ export function GalaxyWorkspace({
                         key={star.star_id}
                         onMouseEnter={() => setHoveredStarId(star.star_id)}
                         onMouseLeave={() => setHoveredStarId(null)}
-                        className="ed-card p-4 text-[14px] transition-colors"
+                        className="ed-card p-4 text-[13px] transition-colors"
                         style={{
                           borderColor: isHighlighted
-                            ? "var(--accent)"
+                            ? "var(--text-secondary)"
                             : "var(--border-hairline)",
                         }}
                       >
@@ -924,26 +926,26 @@ export function GalaxyWorkspace({
                             <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
                               {star.filename}
                             </span>
-                            <span className="shrink-0 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                            <span className="font-mono shrink-0 text-[13px]" style={{ color: "var(--text-secondary)" }}>
                               {typeof star.page_number === "number"
                                 ? `Page ${star.page_number}`
                                 : "page unavailable"}
                             </span>
                           </div>
                           {cleanHeading && (
-                            <p className="mt-1 truncate text-[14px]" style={{ color: "var(--accent)" }}>
+                            <p className="mt-1 truncate text-[13px]" style={{ color: "var(--text-primary)" }}>
                               {cleanHeading}
                             </p>
                           )}
                           <p
-                            className="mt-2 line-clamp-3 text-[14px] leading-relaxed"
+                            className="mt-2 line-clamp-3 text-[13px] leading-relaxed"
                             style={{ color: "var(--text-secondary)" }}
                           >
                             {star.highlight}
                           </p>
                         </button>
                         <div className="mt-2 flex items-center justify-between">
-                          <span className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                          <span className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
                             Source #{idx + 1}
                           </span>
                           <button
@@ -957,10 +959,11 @@ export function GalaxyWorkspace({
                                 true
                               )
                             }
-                            className="inline-flex items-center gap-1 text-[14px] font-medium text-[var(--accent)] hover:underline"
+                            className="inline-flex items-center gap-2 text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
+                            style={{ color: "var(--text-primary)" }}
                           >
                             <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                            <span>Open source</span>
+                            <span>Show me the page</span>
                           </button>
                         </div>
                       </li>
@@ -972,7 +975,7 @@ export function GalaxyWorkspace({
               <div className="space-y-4">
                 {latestUserQuestion && (
                   <div
-                    className="ed-card p-3 text-[14px] font-medium"
+                    className="ed-card p-4 text-[15px] font-medium"
                     style={{ color: "var(--text-primary)" }}
                   >
                     {latestUserQuestion.content}
@@ -983,15 +986,15 @@ export function GalaxyWorkspace({
                   <div
                     role="status"
                     aria-live="polite"
-                    className="ed-card flex items-center gap-2 p-4 text-[14px]"
+                    className="ed-card flex items-center gap-2 p-4 text-[13px]"
                     style={{ color: "var(--text-secondary)" }}
                   >
-                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} style={{ color: "var(--accent)" }} />
+                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} style={{ color: "var(--text-primary)" }} />
                     <div>
                       <span>{thinkingLabel}</span>
                       {isColdStart && (
-                        <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
-                          Waking the server up, this can take up to a minute...
+                        <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                          Waking up the library, this can take up to a minute...
                         </p>
                       )}
                     </div>
@@ -1002,24 +1005,21 @@ export function GalaxyWorkspace({
                   <div
                     role="status"
                     data-testid="galaxy-no-match"
-                    className="ed-card p-4 text-[14px]"
+                    className="ed-card p-4 text-[15px]"
                     style={{ color: "var(--text-primary)" }}
                   >
                     <div className="flex items-start gap-2">
                       <Info
                         className="mt-0.5 h-4 w-4 shrink-0"
                         strokeWidth={1.75}
-                        style={{ color: "var(--accent)" }}
+                        style={{ color: "var(--text-secondary)" }}
                         aria-hidden="true"
                       />
                       <div className="space-y-2">
-                        <p className="font-medium">Nothing matched in your documents</p>
-                        <p className="leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                          {latestAssistant.content}
-                        </p>
-                        <p className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
-                          0 sources highlighted. Try uploading relevant files,
-                          clearing document filters, or rephrasing your question.
+                        <p className="font-medium">I couldn&apos;t find that in your documents.</p>
+                        <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                          0 sources highlighted. Try adding a document about this topic,
+                          clearing filters, or rephrasing your question.
                         </p>
                         {latestAssistant.replayTrace &&
                           latestAssistant.replayTrace.stages.length > 0 && (
@@ -1051,7 +1051,7 @@ export function GalaxyWorkspace({
                 {rankedCitations.length > 0 && (
                   <div className="space-y-2 pt-2">
                     <p
-                      className="font-heading text-[16px] font-medium"
+                      className="text-[15px] font-medium"
                       style={{ color: "var(--text-primary)" }}
                     >
                       Sources ({rankedCitations.length})
@@ -1076,10 +1076,10 @@ export function GalaxyWorkspace({
                               if (matchedStar) setHoveredStarId(matchedStar.star_id);
                             }}
                             onMouseLeave={() => setHoveredStarId(null)}
-                            className="ed-card p-4 text-[14px] transition-colors"
+                            className="ed-card p-4 text-[13px] transition-colors"
                             style={{
                               borderColor: isHighlighted
-                                ? "var(--accent)"
+                                ? "var(--text-secondary)"
                                 : "var(--border-hairline)",
                             }}
                           >
@@ -1091,22 +1091,22 @@ export function GalaxyWorkspace({
                                     setManualFocusedStarId(matchedStar.star_id);
                                   }
                                 }}
-                                className="min-w-0 truncate text-left font-medium hover:text-[var(--accent)]"
+                                className="min-w-0 truncate text-left font-medium hover:opacity-80"
                                 style={{ color: "var(--text-primary)" }}
                               >
                                 {chipLabel}
                               </button>
                               {typeof cit.retrieval_score === "number" && (
                                 <span
-                                  className="shrink-0 text-[14px]"
-                                  style={{ color: "var(--accent)" }}
+                                  className="font-mono shrink-0 text-[13px]"
+                                  style={{ color: "var(--text-secondary)" }}
                                 >
                                   {cit.retrieval_score.toFixed(3)}
                                 </span>
                               )}
                             </div>
                             <p
-                              className="mt-2 line-clamp-3 text-[14px] leading-relaxed"
+                              className="mt-2 line-clamp-3 text-[13px] leading-relaxed"
                               style={{ color: "var(--text-secondary)" }}
                             >
                               {cit.text}
@@ -1122,10 +1122,11 @@ export function GalaxyWorkspace({
                                   true
                                 )
                               }
-                              className="mt-2 inline-flex items-center gap-1 text-[14px] font-medium text-[var(--accent)] hover:underline"
+                              className="mt-2 inline-flex items-center gap-2 text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
+                              style={{ color: "var(--text-primary)" }}
                             >
                               <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                              <span>Open source</span>
+                              <span>Show me the page</span>
                             </button>
                           </li>
                         );

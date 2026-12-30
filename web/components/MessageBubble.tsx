@@ -255,8 +255,8 @@ export const MessageBubble = memo(function MessageBubble({
         className="flex min-w-0 justify-end"
       >
         <div
-          className="accent-gradient min-w-0 max-w-[85%] rounded-3xl rounded-br-lg px-4 py-3 text-[15px] leading-relaxed text-white sm:max-w-[75%]"
-          style={{ boxShadow: "var(--shadow-sm)" }}
+          className="ed-card min-w-0 max-w-[85%] p-4 text-[15px] leading-relaxed sm:max-w-[75%]"
+          style={{ color: "var(--text-primary)" }}
         >
           <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.content}
@@ -275,46 +275,43 @@ export const MessageBubble = memo(function MessageBubble({
       >
         <div
           role="alert"
-          className="min-w-0 max-w-[90%] break-words [overflow-wrap:anywhere] rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3.5 text-sm text-rose-800 dark:text-rose-200 sm:max-w-[80%]"
+          className="ed-card min-w-0 max-w-full break-words [overflow-wrap:anywhere] p-4 text-[15px]"
+          style={{ color: "var(--text-primary)" }}
         >
-          <div className="flex items-start gap-2.5">
+          <div className="flex items-start gap-2">
             <AlertTriangle
-              className="mt-0.5 h-4 w-4 shrink-0 text-rose-500"
+              className="mt-0.5 h-4 w-4 shrink-0"
+              strokeWidth={1.75}
+              style={{ color: "var(--text-secondary)" }}
               aria-hidden="true"
             />
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               <p>{err.message}</p>
               {err.kind === "network" && (
-                <p className="text-xs opacity-80">
-                  Waking the server up, this can take up to a minute.
+                <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                  Couldn&apos;t reach the server. Check that it&apos;s running and try again.
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
                 {err.kind === "no_documents" && onOpenUploads && (
-                  <motion.button
+                  <button
                     type="button"
-                    whileTap={reduced ? undefined : PRESS_TAP}
                     onClick={onOpenUploads}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-rose-600 px-3 text-xs font-medium text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                    className="ed-btn-secondary"
                   >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Upload a document</span>
-                  </motion.button>
+                    <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Add a document</span>
+                  </button>
                 )}
                 {err.retryable && onRetry && (
-                  <motion.button
+                  <button
                     type="button"
-                    whileTap={reduced ? undefined : PRESS_TAP}
                     onClick={onRetry}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-                    style={{
-                      backgroundColor: "var(--bg-surface-solid)",
-                      borderColor: "rgba(244, 63, 94, 0.35)",
-                    }}
+                    className="ed-btn-secondary"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Retry</span>
-                  </motion.button>
+                    <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Try again</span>
+                  </button>
                 )}
               </div>
             </div>
@@ -346,25 +343,20 @@ export const MessageBubble = memo(function MessageBubble({
         className="flex min-w-0 justify-start"
       >
         <div
-          className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] rounded-[8px] border p-4 text-[14px]"
-          style={{
-            backgroundColor: "var(--bg-surface)",
-            borderColor: "var(--border-hairline)",
-            color: "var(--text-primary)",
-          }}
+          className="ed-card min-w-0 max-w-full break-words [overflow-wrap:anywhere] p-4 text-[15px]"
+          style={{ color: "var(--text-primary)" }}
         >
           <div className="flex items-start gap-2">
             <Info
               className="mt-0.5 h-4 w-4 shrink-0"
               strokeWidth={1.75}
-              style={{ color: "var(--accent)" }}
+              style={{ color: "var(--text-secondary)" }}
               aria-hidden="true"
             />
             <div className="space-y-2">
-              <p className="leading-relaxed">{message.content}</p>
-              <p className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
-                Try uploading more relevant documents, clearing document filters,
-                or rephrasing your question.
+              <p className="leading-relaxed">I couldn&apos;t find that in your documents.</p>
+              <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                Try adding a document about this topic, clearing filters, or asking a slightly different way.
               </p>
             </div>
           </div>
@@ -393,15 +385,11 @@ export const MessageBubble = memo(function MessageBubble({
           }
         }}
         title={!showFullMarkdown ? "Click to show full answer immediately" : undefined}
-        className="w-full min-w-0 space-y-4 overflow-hidden rounded-[8px] border p-4 text-[14px]"
-        style={{
-          backgroundColor: "var(--bg-surface)",
-          borderColor: "var(--border-hairline)",
-        }}
+        className="ed-card w-full min-w-0 space-y-4 overflow-hidden p-4 text-[15px]"
       >
         {message.isStreaming && !renderedContent ? (
-          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            {message.streamStatus ?? "Searching your documents..."}
+          <p className="text-[15px]" style={{ color: "var(--text-secondary)" }}>
+            {message.streamStatus ?? "Reading your pages..."}
           </p>
         ) : showFullMarkdown ? (
           <MarkdownContent content={renderedContent} />
@@ -468,7 +456,7 @@ export const MessageBubble = memo(function MessageBubble({
                         onSelectCitation(citation, idx + 1, chipLayoutId, message.content);
                       }}
                       aria-label={`Open citation ${idx + 1}: ${citation.source_path}`}
-                      className="inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-[8px] border px-3 py-1 text-[14px] font-medium transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-colors hover:border-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                       style={{
                         backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",
@@ -476,7 +464,9 @@ export const MessageBubble = memo(function MessageBubble({
                       }}
                     >
                       <BookOpen
-                        className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                        className="h-4 w-4 shrink-0"
+                        strokeWidth={1.75}
+                        style={{ color: "var(--text-secondary)" }}
                         aria-hidden="true"
                       />
                       <span className="truncate">{chipLabel}</span>
@@ -490,28 +480,29 @@ export const MessageBubble = memo(function MessageBubble({
                   <span
                     role="status"
                     aria-live="polite"
-                    className="inline-flex items-center gap-2 rounded-[8px] border px-2 py-1 text-[14px] text-[var(--accent)]"
+                    className="inline-flex items-center gap-2 rounded-[10px] border px-2 py-1 text-[13px]"
                     style={{
                       backgroundColor: "var(--bg-canvas)",
                       borderColor: "var(--border-hairline)",
+                      color: "var(--text-secondary)",
                     }}
                   >
                     <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Verifying claims...</span>
+                    <span>Checking against your pages...</span>
                   </span>
                 )}
                 {message.aborted && typeof message.groundednessScore !== "number" && (
                   <span
                     role="status"
-                    className="inline-flex items-center gap-2 rounded-[8px] border px-2 py-1 text-[14px]"
+                    className="inline-flex items-center gap-2 rounded-[10px] border px-2 py-1 text-[13px]"
                     style={{
                       backgroundColor: "var(--bg-canvas)",
-                      borderColor: "var(--accent)",
-                      color: "var(--accent)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-secondary)",
                     }}
                   >
                     <AlertTriangle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    <span>Stopped · unverified</span>
+                    <span>Stopped · unchecked</span>
                   </span>
                 )}
                 {typeof message.groundednessScore === "number" && (
@@ -523,13 +514,13 @@ export const MessageBubble = memo(function MessageBubble({
                         setShowClaims((prev) => !prev);
                       }
                     }}
-                    className="inline-flex min-h-[36px] items-center gap-2 rounded-[8px] border px-2 py-1 text-[14px] transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] border px-2 py-1 text-[13px] transition-colors hover:border-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                     style={{
                       backgroundColor: "var(--bg-canvas)",
-                      borderColor: lowGroundedness ? "var(--accent)" : "var(--border-hairline)",
-                      color: lowGroundedness ? "var(--accent)" : "var(--text-secondary)",
+                      borderColor: "var(--border-hairline)",
+                      color: lowGroundedness ? "var(--text-primary)" : "var(--text-secondary)",
                     }}
-                    title="Share of answer claims lexically verified in cited chunks"
+                    title="Share of statements supported by cited pages"
                   >
                     {lowGroundedness ? (
                       <AlertTriangle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -537,9 +528,12 @@ export const MessageBubble = memo(function MessageBubble({
                       <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     )}
                     <span>
-                      {Math.round(message.groundednessScore * 100)}% grounded
+                      <span className="font-mono">
+                        {Math.round(message.groundednessScore * 100)}%
+                      </span>{" "}
+                      supported
                       {hasUnsupported
-                        ? ` · ${unsupportedClaims.length} unsupported`
+                        ? ` · ${unsupportedClaims.length} unclear`
                         : ""}
                     </span>
                   </button>
@@ -555,10 +549,11 @@ export const MessageBubble = memo(function MessageBubble({
                         onReplay(message);
                       }}
                       aria-label="Replay retrieval and answer"
-                      className="inline-flex min-h-[36px] items-center gap-2 rounded-[8px] border px-3 py-1 text-[14px] font-medium text-[var(--accent)] transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-colors hover:border-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                       style={{
                         backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",
+                        color: "var(--text-primary)",
                       }}
                     >
                       <Play className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -572,16 +567,16 @@ export const MessageBubble = memo(function MessageBubble({
                     void handleCopyAnswer();
                   }}
                   aria-label="Copy whole answer"
-                  className="inline-flex min-h-[36px] items-center gap-2 rounded-[8px] px-2 py-1 text-[14px] transition-colors hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="inline-flex min-h-[36px] items-center gap-2 rounded-[10px] px-2 py-1 text-[13px] transition-colors hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--text-primary)]"
                   style={{ color: "var(--text-secondary)" }}
                 >
                   {copiedAnswer ? (
-                    <span className="inline-flex items-center gap-1.5 text-[var(--accent)]">
+                    <span className="inline-flex items-center gap-2" style={{ color: "var(--text-primary)" }}>
                       <Check className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                       <span>Copied</span>
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-2">
                       <Copy className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                       <span>Copy answer</span>
                     </span>
@@ -597,27 +592,24 @@ export const MessageBubble = memo(function MessageBubble({
             message.claims &&
             message.claims.length > 0 && (
             <motion.ul
-              aria-label="Claim verification details"
+              aria-label="Line-by-line check"
               initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: "auto" }}
               exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
               transition={REDUCED_FADE_TRANSITION}
-              className="space-y-1.5 overflow-hidden border-t pt-2.5 text-xs"
+              className="space-y-2 overflow-hidden border-t pt-4 text-[13px]"
               style={{ borderColor: "var(--border-hairline)" }}
             >
               {(showClaims ? message.claims : unsupportedClaims).map((claim, cIdx) => (
                 <li
                   key={cIdx}
-                  className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
-                    claim.supported
-                      ? "border-transparent"
-                      : "border-amber-500/30 bg-amber-500/10"
-                  }`}
-                  style={
-                    claim.supported
-                      ? { backgroundColor: "var(--bg-elevated)" }
-                      : undefined
-                  }
+                  className="flex items-start justify-between gap-2 rounded-[10px] border p-2"
+                  style={{
+                    backgroundColor: "var(--bg-canvas)",
+                    borderColor: claim.supported
+                      ? "var(--border-hairline)"
+                      : "var(--text-secondary)",
+                  }}
                 >
                   <span
                     style={{
@@ -629,14 +621,15 @@ export const MessageBubble = memo(function MessageBubble({
                     {claim.sentence}
                   </span>
                   <span
-                    className={`shrink-0 font-semibold ${
-                      claim.supported
-                        ? "text-emerald-500"
-                        : "text-amber-600 dark:text-amber-400"
-                    }`}
+                    className="shrink-0 font-medium"
+                    style={{
+                      color: claim.supported
+                        ? "var(--text-secondary)"
+                        : "var(--text-primary)",
+                    }}
                   >
-                    {claim.supported ? "Verified" : "Unsupported"} (
-                    {Math.round(claim.score * 100)}%)
+                    {claim.supported ? "Found" : "Check"}{" "}
+                    <span className="font-mono">({Math.round(claim.score * 100)}%)</span>
                   </span>
                 </li>
               ))}

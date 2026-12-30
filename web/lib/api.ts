@@ -79,7 +79,7 @@ export function mapHttpError(
       detail: cleanDetail,
       kind: "no_documents",
       message: isNoDocs
-        ? "Upload at least one document before asking questions in My documents."
+        ? "You haven't uploaded any documents yet. Add a document to ask a question."
         : cleanDetail,
       retryable: false,
     });
@@ -90,7 +90,9 @@ export function mapHttpError(
       status,
       detail: cleanDetail,
       kind: "too_large",
-      message: cleanDetail || "File exceeds the maximum allowed upload size.",
+      message: cleanDetail
+        ? `${cleanDetail} Try splitting it or choosing a smaller file.`
+        : "That file is too large to upload. Try a smaller file.",
       retryable: false,
     });
   }
@@ -101,7 +103,8 @@ export function mapHttpError(
       detail: cleanDetail,
       kind: "unsupported_type",
       message:
-        cleanDetail || "Unsupported file type. Upload a .pdf, .docx, .txt, or .md file.",
+        cleanDetail ||
+        "That file format isn't supported. Try a PDF, Word (.docx), TXT, or Markdown file.",
       retryable: false,
     });
   }
@@ -111,7 +114,9 @@ export function mapHttpError(
       status,
       detail: cleanDetail,
       kind: "unreadable",
-      message: cleanDetail || "Could not process this file or request.",
+      message:
+        cleanDetail ||
+        "Couldn't read text from that file. If it's a scanned PDF, export it with selectable text and try again.",
       retryable: false,
     });
   }
@@ -121,7 +126,7 @@ export function mapHttpError(
     const message =
       retryAfterSeconds !== undefined
         ? `Please wait ${retryAfterSeconds} seconds before trying again.`
-        : cleanDetail || "Too many requests or session document limit reached.";
+        : cleanDetail || "You've reached the limit for now. Please wait a bit and try again.";
     return new ApiError({
       status,
       detail: cleanDetail,
@@ -137,7 +142,7 @@ export function mapHttpError(
       status,
       detail: cleanDetail,
       kind: "bad_gateway",
-      message: "The answer generator had an error. Please try again.",
+      message: "Couldn't finish writing the answer just now. Please try again.",
       retryable: true,
     });
   }
@@ -147,7 +152,7 @@ export function mapHttpError(
       status,
       detail: cleanDetail,
       kind: "service_unavailable",
-      message: "The server or vector store is currently unavailable. Please retry.",
+      message: "Your document library isn't responding right now. Wait a moment and try again.",
       retryable: true,
     });
   }

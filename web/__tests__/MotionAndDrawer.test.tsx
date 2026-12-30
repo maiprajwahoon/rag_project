@@ -98,7 +98,8 @@ describe("Reduced motion & citation drawer flow", () => {
     expect(
       screen.getByRole("button", { name: /open citation 1: guide\.md/i })
     ).toBeInTheDocument();
-    expect(screen.getByText("92% grounded")).toBeInTheDocument();
+    expect(screen.getByText(/supported/i)).toBeInTheDocument();
+    expect(screen.getByText("92%")).toBeInTheDocument();
     expect(
       await screen.findByText(
         "You can start the dev server easily.",
