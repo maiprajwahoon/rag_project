@@ -97,6 +97,24 @@ export function useDocuments(sessionId: string | null) {
                 : item
             )
           );
+          if (status.status === "ready" || status.status === "failed") {
+            setUploads((prev) =>
+              prev.map((item) =>
+                item.docId === doc.doc_id
+                  ? {
+                      ...item,
+                      progress: 100,
+                      status: status.status === "failed" ? "error" : "done",
+                      note: status.status === "ready" ? "Indexed" : undefined,
+                      error:
+                        status.status === "failed"
+                          ? (status.error ?? "Document indexing failed.")
+                          : undefined,
+                    }
+                  : item
+              )
+            );
+          }
           if (status.status === "ready") {
             void refresh();
           }
@@ -172,6 +190,7 @@ export function useDocuments(sessionId: string | null) {
               item.id === uploadId
                 ? {
                     ...item,
+                    docId: result.doc_id,
                     progress: 100,
                     status: "done",
                     note,

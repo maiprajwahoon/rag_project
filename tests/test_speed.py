@@ -606,3 +606,45 @@ def test_startup_warmup_populates_caches() -> None:
     runtime, _ = _setup_runtime(llm, store)
     summary = warmup_runtime(runtime)
     assert summary["embedded"] is True
+
+
+def test_stream_conversational_refusal_emits_replace_and_refused_true() -> None:
+    store = _FakeStreamStore()
+    sid = str(uuid.uuid4())
+    chunk = Chunk(
+        chunk_id="doc1::0000",
+        doc_id="doc1",
+        source_path="spec.docx",
+        title="Spec",
+        heading_path="Vault",
+        chunk_index=0,
+        text="The Zephyr Vault stores bryophyte spores at -192 C.",
+        token_count=12,
+    )
+    store.upsert_chunks(
+        [chunk],
+        [[1.0, 0.0, 0.0, 0.0]],
+        {"session_id": sid, "doc_id": "doc1", "filename": "spec.docx", "uploaded_at": "2026-12-30T00:00:00Z"},
+    )
+    llm = _StreamingFakeLLM(
+        stream_tokens=[
+            "Based on the provided documents, there is no mention of who manufactured the pumps [doc1::0000]."
+        ],
+        complete_json="{}",
+    )
+    _setup_runtime(llm, store)
+    client = TestClient(app)
+
+    resp = client.post(
+        "/chat/stream",
+        headers={"X-Session-Id": sid},
+        json={"question": "Who manufactured the pumps?", "workspace": "uploads"},
+    )
+    assert resp.status_code == 200
+    events = _parse_sse(resp.text)
+    replace_ev = next(d for name, d in events if name == "replace")
+    done_ev = next(d for name, d in events if name == "done")
+    assert replace_ev["refused"] is True
+    assert replace_ev["citations"] == []
+    assert done_ev["refused"] is True
+    assert llm.complete_calls == 0

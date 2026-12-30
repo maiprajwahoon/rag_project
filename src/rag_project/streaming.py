@@ -24,6 +24,30 @@ REFUSAL_SENTINEL = "[[REFUSED]]"
 GENERAL_SENTINEL = "[[GENERAL]]"
 
 _BRACKET_CITATION_RE = re.compile(r"(?<!!)\[([^\[\]]+)\](?!\()")
+_TRAILING_REF_RE = re.compile(r"\s*\[[^\[\]]+\]")
+_EXPLICIT_REFUSAL_LEAD_RE = re.compile(
+    r"^(?:(?:based on|according to)\s+the\s+(?:provided|uploaded|given)\s+"
+    r"(?:documents?|text|excerpts?|context|files?)[,:]?\s+)?"
+    r"(?:"
+    r"there is no (?:mention|information|evidence|record|data|details?)\b"
+    r"|the (?:provided|uploaded|given)\s+(?:documents?|text|excerpts?|context|files?)\s+"
+    r"do(?:es)? not (?:mention|contain|specify|provide|state|include)\b"
+    r"|no (?:information|details?|mention|record|data)\s+(?:is|are|was|were)\s+"
+    r"(?:found|provided|mentioned|available|given)\b"
+    r"|i (?:could|can) ?not (?:find|determine|answer)\b"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_explicit_refusal(raw_text: str) -> bool:
+    """Detect conversational 'not mentioned / no info' refusals that omitted [[REFUSED]]."""
+    cleaned = _TRAILING_REF_RE.sub("", raw_text).strip()
+    if not cleaned:
+        return False
+    if re.search(r"\b(?:however|nevertheless)\b", cleaned, re.IGNORECASE):
+        return False
+    return bool(_EXPLICIT_REFUSAL_LEAD_RE.match(cleaned))
 
 
 def format_sse(event: str, data: dict[str, Any]) -> str:
@@ -303,7 +327,11 @@ def stream_rag_events(
     if not first_token_recorded:
         record_stage_metric("ttft", (time.perf_counter() - t_gen_start) * 1000.0)
 
-    is_refusal = (full_raw.startswith(REFUSAL_SENTINEL) or not full_raw) and not is_general_stream
+    is_refusal = (
+        full_raw.startswith(REFUSAL_SENTINEL)
+        or not full_raw
+        or (not allow_general and _looks_like_explicit_refusal(full_raw))
+    ) and not is_general_stream
     if is_refusal and allow_general and not chunk_list:
         is_refusal = True
     if is_refusal:

@@ -12,6 +12,10 @@ from dataclasses import dataclass
 
 import docx
 import pymupdf  # type: ignore[import-untyped]
+from docx.oxml.table import CT_Tbl
+from docx.oxml.text.paragraph import CT_P
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".txt", ".md"})
 logger = logging.getLogger(__name__)
@@ -270,12 +274,43 @@ def _heading_prefix(style_name: str | None) -> str:
     return ""
 
 
+def _iter_docx_body_blocks(
+    document: docx.document.Document,
+) -> list[Paragraph | Table]:
+    """Yield Word paragraphs and tables in exact document body order."""
+    blocks: list[Paragraph | Table] = []
+    body = document.element.body
+    for child in body.iterchildren():
+        if isinstance(child, CT_P):
+            blocks.append(Paragraph(child, document))
+        elif isinstance(child, CT_Tbl):
+            blocks.append(Table(child, document))
+    return blocks
+
+
+def _table_to_markdown(table: Table) -> str:
+    """Format a python-docx Table as a clean Markdown table block."""
+    rows: list[list[str]] = []
+    for row in table.rows:
+        cells = [_clean_text(cell.text).replace("|", "\\|") for cell in row.cells]
+        if any(cells):
+            rows.append(cells)
+    if not rows:
+        return ""
+    col_count = max(len(r) for r in rows)
+    padded = [r + [""] * (col_count - len(r)) for r in rows]
+    lines = ["| " + " | ".join(padded[0]) + " |", "| " + " | ".join(["---"] * col_count) + " |"]
+    for row_cells in padded[1:]:
+        lines.append("| " + " | ".join(row_cells) + " |")
+    return "\n".join(lines)
+
+
 def _extract_docx(
     data: bytes,
     *,
     max_uncompressed_mb: int = _DEFAULT_MAX_DOCX_UNCOMPRESSED_MB,
 ) -> str:
-    """Extract markdown-formatted text from a DOCX byte buffer with zip-bomb checks."""
+    """Extract markdown-formatted text and tables from a DOCX buffer in body order."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             total_uncompressed = sum(info.file_size for info in archive.infolist())
@@ -296,13 +331,18 @@ def _extract_docx(
         raise ExtractionError("DOCX file could not be parsed.") from exc
 
     blocks: list[str] = []
-    for paragraph in document.paragraphs:
-        text = _clean_text(paragraph.text)
-        if not text:
-            continue
-        style_name = paragraph.style.name if paragraph.style is not None else None
-        prefix = _heading_prefix(style_name)
-        blocks.append(f"{prefix}{text}")
+    for item in _iter_docx_body_blocks(document):
+        if isinstance(item, Paragraph):
+            text = _clean_text(item.text)
+            if not text:
+                continue
+            style_name = item.style.name if item.style is not None else None
+            prefix = _heading_prefix(style_name)
+            blocks.append(f"{prefix}{text}")
+        else:
+            md_table = _table_to_markdown(item)
+            if md_table:
+                blocks.append(md_table)
 
     if not blocks:
         raise ExtractionError("DOCX file contains no extractable text.")
@@ -349,31 +389,31 @@ def convert_docx_to_pdf(
         )
     ]
     has_content = False
-    for paragraph in document.paragraphs:
-        text = _clean_text(paragraph.text)
-        if not text:
-            continue
-        has_content = True
-        escaped = html_mod.escape(text)
-        style_name = paragraph.style.name if paragraph.style is not None else None
-        prefix = _heading_prefix(style_name)
-        if prefix:
-            level = min(len(prefix.strip()), 6)
-            html_parts.append(f"<h{level}>{escaped}</h{level}>")
+    for item in _iter_docx_body_blocks(document):
+        if isinstance(item, Paragraph):
+            text = _clean_text(item.text)
+            if not text:
+                continue
+            has_content = True
+            escaped = html_mod.escape(text)
+            style_name = item.style.name if item.style is not None else None
+            prefix = _heading_prefix(style_name)
+            if prefix:
+                level = min(len(prefix.strip()), 6)
+                html_parts.append(f"<h{level}>{escaped}</h{level}>")
+            else:
+                html_parts.append(f"<p>{escaped}</p>")
         else:
-            html_parts.append(f"<p>{escaped}</p>")
-
-    for table in document.tables:
-        rows_html: list[str] = []
-        for row in table.rows:
-            cells_html = "".join(
-                f"<td>{html_mod.escape(_clean_text(cell.text))}</td>" for cell in row.cells
-            )
-            if cells_html:
-                has_content = True
-                rows_html.append(f"<tr>{cells_html}</tr>")
-        if rows_html:
-            html_parts.append(f"<table>{''.join(rows_html)}</table>")
+            rows_html: list[str] = []
+            for row in item.rows:
+                cells_html = "".join(
+                    f"<td>{html_mod.escape(_clean_text(cell.text))}</td>" for cell in row.cells
+                )
+                if cells_html:
+                    has_content = True
+                    rows_html.append(f"<tr>{cells_html}</tr>")
+            if rows_html:
+                html_parts.append(f"<table>{''.join(rows_html)}</table>")
 
     if not has_content:
         raise ExtractionError("DOCX file contains no extractable text.")

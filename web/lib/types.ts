@@ -239,6 +239,7 @@ export interface Conversation {
 
 export interface UploadingFileItem {
   id: string;
+  docId?: string;
   filename: string;
   progress: number;
   status: "uploading" | "done" | "error";

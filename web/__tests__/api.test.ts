@@ -29,6 +29,9 @@ describe("API client error mapping", () => {
     const err413 = mapHttpError(413, "File exceeds maximum size of 10 MB");
     expect(err413.kind).toBe("too_large");
     expect(err413.retryable).toBe(false);
+    expect(err413.message).toBe(
+      "File exceeds maximum size of 10 MB. Try splitting it or choosing a smaller file."
+    );
 
     const err415 = mapHttpError(415, "Unsupported file type");
     expect(err415.kind).toBe("unsupported_type");

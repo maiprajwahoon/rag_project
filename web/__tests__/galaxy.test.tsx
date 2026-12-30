@@ -85,7 +85,7 @@ describe("Idea Galaxy", () => {
         hoveredStarId={null}
         resetSignal={0}
         reducedMotion={true}
-        onHoverStar={() => {}}
+        onHoverStar={() => { }}
         onSelectStar={onSelectStar}
       />
     );
@@ -106,7 +106,7 @@ describe("Idea Galaxy", () => {
         hasDocuments={true}
         selectedDocIds={[]}
         activeConversation={null}
-        onOpenMobileSidebar={() => {}}
+        onOpenMobileSidebar={() => { }}
         onSelectCitation={onSelectCitation}
       />
     );
@@ -159,8 +159,8 @@ describe("Idea Galaxy", () => {
         hasDocuments={true}
         selectedDocIds={[]}
         activeConversation={answeredConv}
-        onOpenMobileSidebar={() => {}}
-        onSelectCitation={() => {}}
+        onOpenMobileSidebar={() => { }}
+        onSelectCitation={() => { }}
       />
     );
 
@@ -194,8 +194,8 @@ describe("Idea Galaxy", () => {
         hasDocuments={true}
         selectedDocIds={[]}
         activeConversation={refusedConv}
-        onOpenMobileSidebar={() => {}}
-        onSelectCitation={() => {}}
+        onOpenMobileSidebar={() => { }}
+        onSelectCitation={() => { }}
       />
     );
 
@@ -304,9 +304,9 @@ describe("Idea Galaxy", () => {
           hasDocuments={true}
           selectedDocIds={[]}
           activeConversation={replayConv}
-          onOpenMobileSidebar={() => {}}
+          onOpenMobileSidebar={() => { }}
           onSendQuestion={onSendQuestion}
-          onSelectCitation={() => {}}
+          onSelectCitation={() => { }}
         />
       );
 
@@ -429,8 +429,8 @@ describe("Idea Galaxy", () => {
           hasDocuments={true}
           selectedDocIds={[]}
           activeConversation={replayConv}
-          onOpenMobileSidebar={() => {}}
-          onSelectCitation={() => {}}
+          onOpenMobileSidebar={() => { }}
+          onSelectCitation={() => { }}
         />
       );
 
@@ -454,8 +454,8 @@ describe("Idea Galaxy", () => {
         hasDocuments={true}
         selectedDocIds={[]}
         activeConversation={null}
-        onOpenMobileSidebar={() => {}}
-        onSelectCitation={() => {}}
+        onOpenMobileSidebar={() => { }}
+        onSelectCitation={() => { }}
       />
     );
 
@@ -469,12 +469,12 @@ describe("Idea Galaxy", () => {
 
     let capturedOnResult:
       | ((ev: {
-          results: ArrayLike<{
-            0: { transcript: string };
-            isFinal: boolean;
-            length: number;
-          }>;
-        }) => void)
+        results: ArrayLike<{
+          0: { transcript: string };
+          isFinal: boolean;
+          length: number;
+        }>;
+      }) => void)
       | null = null;
 
     class MockSpeechRecognition {
@@ -502,9 +502,9 @@ describe("Idea Galaxy", () => {
           hasDocuments={true}
           selectedDocIds={[]}
           activeConversation={null}
-          onOpenMobileSidebar={() => {}}
+          onOpenMobileSidebar={() => { }}
           onSendQuestion={onSendQuestion}
-          onSelectCitation={() => {}}
+          onSelectCitation={() => { }}
         />
       );
 
@@ -545,5 +545,49 @@ describe("Idea Galaxy", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("shows an error heading in the right panel instead of 'Reading your pages...' when an error occurs", async () => {
+    const errorConv: Conversation = {
+      id: "conv-err",
+      title: "Error chat",
+      workspace: "uploads",
+      createdAt: "2026-12-30T00:00:00Z",
+      updatedAt: "2026-12-30T00:00:00Z",
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          content: "What is the voltage?",
+          createdAt: "2026-12-30T00:00:00Z",
+        },
+        {
+          id: "a1",
+          role: "assistant",
+          content: "",
+          error: {
+            kind: "network",
+            message: "Unable to reach the API server. Please check your connection and retry.",
+            retryable: true,
+          },
+          createdAt: "2026-12-30T00:00:01Z",
+        },
+      ],
+    };
+
+    render(
+      <GalaxyWorkspace
+        sessionId="00000000-0000-4000-8000-000000000001"
+        hasDocuments={true}
+        selectedDocIds={[]}
+        activeConversation={errorConv}
+        onOpenMobileSidebar={() => {}}
+        onSelectCitation={() => {}}
+      />
+    );
+
+    await screen.findByTestId("galaxy-webgl-fallback");
+    expect(screen.getByText("Couldn't answer")).toBeInTheDocument();
+    expect(screen.queryByText("Reading your pages...")).toBeNull();
   });
 });

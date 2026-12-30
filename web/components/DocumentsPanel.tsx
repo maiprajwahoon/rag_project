@@ -163,7 +163,8 @@ export function DocumentsPanel({
           </button>
         </p>
         <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
-          PDF, DOCX, TXT, MD · {DEFAULT_MAX_UPLOAD_MB} MB
+          PDF, DOCX, TXT, MD ·{" "}
+          <span className="whitespace-nowrap">{DEFAULT_MAX_UPLOAD_MB} MB</span>
         </p>
       </div>
 

@@ -137,7 +137,19 @@ describe("Streaming SSE client and background indexing", () => {
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/documents") && (!init?.method || init.method === "GET")) {
-        return new Response(JSON.stringify([]), {
+        const docs =
+          pollCalls > 0
+            ? [
+                {
+                  doc_id: "bg-doc-1",
+                  filename: "large.pdf",
+                  chunks: 12,
+                  uploaded_at: "2026-12-30T00:00:00Z",
+                  status: "ready",
+                },
+              ]
+            : [];
+        return new Response(JSON.stringify(docs), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
@@ -198,12 +210,15 @@ describe("Streaming SSE client and background indexing", () => {
       expect(uploadSpy).toHaveBeenCalledTimes(1);
 
       expect(result.current.documents[0]?.status).toBe("processing");
+      expect(result.current.uploads[0]?.note).toBe("Indexing in background...");
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(800);
       });
 
       expect(pollCalls).toBeGreaterThanOrEqual(1);
+      expect(result.current.documents[0]?.status).toBe("ready");
+      expect(result.current.uploads[0]?.note).toBe("Indexed");
       uploadSpy.mockRestore();
     } finally {
       vi.useRealTimers();

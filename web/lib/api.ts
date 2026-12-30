@@ -86,12 +86,17 @@ export function mapHttpError(
   }
 
   if (status === 413) {
+    const punctuated = cleanDetail
+      ? /[.!?]$/.test(cleanDetail)
+        ? cleanDetail
+        : `${cleanDetail}.`
+      : "";
     return new ApiError({
       status,
       detail: cleanDetail,
       kind: "too_large",
-      message: cleanDetail
-        ? `${cleanDetail} Try splitting it or choosing a smaller file.`
+      message: punctuated
+        ? `${punctuated} Try splitting it or choosing a smaller file.`
         : "That file is too large to upload. Try a smaller file.",
       retryable: false,
     });

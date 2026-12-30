@@ -930,11 +930,15 @@ export function GalaxyWorkspace({
           >
             <span className="text-[15px] font-medium">
               {hasActiveRetrieval
-                ? rankedCitations.length > 0
-                  ? `Answer · ${rankedCitations.length} ${rankedCitations.length === 1 ? "source" : "sources"}`
-                  : noMatchRefusal
-                    ? "Not in your documents"
-                    : "Reading your pages..."
+                ? latestAssistant?.error
+                  ? latestAssistant.error.kind === "no_documents"
+                    ? "No documents yet"
+                    : "Couldn't answer"
+                  : rankedCitations.length > 0
+                    ? `Answer · ${rankedCitations.length} ${rankedCitations.length === 1 ? "source" : "sources"}`
+                    : noMatchRefusal
+                      ? "Not in your documents"
+                      : "Reading your pages..."
                 : `Sources (${displayedChunks.length})`}
             </span>
             {hasActiveRetrieval && (
