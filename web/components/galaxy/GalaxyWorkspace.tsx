@@ -7,6 +7,8 @@ import {
   Info,
   Loader2,
   Menu,
+  Mic,
+  MicOff,
   Pause,
   Play,
   RotateCcw,
@@ -16,12 +18,14 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 
 import type { ThinkingPhase } from "@/hooks/useChat";
+import { useSpeechInput } from "@/hooks/useSpeechInput";
 import { fetchIdeaGalaxy } from "@/lib/api";
 import { formatCitationChipLabel, getCleanHeadingPath } from "@/lib/citationLabel";
 import { EXAMPLE_QUESTIONS } from "@/lib/constants";
+import { PANEL_TRANSITION, REDUCED_FADE_TRANSITION } from "@/lib/motion";
 import { TEXTURE_CREDITS } from "@/lib/planetTextures";
 import type {
   Citation,
@@ -101,6 +105,7 @@ export function GalaxyWorkspace({
   const [loadedKey, setLoadedKey] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [queryInput, setQueryInput] = useState("");
+  const speech = useSpeechInput();
   const [filterDocId, setFilterDocId] = useState<string>("");
   const [hoveredStarId, setHoveredStarId] = useState<string | null>(null);
   const [manualFocusedStarId, setManualFocusedStarId] = useState<string | null>(null);
@@ -241,6 +246,7 @@ export function GalaxyWorkspace({
 
   const handleSubmitQuery = (e: React.FormEvent) => {
     e.preventDefault();
+    speech.stop();
     const trimmed = queryInput.trim();
     if (!trimmed || isSending) return;
     setManualFocusedStarId(null);
@@ -249,6 +255,7 @@ export function GalaxyWorkspace({
   };
 
   const handleClearRetrieval = () => {
+    speech.stop();
     setQueryInput("");
     setManualFocusedStarId(null);
     setFocusedDocId(null);
@@ -416,7 +423,7 @@ export function GalaxyWorkspace({
             type="button"
             onClick={onOpenMobileSidebar}
             aria-label="Open sidebar"
-            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--bg-surface)] lg:hidden"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[10px] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[var(--bg-surface)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)] lg:hidden"
             style={{ color: "var(--text-primary)" }}
           >
             <Menu className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -767,8 +774,7 @@ export function GalaxyWorkspace({
                       true
                     )
                   }
-                  className="mt-2 inline-flex items-center gap-2 text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
-                  style={{ color: "var(--text-primary)" }}
+                  className="ed-link mt-2 text-[13px] font-medium"
                 >
                   <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   <span>Show me the page</span>
@@ -776,6 +782,35 @@ export function GalaxyWorkspace({
               </div>
             )}
           </div>
+
+          {/* Speech recognition status / audio disclosure notice */}
+          {(speech.listening || speech.error) && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-between gap-2 border-t px-4 py-2 text-[13px]"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-hairline)",
+                color: speech.error ? "var(--text-primary)" : "var(--text-secondary)",
+              }}
+            >
+              <span className="min-w-0 flex-1">
+                {speech.error ??
+                  "Listening... Browser may send audio to its speech service. Edit words before asking."}
+              </span>
+              {speech.error && (
+                <button
+                  type="button"
+                  onClick={speech.clearError}
+                  aria-label="Dismiss microphone message"
+                  className="shrink-0 rounded-[10px] p-1 transition-[opacity,transform] duration-150 ease-out hover:opacity-80 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Question box pinned at the bottom of the centre area (72px, aligned with Sidebar footer) */}
           <div
@@ -786,7 +821,14 @@ export function GalaxyWorkspace({
             }}
           >
             <form onSubmit={handleSubmitQuery} className="flex w-full items-center gap-2">
-              <div className="ed-input flex min-w-0 flex-1 items-center gap-2 px-3 focus-within:border-[var(--text-secondary)]">
+              <div
+                className="ed-input flex min-w-0 flex-1 items-center gap-2 px-3 focus-within:border-[var(--text-secondary)]"
+                style={{
+                  borderColor: speech.listening
+                    ? "var(--text-primary)"
+                    : undefined,
+                }}
+              >
                 <Search
                   className="h-4 w-4 shrink-0"
                   strokeWidth={1.75}
@@ -806,13 +848,46 @@ export function GalaxyWorkspace({
                     type="button"
                     aria-label="Clear search"
                     onClick={handleClearRetrieval}
-                    className="shrink-0 rounded-[10px] p-1 hover:bg-[var(--bg-canvas)]"
+                    className="shrink-0 rounded-[10px] p-1 transition-[opacity,background-color,transform] duration-150 ease-out hover:bg-[var(--bg-canvas)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   </button>
                 )}
               </div>
+
+              {speech.supported && (
+                <button
+                  type="button"
+                  onClick={() => speech.toggle(queryInput, setQueryInput)}
+                  disabled={isSending}
+                  aria-pressed={speech.listening}
+                  aria-label={
+                    speech.listening
+                      ? "Stop listening"
+                      : "Voice input (browser may send audio to its speech service)"
+                  }
+                  title="Voice input (browser may send audio to its speech service)"
+                  className="ed-btn-secondary min-w-[40px] px-3"
+                  style={
+                    speech.listening
+                      ? {
+                          borderColor: "var(--text-primary)",
+                          color: "var(--text-primary)",
+                        }
+                      : undefined
+                  }
+                >
+                  {speech.listening ? (
+                    <>
+                      <MicOff className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span className="hidden sm:inline">Listening</span>
+                    </>
+                  ) : (
+                    <Mic className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                </button>
+              )}
 
               {isSending && onStopStreaming ? (
                 <button
@@ -866,57 +941,65 @@ export function GalaxyWorkspace({
               <button
                 type="button"
                 onClick={handleClearRetrieval}
-                className="text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
-                style={{ color: "var(--text-primary)" }}
+                className="ed-link text-[13px] font-medium"
               >
                 Show all sources
               </button>
             )}
           </div>
 
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            {!hasActiveRetrieval ? (
-              !hasDocuments ? (
-                <div className="space-y-4 text-[13px]" style={{ color: "var(--text-secondary)" }}>
-                  <p>Your sky is empty. Add a document to light it up.</p>
-                  <div className="space-y-2">
-                    <p className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
-                      Try asking
-                    </p>
-                    {EXAMPLE_QUESTIONS.uploads.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => setQueryInput(q)}
-                        className="ed-card block w-full p-4 text-left text-[13px] transition-colors hover:border-[var(--text-secondary)]"
-                        style={{ color: "var(--text-primary)" }}
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {displayedChunks.map((star, idx) => {
-                    const isHighlighted =
-                      hoveredStarId === star.star_id || focusedStarId === star.star_id;
-                    const cleanHeading = getCleanHeadingPath(
-                      star.heading_path,
-                      star.page_number
-                    );
-                    return (
-                      <li
-                        key={star.star_id}
-                        onMouseEnter={() => setHoveredStarId(star.star_id)}
-                        onMouseLeave={() => setHoveredStarId(null)}
-                        className="ed-card p-4 text-[13px] transition-colors"
-                        style={{
-                          borderColor: isHighlighted
-                            ? "var(--text-secondary)"
-                            : "var(--border-hairline)",
-                        }}
-                      >
+          <div className="flex-1 overflow-y-auto p-4">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={hasActiveRetrieval ? "answer-panel" : "sources-panel"}
+                initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                transition={reduced ? REDUCED_FADE_TRANSITION : PANEL_TRANSITION}
+                className="space-y-4"
+              >
+                {!hasActiveRetrieval ? (
+                  !hasDocuments ? (
+                    <div className="space-y-4 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                      <p>Your sky is empty. Add a document to light it up.</p>
+                      <div className="space-y-2">
+                        <p className="text-[13px] font-medium" style={{ color: "var(--text-primary)" }}>
+                          Try asking
+                        </p>
+                        {EXAMPLE_QUESTIONS.uploads.map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            onClick={() => setQueryInput(q)}
+                            className="ed-row block w-full p-4 text-left text-[13px]"
+                            style={{ color: "var(--text-primary)" }}
+                          >
+                            {q}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <ul className="space-y-2">
+                      {displayedChunks.map((star, idx) => {
+                        const isHighlighted =
+                          hoveredStarId === star.star_id || focusedStarId === star.star_id;
+                        const cleanHeading = getCleanHeadingPath(
+                          star.heading_path,
+                          star.page_number
+                        );
+                        return (
+                          <li
+                            key={star.star_id}
+                            onMouseEnter={() => setHoveredStarId(star.star_id)}
+                            onMouseLeave={() => setHoveredStarId(null)}
+                            className="ed-row p-4 text-[13px]"
+                            style={{
+                              borderColor: isHighlighted
+                                ? "var(--text-secondary)"
+                                : "var(--border-hairline)",
+                            }}
+                          >
                         <button
                           type="button"
                           onClick={() => setManualFocusedStarId(star.star_id)}
@@ -959,8 +1042,7 @@ export function GalaxyWorkspace({
                                 true
                               )
                             }
-                            className="inline-flex items-center gap-2 text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
-                            style={{ color: "var(--text-primary)" }}
+                            className="ed-link mt-2 text-[13px] font-medium"
                           >
                             <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                             <span>Show me the page</span>
@@ -1076,7 +1158,7 @@ export function GalaxyWorkspace({
                               if (matchedStar) setHoveredStarId(matchedStar.star_id);
                             }}
                             onMouseLeave={() => setHoveredStarId(null)}
-                            className="ed-card p-4 text-[13px] transition-colors"
+                            className="ed-row p-4 text-[13px]"
                             style={{
                               borderColor: isHighlighted
                                 ? "var(--text-secondary)"
@@ -1091,7 +1173,7 @@ export function GalaxyWorkspace({
                                     setManualFocusedStarId(matchedStar.star_id);
                                   }
                                 }}
-                                className="min-w-0 truncate text-left font-medium hover:opacity-80"
+                                className="min-w-0 truncate text-left font-medium transition-opacity duration-150 ease-out hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                                 style={{ color: "var(--text-primary)" }}
                               >
                                 {chipLabel}
@@ -1122,8 +1204,7 @@ export function GalaxyWorkspace({
                                   true
                                 )
                               }
-                              className="mt-2 inline-flex items-center gap-2 text-[13px] font-medium underline underline-offset-4 hover:opacity-80"
-                              style={{ color: "var(--text-primary)" }}
+                              className="ed-link mt-2 text-[13px] font-medium"
                             >
                               <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                               <span>Show me the page</span>
@@ -1135,7 +1216,9 @@ export function GalaxyWorkspace({
                   </div>
                 )}
               </div>
-            )}
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
         </aside>
       </div>

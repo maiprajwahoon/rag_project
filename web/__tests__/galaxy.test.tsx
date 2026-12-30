@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -444,6 +444,106 @@ describe("Idea Galaxy", () => {
       expect(screen.getByRole("button", { name: /next/i })).toBeInTheDocument();
     } finally {
       window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("hides mic button when speech recognition is unsupported", async () => {
+    render(
+      <GalaxyWorkspace
+        sessionId="00000000-0000-4000-8000-000000000001"
+        hasDocuments={true}
+        selectedDocIds={[]}
+        activeConversation={null}
+        onOpenMobileSidebar={() => {}}
+        onSelectCitation={() => {}}
+      />
+    );
+
+    await screen.findByTestId("galaxy-webgl-fallback");
+    expect(screen.queryByRole("button", { name: /voice input/i })).toBeNull();
+  });
+
+  it("dictates into the question box for editing without auto-sending and shows audio disclosure", async () => {
+    const user = userEvent.setup();
+    const onSendQuestion = vi.fn();
+
+    let capturedOnResult:
+      | ((ev: {
+          results: ArrayLike<{
+            0: { transcript: string };
+            isFinal: boolean;
+            length: number;
+          }>;
+        }) => void)
+      | null = null;
+
+    class MockSpeechRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = "en-US";
+      onresult: typeof capturedOnResult = null;
+      onerror: ((ev: { error?: string }) => void) | null = null;
+      onend: (() => void) | null = null;
+      start = vi.fn(() => {
+        capturedOnResult = this.onresult;
+      });
+      stop = vi.fn(() => {
+        this.onend?.();
+      });
+      abort = vi.fn();
+    }
+
+    vi.stubGlobal("webkitSpeechRecognition", MockSpeechRecognition);
+
+    try {
+      render(
+        <GalaxyWorkspace
+          sessionId="00000000-0000-4000-8000-000000000001"
+          hasDocuments={true}
+          selectedDocIds={[]}
+          activeConversation={null}
+          onOpenMobileSidebar={() => {}}
+          onSendQuestion={onSendQuestion}
+          onSelectCitation={() => {}}
+        />
+      );
+
+      await screen.findByTestId("galaxy-webgl-fallback");
+
+      const micBtn = await screen.findByRole("button", {
+        name: /voice input/i,
+      });
+      await user.click(micBtn);
+
+      expect(screen.getByRole("button", { name: /stop listening/i })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+      expect(
+        screen.getByText(/browser may send audio to its speech service/i)
+      ).toBeInTheDocument();
+
+      // Simulate speech recognition delivering words
+      act(() => {
+        capturedOnResult?.({
+          results: [{ 0: { transcript: "battery warranty" }, isFinal: true, length: 1 }],
+        });
+      });
+
+      const input = screen.getByLabelText(/search or ask inside idea galaxy/i) as HTMLInputElement;
+      expect(input.value).toBe("battery warranty");
+      // Never sends automatically
+      expect(onSendQuestion).not.toHaveBeenCalled();
+
+      // User can edit the dictated words before sending
+      await user.type(input, " period");
+      expect(input.value).toBe("battery warranty period");
+      expect(onSendQuestion).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole("button", { name: /^ask$/i }));
+      expect(onSendQuestion).toHaveBeenCalledWith("battery warranty period");
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
