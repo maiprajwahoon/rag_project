@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import quote
 
 import httpx
@@ -22,7 +23,18 @@ _METRIC_LABELS: dict[QuotaMetric, str] = {
     "uploads": "upload",
     "ocr_pages": "OCR page",
 }
+logger = logging.getLogger(__name__)
 _UPSERT_BATCH = 64
+
+
+def _raise_supabase_error(op: str, exc: httpx.HTTPError) -> NoReturn:
+    """Log non-secret HTTP status/reason and raise SupabaseStoreError."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        detail = exc.response.text[:240].replace("\n", " ").strip()
+        logger.error("Supabase %s HTTP %d: %s", op, exc.response.status_code, detail)
+    else:
+        logger.error("Supabase %s error: %s", op, type(exc).__name__)
+    raise SupabaseStoreError(f"Supabase {op} error: {type(exc).__name__}") from exc
 
 
 class SupabaseStoreError(Exception):
@@ -126,7 +138,7 @@ class SupabaseVectorStore:
             resp.raise_for_status()
             return resp
         except httpx.HTTPError as exc:
-            raise SupabaseStoreError(f"Supabase REST error ({method} {path}): {exc}") from exc
+            _raise_supabase_error(f"REST {method} {path}", exc)
 
     def ensure_collection(self, vector_size: int = 384) -> None:
         """Verify the document_chunks table exists in Supabase Postgres."""
