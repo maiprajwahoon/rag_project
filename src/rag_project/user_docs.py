@@ -54,7 +54,7 @@ from rag_project.cache import (
     settings_cache_fingerprint,
 )
 from rag_project.config import get_settings
-from rag_project.file_store import SessionFileStore
+from rag_project.file_store import FileStorage, build_file_store
 from rag_project.galaxy import build_idea_galaxy
 from rag_project.generation.generator import (
     UPLOADS_REFUSAL_TEXT,
@@ -74,6 +74,12 @@ from rag_project.ingestion.extract import (
     extract_text,
 )
 from rag_project.ingestion.models import Chunk, Document
+from rag_project.quota import (
+    PersistentDailyQuotaStore,
+    QuotaExceededError,
+    QuotaMetric,
+    extract_client_ip,
+)
 from rag_project.rag import ChunkSearcher, RagService
 from rag_project.retrieval.techniques import (
     LazyReranker,
@@ -265,12 +271,17 @@ class UserDocsRuntime:
     answer_cache: ExactAnswerCache | None = None
     indexing_tracker: IndexingTracker = field(default_factory=IndexingTracker)
     reranker: LazyReranker = field(default_factory=LazyReranker)
-    file_store: SessionFileStore | None = None
+    file_store: FileStorage | None = None
+    quota_store: PersistentDailyQuotaStore | None = None
+    _purge_lock: Lock = field(default_factory=Lock, init=False, repr=False)
+    _last_purge_monotonic: float = field(default=0.0, init=False, repr=False)
 
     def __post_init__(self) -> None:
         settings = get_settings()
         if self.file_store is None:
-            self.file_store = SessionFileStore(Path(settings.user_files_dir))
+            self.file_store = build_file_store(settings)
+        if self.quota_store is None:
+            self.quota_store = PersistentDailyQuotaStore(Path(settings.usage_caps_path))
         if self.embed_cache is None:
             self.embed_cache = QueryEmbeddingCache(
                 max_size=settings.query_embed_cache_size
@@ -330,6 +341,137 @@ class SessionRateLimiter:
 
 
 _DEFAULT_RATE_LIMITER = SessionRateLimiter()
+_DEFAULT_QUOTA_LOCK = Lock()
+_DEFAULT_QUOTA_STORE: PersistentDailyQuotaStore | None = None
+_DEFAULT_QUOTA_PATH: str | None = None
+
+
+def reset_default_quota_store() -> None:
+    """Clear the lazily initialized default quota store (useful in tests)."""
+    global _DEFAULT_QUOTA_STORE, _DEFAULT_QUOTA_PATH
+    with _DEFAULT_QUOTA_LOCK:
+        _DEFAULT_QUOTA_STORE = None
+        _DEFAULT_QUOTA_PATH = None
+
+
+def get_client_ip(request: Request) -> str:
+    """Extract the caller's IP address for non-session-bypassable daily caps."""
+    settings = get_settings()
+    return extract_client_ip(
+        request,
+        trust_proxy_headers=settings.trust_proxy_headers,
+        trusted_proxy_hops=settings.trusted_proxy_hops,
+    )
+
+
+def get_quota_store(request: Request) -> PersistentDailyQuotaStore:
+    """Return the app's persistent daily quota store (or lazily construct one)."""
+    global _DEFAULT_QUOTA_STORE, _DEFAULT_QUOTA_PATH
+    store: PersistentDailyQuotaStore | None = getattr(
+        request.app.state, "quota_store", None
+    )
+    if store is not None:
+        return store
+    runtime: UserDocsRuntime | None = getattr(
+        request.app.state, "user_docs_runtime", None
+    )
+    if runtime is not None and runtime.quota_store is not None:
+        return runtime.quota_store
+    configured_path = get_settings().usage_caps_path
+    with _DEFAULT_QUOTA_LOCK:
+        if _DEFAULT_QUOTA_STORE is None or _DEFAULT_QUOTA_PATH != configured_path:
+            _DEFAULT_QUOTA_STORE = PersistentDailyQuotaStore(Path(configured_path))
+            _DEFAULT_QUOTA_PATH = configured_path
+        return _DEFAULT_QUOTA_STORE
+
+
+def enforce_daily_quota(
+    quota_store: PersistentDailyQuotaStore,
+    client_ip: str,
+    metric: QuotaMetric,
+    *,
+    per_ip_limit: int,
+    global_limit: int,
+    amount: int = 1,
+) -> None:
+    """Enforce persistent per-IP and global daily limits, raising 429 on breach."""
+    allowed, detail, retry_after = quota_store.check_and_consume(
+        client_ip,
+        metric,
+        per_ip_limit=per_ip_limit,
+        global_limit=global_limit,
+        amount=amount,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=detail or "Daily limit exceeded. Try again tomorrow.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def purge_expired_uploads(
+    runtime: UserDocsRuntime,
+    *,
+    now_ts: int | None = None,
+    force: bool = False,
+) -> dict[str, int]:
+    """Delete expired vectors and original uploaded files older than ``upload_ttl_hours``."""
+    settings = get_settings()
+    ttl_hours = settings.upload_ttl_hours
+    if ttl_hours <= 0:
+        return {"vectors_docs": 0, "files": 0}
+    ttl_seconds = ttl_hours * 3600
+
+    with runtime._purge_lock:
+        monotonic_now = time.monotonic()
+        if not force and (monotonic_now - runtime._last_purge_monotonic) < 60.0:
+            return {"vectors_docs": 0, "files": 0}
+        runtime._last_purge_monotonic = monotonic_now
+
+        deleted_docs: list[tuple[str, str]] = []
+        delete_expired_fn = getattr(runtime.user_store, "delete_expired", None)
+        if callable(delete_expired_fn):
+            try:
+                deleted_docs = list(delete_expired_fn(now_ts=now_ts))
+            except ResponseHandlingException as exc:
+                logger.warning(
+                    "Expired vector cleanup skipped (vector store unreachable): %s",
+                    type(exc).__name__,
+                )
+
+        removed_files = 0
+        for sid, did in deleted_docs:
+            runtime.indexing_tracker.delete(sid, did)
+            runtime.bm25_cache.invalidate(sid)
+            if runtime.file_store is not None:
+                try:
+                    runtime.file_store.delete_document(sid, did)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "Failed deleting expired file %s/%s: %s",
+                        sid[:8],
+                        did,
+                        type(exc).__name__,
+                    )
+        if deleted_docs and runtime.answer_cache is not None:
+            runtime.answer_cache.clear()
+
+        if runtime.file_store is not None:
+            try:
+                removed_files = int(
+                    runtime.file_store.delete_expired(ttl_seconds, now=now_ts)
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Expired file sweep failed: %s", type(exc).__name__)
+
+        if deleted_docs or removed_files:
+            logger.info(
+                "expired_upload_purge docs=%d files=%d",
+                len(deleted_docs),
+                removed_files,
+            )
+        return {"vectors_docs": len(deleted_docs), "files": removed_files}
 
 
 def get_session_id(
@@ -494,14 +636,32 @@ def _rewrite_question(
 router = APIRouter()
 
 
-def _build_vision_extractor(runtime: UserDocsRuntime) -> VisionExtractor | None:
-    """Build optional multimodal OCR callback when enabled in settings."""
+def _build_vision_extractor(
+    runtime: UserDocsRuntime,
+    *,
+    client_ip: str = "unknown",
+) -> VisionExtractor | None:
+    """Build optional multimodal OCR callback bounded by daily OCR quotas."""
     settings = get_settings()
     image_fn = getattr(runtime.llm, "complete_with_image", None)
     if not (settings.enable_vision_ocr and callable(image_fn)):
         return None
+    quota_store = runtime.quota_store
 
     def _vision_ocr(png_bytes: bytes, page_num: int) -> str:
+        if quota_store is not None:
+            allowed, detail, retry_after = quota_store.check_and_consume(
+                client_ip,
+                "ocr_pages",
+                per_ip_limit=settings.daily_ocr_pages_per_ip,
+                global_limit=settings.daily_ocr_pages_global,
+                amount=1,
+            )
+            if not allowed:
+                raise QuotaExceededError(
+                    detail or "Daily OCR page limit reached. Try again tomorrow.",
+                    retry_after,
+                )
         return str(
             image_fn(
                 (
@@ -529,6 +689,7 @@ def _run_index_pipeline(
     uploaded_at: str,
     replacing_doc_id: str | None,
     track_progress: bool = False,
+    client_ip: str = "unknown",
 ) -> int:
     """Extract, chunk, embed, and store a document; returns chunk count."""
     settings = get_settings()
@@ -555,7 +716,7 @@ def _run_index_pipeline(
             )
 
     _mark("processing", 15)
-    vision_extractor = _build_vision_extractor(runtime)
+    vision_extractor = _build_vision_extractor(runtime, client_ip=client_ip)
     ext = _extension_of(filename)
     stored_pdf_bytes: bytes | None = None
     has_pages = False
@@ -630,11 +791,18 @@ def _run_index_pipeline(
         vectors = runtime.embedder.embed_documents(texts_to_embed)
         _mark("processing", 85, chunks=len(chunks))
 
+        try:
+            uploaded_ts = int(datetime.fromisoformat(uploaded_at).timestamp())
+        except ValueError:
+            uploaded_ts = int(time.time())
+        expires_at_ts = uploaded_ts + max(1, settings.upload_ttl_hours) * 3600
+
         extra_payload: dict[str, object] = {
             "session_id": session_id,
             "doc_id": doc_id,
             "filename": filename,
             "uploaded_at": uploaded_at,
+            "expires_at_ts": expires_at_ts,
             "content_hash": content_hash,
         }
         runtime.user_store.ensure_collection()
@@ -662,6 +830,7 @@ def _background_index_document(
     content_hash: str,
     uploaded_at: str,
     replacing_doc_id: str | None,
+    client_ip: str = "unknown",
 ) -> None:
     """Background task runner that captures failures into IndexingTracker."""
     try:
@@ -675,6 +844,18 @@ def _background_index_document(
             uploaded_at=uploaded_at,
             replacing_doc_id=replacing_doc_id,
             track_progress=True,
+            client_ip=client_ip,
+        )
+    except QuotaExceededError as exc:
+        logger.warning("background OCR quota reached for %s: %s", doc_id, exc.detail)
+        runtime.indexing_tracker.set_status(
+            session_id,
+            doc_id,
+            filename,
+            "failed",
+            100,
+            error=exc.detail,
+            uploaded_at=uploaded_at,
         )
     except ExtractionError as exc:
         logger.warning("background extraction failed for %s: %s", doc_id, exc)
@@ -715,11 +896,14 @@ def _background_index_document(
 def upload_document(
     background_tasks: BackgroundTasks,
     session_id: Annotated[str, Depends(get_session_id)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+    quota_store: Annotated[PersistentDailyQuotaStore, Depends(get_quota_store)],
     file: Annotated[UploadFile, File(...)],
 ) -> UploadResponse:
     """Extract, chunk, embed, and store an uploaded document for this session."""
+    purge_expired_uploads(runtime)
     settings = get_settings()
     filename = _safe_filename(file.filename)
     ext = _extension_of(filename)
@@ -747,6 +931,13 @@ def upload_document(
         settings.upload_rate_limit_per_hour,
         _UPLOAD_WINDOW_SECONDS,
         "Upload rate limit exceeded. Try again later.",
+    )
+    enforce_daily_quota(
+        quota_store,
+        client_ip,
+        "uploads",
+        per_ip_limit=settings.daily_uploads_per_ip,
+        global_limit=settings.daily_uploads_global,
     )
 
     try:
@@ -827,6 +1018,7 @@ def upload_document(
             content_hash=content_hash,
             uploaded_at=uploaded_at,
             replacing_doc_id=replacing_id,
+            client_ip=client_ip,
         )
         return UploadResponse(
             doc_id=doc_id,
@@ -847,7 +1039,14 @@ def upload_document(
             uploaded_at=uploaded_at,
             replacing_doc_id=replacing_id,
             track_progress=False,
+            client_ip=client_ip,
         )
+    except QuotaExceededError as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
     except ExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ResponseHandlingException as exc:
@@ -881,6 +1080,7 @@ def list_session_documents(
         _READ_WINDOW_SECONDS,
         "Too many document list requests. Try again shortly.",
     )
+    purge_expired_uploads(runtime)
     try:
         docs = runtime.user_store.list_documents(session_id)
     except ResponseHandlingException as exc:
@@ -1085,6 +1285,7 @@ def get_idea_galaxy(
             headers={"Retry-After": str(retry_after)},
         )
 
+    purge_expired_uploads(runtime)
     clean_doc_ids = [d.strip() for d in doc_ids if d.strip()] if doc_ids else None
     try:
         docs = runtime.user_store.list_documents(session_id)
@@ -1158,7 +1359,7 @@ def get_document_source(
     src_resp = _build_document_source(doc_id, filename, chunks)
     src_resp.has_pdf = (
         runtime.file_store is not None
-        and runtime.file_store.get_pdf_path(session_id, doc_id) is not None
+        and runtime.file_store.has_pdf(session_id, doc_id)
     )
     return src_resp
 
@@ -1179,6 +1380,7 @@ def get_document_file(
         _READ_WINDOW_SECONDS,
         "Too many document file requests. Try again shortly.",
     )
+    purge_expired_uploads(runtime)
     try:
         docs = runtime.user_store.list_documents(session_id)
     except ResponseHandlingException as exc:
@@ -1189,12 +1391,12 @@ def get_document_file(
     if doc_meta is None:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    pdf_path = (
-        runtime.file_store.get_pdf_path(session_id, doc_id)
+    pdf_bytes = (
+        runtime.file_store.get_pdf_bytes(session_id, doc_id)
         if runtime.file_store is not None
         else None
     )
-    if pdf_path is None:
+    if pdf_bytes is None:
         raise HTTPException(
             status_code=404,
             detail="Original PDF file unavailable; please re-upload this document.",
@@ -1205,7 +1407,7 @@ def get_document_file(
     if not safe_stem.lower().endswith(".pdf"):
         safe_stem = f"{safe_stem}.pdf"
     return Response(
-        content=pdf_path.read_bytes(),
+        content=pdf_bytes,
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="{safe_stem}"',
@@ -1324,18 +1526,29 @@ def _build_uploads_searcher(
 def chat(
     request: ChatRequest,
     session_id: Annotated[str, Depends(get_session_id)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+    quota_store: Annotated[PersistentDailyQuotaStore, Depends(get_quota_store)],
 ) -> ChatResponse:
     """Answer a question over the caller's uploaded documents or FastAPI docs."""
+    settings = get_settings()
     _enforce_rate_limit(
         limiter,
         "chat",
         session_id,
-        get_settings().chat_rate_limit_per_min,
+        settings.chat_rate_limit_per_min,
         _READ_WINDOW_SECONDS,
         "Chat rate limit exceeded. Try again later.",
     )
+    enforce_daily_quota(
+        quota_store,
+        client_ip,
+        "questions",
+        per_ip_limit=settings.daily_questions_per_ip,
+        global_limit=settings.daily_questions_global,
+    )
+    purge_expired_uploads(runtime)
 
     started_at = time.perf_counter()
     with capture_stage_timings() as timing_bucket:
@@ -1551,18 +1764,29 @@ def chat(
 def chat_stream(
     request: ChatRequest,
     session_id: Annotated[str, Depends(get_session_id)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
+    quota_store: Annotated[PersistentDailyQuotaStore, Depends(get_quota_store)],
 ) -> StreamingResponse:
     """Stream grounded chat answers over SSE with post-stream citation validation."""
+    settings = get_settings()
     _enforce_rate_limit(
         limiter,
         "chat",
         session_id,
-        get_settings().chat_rate_limit_per_min,
+        settings.chat_rate_limit_per_min,
         _READ_WINDOW_SECONDS,
         "Chat rate limit exceeded. Try again later.",
     )
+    enforce_daily_quota(
+        quota_store,
+        client_ip,
+        "questions",
+        per_ip_limit=settings.daily_questions_per_ip,
+        global_limit=settings.daily_questions_global,
+    )
+    purge_expired_uploads(runtime)
 
     try:
         docs = runtime.user_store.list_documents(session_id)

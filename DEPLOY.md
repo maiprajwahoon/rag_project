@@ -1,29 +1,74 @@
-# Deployment & Cold-Start Guide (Meow Doc)
+# Deployment & Cost Guide (Starcite)
 
-## Startup Behavior
+## Measured Memory & Startup Behavior
 
 - `GET /health` responds immediately without blocking on model downloads or vector queries.
-- At FastAPI startup (`warmup_runtime()`), the server warms up the `BAAI/bge-small-en-v1.5` embedder once and builds the in-memory BM25 index for `fastapi_docs`.
-- Run Uvicorn with `--workers 1` (`uvicorn rag_project.api:app --workers 1`) so in-process BM25, query-embedding, exact-answer caches, and per-session rate limiters stay coherent in shared memory.
+- Startup (`warmup_runtime()`) loads `BAAI/bge-small-en-v1.5`, ensures `user_docs` payload indexes on Qdrant (`session_id`, `doc_id`, `content_hash`, `expires_at_ts`), and sweeps expired uploads.
+- **Measured process RAM after startup + embedder warmup** (single-worker Python process):
+  - **Working set (`WorkingSet64`)**: `~656 MiB` (`688,156,672` bytes)
+  - **Committed private memory (`PrivateMemorySize64`)**: `~1,107 MiB` (`1,160,810,496` bytes)
+- Run Uvicorn with `--workers 1` so in-process BM25, query-embedding, exact-answer caches, and per-session rate limiters remain coherent.
+- Per-IP and global daily caps (`questions`, `uploads`, `ocr_pages`) are persisted atomically in `USAGE_CAPS_PATH` (`data/usage_caps.json` locally; `/var/data/usage_caps.json` on Render persistent disk) with no external SQL database needed.
+- Uploaded files and Qdrant vectors automatically expire and are deleted after `UPLOAD_TTL_HOURS=24` via a background sweep (every 5 minutes) plus lazy request checks.
 
-## Docker Compose Deployment (Full Stack)
+---
 
-A production compose file (`docker-compose.prod.yml`) wires Qdrant, the FastAPI backend (`Dockerfile`), and the Next.js UI (`web/Dockerfile`):
+## Hosting Limits, Pricing & Cheapest Working Setup
 
-1. Configure `.env` from `.env.example` (`LLM_PROVIDER=gemini`, `LLM_API_KEY=...`, rate-limit settings, `ALLOWED_ORIGINS=http://localhost:3000`).
-2. Start all services:
+| Service | Free Tier Limits | Smallest Working Paid Tier | Price | Why Needed / Caveat |
+| --- | --- | --- | --- | --- |
+| **Qdrant Cloud** | **1 GB RAM, 4 GB disk, 0.5 vCPU** (~1M 384-d vectors); sleeps after 7 days idle, deleted after 4 weeks idle; card required | Paid cluster (starts ~$25+/mo) | **$0/mo** (Free tier) | Hosts `user_docs` with keyword/int payload indexes (`session_id`, `doc_id`, `content_hash`, `expires_at_ts`) |
+| **Render (Backend API)** | Free tier has **512 MB RAM**, sleeps after 15 min idle, **no persistent disk** | **Standard (2 GB RAM, 1 CPU)** + **2 GB Persistent Disk** (`$0.25/GB/mo`) | **$25.50/mo** (`$25` + `$0.50` disk) | Free (`512 MB`) and Starter (`$7/mo`, `512 MB`) will OOM loading PyTorch + `bge-small-en-v1.5` (`~656 MiB` WS / `~1.1 GiB` commit) |
+| **Vercel (Frontend)** | **Hobby**: 100 GB/mo bandwidth, 4.5 MB body limit, non-commercial only | Pro (`$20/mo/seat`, 1 TB bandwidth) | **$0/mo** (Hobby) | Browser uploads call Render directly, bypassing Vercel's 4.5 MB function limit |
+| **Cloudflare R2** *(optional S3)* | **10 GB-months storage**, 1M Class A + 10M Class B ops/mo, **$0 egress** | Pay-as-you-go (`$0.0185/GB-mo`) | **$0/mo** | Optional S3 storage (`S3_BUCKET`, `S3_ENDPOINT_URL`); Render disk still recommended for `USAGE_CAPS_PATH` |
+
+**Cheapest setup that works reliably:** **$25.50/month total** — **Vercel Hobby ($0)** + **Qdrant Cloud Free ($0)** + **Render Standard 2 GB ($25/mo)** with a **2 GB Render Persistent Disk ($0.50/mo)** (plus your Gemini API quota). Keep `UPLOAD_TTL_HOURS=24` and daily IP/global caps enabled so both storage and Gemini costs stay bounded.
+
+*(Local full-stack alternative with Docker: run `docker compose -f docker-compose.prod.yml up --build -d` at $0 hosting cost using `./qdrant_storage` and `./user_data` volumes.)*
+
+---
+
+## Step-by-Step Deployment
+
+### 1. Vector Database — Qdrant Cloud (`QDRANT_URL`, `QDRANT_API_KEY`)
+
+1. Sign in at Qdrant Cloud, add a billing card (required even for $0 Free Tier), and create a **Free Tier** cluster (`1 GB RAM / 4 GB disk`).
+2. Copy the cluster HTTPS endpoint URL (e.g. `https://<cluster-id>.<region>.aws.cloud.qdrant.io:6333`) as `QDRANT_URL` and generate a cluster API key as `QDRANT_API_KEY`.
+3. On startup, the API calls `ensure_collection()` on `USER_COLLECTION` (`user_docs`) to create keyword indexes on `session_id`, `doc_id`, `content_hash` and an integer index on `expires_at_ts`.
+4. *(Optional)* Only if using `POST /ask` against FastAPI docs, index locally into Qdrant Cloud once:
    ```bash
-   docker compose -f docker-compose.prod.yml up --build -d
+   QDRANT_URL="https://..." QDRANT_API_KEY="..." uv run python -m rag_project.indexing.pipeline
    ```
-3. Verify `http://localhost:8000/health` returns `{"status":"ok"}` and open `http://localhost:3000`.
 
-## Cloud Deployment (Render + Vercel + Qdrant Cloud)
+### 2. Backend API — Render (`render.yaml` + Persistent Disk)
 
-1. **Vector DB**: Create a free-tier cluster on **Qdrant Cloud** (`QDRANT_URL`, `QDRANT_API_KEY`). Index `fastapi_docs` once from CI or local using `uv run python -m rag_project.indexing.pipeline` if using the FastAPI demo tab.
-2. **Backend (Render / Fly.io / Cloud Run)**:
-   - `render.yaml` is included at the repository root pointing to `./Dockerfile` with health check `/health`.
-   - Set secrets `LLM_PROVIDER`, `LLM_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, and `ALLOWED_ORIGINS=https://your-web-domain.vercel.app`.
-   - **Cold-start mitigation**: configure an external uptime ping to `GET /health` every `5` minutes (e.g. UptimeRobot) or set `min_instances = 1`.
-3. **Frontend (Vercel)**:
-   - Set Root Directory to `web/`.
-   - Set `NEXT_PUBLIC_API_URL=https://your-api-domain.onrender.com` so file uploads stream directly to FastAPI and bypass Vercel's 4.5 MB request body limit.
+1. Push your branch to GitHub, open Render Dashboard -> **New** -> **Blueprint** (or **Web Service** using `Dockerfile`).
+2. Ensure **Standard (2 GB RAM)** plan is selected (do not use 512 MB Free/Starter), Docker runtime, health check path `/health`.
+3. Attach a **Persistent Disk** mounted at `/var/data` (`sizeGB: 2`).
+4. Set environment variables (preconfigured in `render.yaml`):
+   - **Secrets** (enter manually in Render):
+     - `LLM_PROVIDER=gemini`
+     - `LLM_API_KEY=<your Gemini API key>`
+     - `QDRANT_URL=<your Qdrant Cloud URL>`
+     - `QDRANT_API_KEY=<your Qdrant Cloud API key>`
+   - **Storage, TTL & CORS**:
+     - `ALLOWED_ORIGINS=https://<your-vercel-domain>.vercel.app`
+     - `USER_FILES_DIR=/var/data/user_files`
+     - `USAGE_CAPS_PATH=/var/data/usage_caps.json`
+     - `UPLOAD_TTL_HOURS=24`
+   - **Non-session-bypassable daily caps & reverse-proxy IP extraction**:
+     - `TRUST_PROXY_HEADERS=true` and `TRUSTED_PROXY_HOPS=1`
+     - `DAILY_QUESTIONS_PER_IP=50`, `DAILY_QUESTIONS_GLOBAL=500`
+     - `DAILY_UPLOADS_PER_IP=20`, `DAILY_UPLOADS_GLOBAL=100`
+     - `DAILY_OCR_PAGES_PER_IP=15`, `DAILY_OCR_PAGES_GLOBAL=150`
+   - *(Optional S3/R2 instead of disk PDFs)*: set `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION=auto`.
+5. Deploy and verify `https://<your-api>.onrender.com/health` returns `{"status":"ok"}`.
+
+### 3. Frontend — Vercel (`web/`)
+
+1. Import the repo in Vercel -> **Add New Project**.
+2. Set **Root Directory** to `web`.
+3. Add environment variable:
+   - `NEXT_PUBLIC_API_URL=https://<your-api>.onrender.com`
+4. Deploy. Once Vercel gives your production URL (e.g. `https://starcite-web.vercel.app`), update Render's `ALLOWED_ORIGINS` to that exact URL (no trailing slash) and redeploy/save Render env.
+5. Verify in a clean browser profile: upload a small PDF, ask a cited question, open the PDF viewer, refresh and confirm `GET /documents` persists, and check `Usage` / `429` limits.

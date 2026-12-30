@@ -166,6 +166,9 @@ export function DocumentsPanel({
           PDF, DOCX, TXT, MD ·{" "}
           <span className="whitespace-nowrap">{DEFAULT_MAX_UPLOAD_MB} MB</span>
         </p>
+        <p className="mt-1 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+          Files and indexed vectors are deleted after 24 hours.
+        </p>
       </div>
 
       <AnimatePresence initial={false}>

@@ -18,6 +18,8 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".docx", ".txt", ".md"})
+from rag_project.quota import QuotaExceededError
+
 logger = logging.getLogger(__name__)
 _DEFAULT_EXTRACT_WORKERS = 4
 _DEFAULT_MAX_PDF_PAGES = 200
@@ -211,6 +213,8 @@ def _extract_pdf(
                     )
                     if ocr_text:
                         target.cleaned = ocr_text
+                except QuotaExceededError:
+                    raise
                 except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         "Vision OCR fallback failed on page %d: %s",
@@ -236,6 +240,8 @@ def _extract_pdf(
                             ocr_text = ocr_future.result()
                             if ocr_text:
                                 entry.cleaned = ocr_text
+                        except QuotaExceededError:
+                            raise
                         except Exception as exc:  # noqa: BLE001
                             logger.warning(
                                 "Vision OCR fallback failed on page %d: %s",

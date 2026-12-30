@@ -128,10 +128,18 @@ export function mapHttpError(
 
   if (status === 429) {
     const retryAfterSeconds = parseRetryAfter(retryAfterHeader);
-    const message =
-      retryAfterSeconds !== undefined
-        ? `Please wait ${retryAfterSeconds} seconds before trying again.`
-        : cleanDetail || "You've reached the limit for now. Please wait a bit and try again.";
+    let message: string;
+    if (retryAfterSeconds !== undefined) {
+      message =
+        retryAfterSeconds <= 120
+          ? `Please wait ${retryAfterSeconds} seconds before trying again.`
+          : cleanDetail ||
+            `Limit reached. Please try again in about ${Math.ceil(retryAfterSeconds / 60)} minutes.`;
+    } else {
+      message =
+        cleanDetail ||
+        "You've reached the limit for now. Please wait a bit and try again.";
+    }
     return new ApiError({
       status,
       detail: cleanDetail,

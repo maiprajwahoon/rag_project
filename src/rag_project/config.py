@@ -46,6 +46,54 @@ class Settings(BaseSettings):
     user_files_dir: str = "data/user_files"
     """Private directory for session-scoped original PDFs and DOCX-to-PDF files."""
 
+    usage_caps_path: str = "data/usage_caps.json"
+    """Persistent JSON file storing per-IP and global daily cap counters."""
+
+    upload_ttl_hours: int = 24
+    """Hours before uploaded files and vectors expire and are automatically deleted."""
+
+    daily_questions_per_ip: int = 50
+    """Maximum questions allowed per client IP per UTC day across sessions."""
+
+    daily_questions_global: int = 500
+    """Maximum questions allowed globally per UTC day across all users."""
+
+    daily_uploads_per_ip: int = 20
+    """Maximum document uploads allowed per client IP per UTC day across sessions."""
+
+    daily_uploads_global: int = 100
+    """Maximum document uploads allowed globally per UTC day across all users."""
+
+    daily_ocr_pages_per_ip: int = 15
+    """Maximum OCR pages allowed per client IP per UTC day across sessions."""
+
+    daily_ocr_pages_global: int = 150
+    """Maximum OCR pages allowed globally per UTC day across all users."""
+
+    trust_proxy_headers: bool = True
+    """Whether to extract client IPs from reverse-proxy headers (X-Forwarded-For)."""
+
+    trusted_proxy_hops: int = 1
+    """Number of trusted reverse-proxy hops at the right end of X-Forwarded-For."""
+
+    s3_bucket: str = ""
+    """Optional S3-compatible bucket name (e.g. Cloudflare R2 / AWS S3) for PDFs."""
+
+    s3_endpoint_url: str = ""
+    """Optional S3-compatible endpoint URL (e.g. https://<account>.r2.cloudflarestorage.com)."""
+
+    s3_region: str = "auto"
+    """Signing region for S3-compatible storage (``auto`` for Cloudflare R2)."""
+
+    s3_access_key_id: SecretStr = SecretStr("")
+    """Access key ID for optional S3-compatible object storage."""
+
+    s3_secret_access_key: SecretStr = SecretStr("")
+    """Secret access key for optional S3-compatible object storage."""
+
+    s3_prefix: str = "user_files"
+    """Key prefix for objects stored in optional S3-compatible storage."""
+
     enable_vision_ocr: bool = True
     """Use Gemini multimodal OCR fallback for scanned or garbled PDF pages."""
 

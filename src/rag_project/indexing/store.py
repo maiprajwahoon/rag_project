@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 import uuid
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +21,7 @@ from qdrant_client.models import (
     MatchValue,
     PayloadSchemaType,
     PointStruct,
+    Range,
     VectorParams,
 )
 
@@ -102,7 +104,11 @@ def _get_shared_qdrant_client(url: str, api_key: str) -> QdrantClient:
     with _CLIENT_POOL_LOCK:
         client = _CLIENT_POOL.get(key)
         if client is None:
-            client = QdrantClient(url=url, api_key=api_key) if api_key else QdrantClient(url=url)
+            client = (
+                QdrantClient(url=url, api_key=api_key, timeout=30)
+                if api_key
+                else QdrantClient(url=url, timeout=30)
+            )
             _CLIENT_POOL[key] = client
         return client
 
@@ -148,6 +154,11 @@ class QdrantStore:
                 field_name=field_name,
                 field_schema=PayloadSchemaType.KEYWORD,
             )
+        self._client.create_payload_index(
+            collection_name=self._collection_name,
+            field_name="expires_at_ts",
+            field_schema=PayloadSchemaType.INTEGER,
+        )
 
     def upsert_chunks(
         self,
@@ -193,6 +204,13 @@ class QdrantStore:
         if extra_payload and extra_payload.get("session_id"):
             self._get_bm25_cache().invalidate(str(extra_payload["session_id"]))
 
+    @staticmethod
+    def _is_expired_payload(payload: dict[str, Any], now_ts: int) -> bool:
+        raw_exp = payload.get("expires_at_ts")
+        if isinstance(raw_exp, int) and not isinstance(raw_exp, bool):
+            return raw_exp < now_ts
+        return False
+
     def search(
         self,
         query_vector: list[float],
@@ -213,8 +231,11 @@ class QdrantStore:
                 with_payload=True,
             )
             rec_vec({"hits": len(results.points)})
+        now_ts = int(time.time())
         return [
-            (_payload_to_chunk(hit.payload or {}), hit.score) for hit in results.points
+            (_payload_to_chunk(hit.payload or {}), hit.score)
+            for hit in results.points
+            if not self._is_expired_payload(hit.payload or {}, now_ts)
         ]
 
     def list_documents(self, session_id: str) -> list[dict[str, Any]]:
@@ -224,6 +245,7 @@ class QdrantStore:
         session_filter = Filter(
             must=[FieldCondition(key="session_id", match=MatchValue(value=session_id))]
         )
+        now_ts = int(time.time())
         docs: dict[str, dict[str, Any]] = {}
         offset: Any = None
         while True:
@@ -237,6 +259,8 @@ class QdrantStore:
             )
             for record in records:
                 payload = record.payload or {}
+                if self._is_expired_payload(payload, now_ts):
+                    continue
                 doc_id = str(payload.get("doc_id") or "")
                 if not doc_id:
                     continue
@@ -258,6 +282,42 @@ class QdrantStore:
             docs.values(),
             key=lambda d: (str(d["uploaded_at"]), str(d["filename"]), str(d["doc_id"])),
         )
+
+    def delete_expired(self, now_ts: int | None = None) -> list[tuple[str, str]]:
+        """Delete expired points (``expires_at_ts < now_ts``) and return (session_id, doc_id)."""
+        if not self._client.collection_exists(self._collection_name):
+            return []
+        cutoff = int(time.time()) if now_ts is None else int(now_ts)
+        expired_filter = Filter(
+            must=[FieldCondition(key="expires_at_ts", range=Range(lt=cutoff))]
+        )
+        expired_docs: set[tuple[str, str]] = set()
+        offset: Any = None
+        while True:
+            records, offset = self._client.scroll(
+                collection_name=self._collection_name,
+                scroll_filter=expired_filter,
+                limit=_SCROLL_BATCH_SIZE,
+                offset=offset,
+                with_payload=True,
+                with_vectors=False,
+            )
+            for record in records:
+                payload = record.payload or {}
+                sid = str(payload.get("session_id") or "")
+                did = str(payload.get("doc_id") or "")
+                if sid and did:
+                    expired_docs.add((sid, did))
+            if offset is None:
+                break
+        self._client.delete(
+            collection_name=self._collection_name,
+            points_selector=FilterSelector(filter=expired_filter),
+        )
+        cache = self._get_bm25_cache()
+        for sid, _ in expired_docs:
+            cache.invalidate(sid)
+        return sorted(expired_docs)
 
     def delete_document(self, session_id: str, doc_id: str) -> None:
         """Delete all points for ``doc_id`` scoped strictly to ``session_id``."""

@@ -419,3 +419,60 @@ def test_scoped_searcher_wider_candidate_pool_recovers_keyword_match_past_distra
         store, "s1", query_text="How long must switchgear logs be retained?"
     ).search(q_vec, 10)
     assert any(c.chunk_id == "big::0025" for c, _ in hits)
+
+
+def test_ensure_collection_indexes_and_delete_expired() -> None:
+    """ensure_collection indexes session/doc/hash/expiry and delete_expired prunes old docs."""
+    client = QdrantClient(":memory:")
+    store = QdrantStore.__new__(QdrantStore)
+    store._collection_name = "user_docs_ttl"
+    store._client = client
+    store.ensure_collection(vector_size=_DIM)
+
+    vec = _unit_vector(_DIM, 0)
+    old_chunk = Chunk(
+        chunk_id="old::0000",
+        doc_id="old",
+        source_path="old.pdf",
+        title="Old",
+        heading_path="Old",
+        chunk_index=0,
+        text="Expired upload text.",
+        token_count=4,
+    )
+    fresh_chunk = Chunk(
+        chunk_id="fresh::0000",
+        doc_id="fresh",
+        source_path="fresh.pdf",
+        title="Fresh",
+        heading_path="Fresh",
+        chunk_index=0,
+        text="Fresh upload text.",
+        token_count=4,
+    )
+    store.upsert_chunks(
+        [old_chunk],
+        [vec],
+        extra_payload={
+            "session_id": "sess-old",
+            "doc_id": "old",
+            "filename": "old.pdf",
+            "expires_at_ts": 1000,
+        },
+    )
+    store.upsert_chunks(
+        [fresh_chunk],
+        [vec],
+        extra_payload={
+            "session_id": "sess-fresh",
+            "doc_id": "fresh",
+            "filename": "fresh.pdf",
+            "expires_at_ts": 9_999_999_999,
+        },
+    )
+
+    deleted = store.delete_expired(now_ts=2000)
+    assert deleted == [("sess-old", "old")]
+    assert store.list_documents("sess-old") == []
+    assert store.search(vec, k=5, session_id="sess-old") == []
+    assert [d["doc_id"] for d in store.list_documents("sess-fresh")] == ["fresh"]

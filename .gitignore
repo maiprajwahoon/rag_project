@@ -1,4 +1,4 @@
-﻿.venv/
+.venv/
 .env
 __pycache__/
 .pytest_cache/
@@ -8,3 +8,5 @@ qdrant_storage/
 data/raw/
 eval/cache/
 data/user_files/
+data/usage_caps.json
+user_data/
