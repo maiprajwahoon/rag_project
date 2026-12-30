@@ -56,6 +56,7 @@ interface GalaxyCanvasProps {
   onHoverStar: (starId: string | null) => void;
   onSelectStar: (star: GalaxyStar) => void;
   onSelectSun?: (docId: string) => void;
+  onClearSelection?: () => void;
 }
 
 function canUseWebGL(): boolean {
@@ -108,11 +109,14 @@ function createRadialGlowTexture(
   return tex;
 }
 
+const EMPTY_GALAXIES: GalaxyGroup[] = [];
+const EMPTY_LIT_RANK: Record<string, number> = {};
+
 export function GalaxyCanvas({
   stars,
-  galaxies = [],
+  galaxies = EMPTY_GALAXIES,
   hasQuery,
-  litRankByChunkId = {},
+  litRankByChunkId = EMPTY_LIT_RANK,
   focusedStarId,
   focusedDocId = null,
   hoveredStarId,
@@ -123,6 +127,7 @@ export function GalaxyCanvas({
   onHoverStar,
   onSelectStar,
   onSelectSun,
+  onClearSelection,
 }: GalaxyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(() =>
@@ -141,6 +146,8 @@ export function GalaxyCanvas({
   const onHoverRef = useRef(onHoverStar);
   const onSelectRef = useRef(onSelectStar);
   const onSelectSunRef = useRef(onSelectSun);
+  const onClearSelectionRef = useRef(onClearSelection);
+  const resumeLoopRef = useRef<(() => void) | null>(null);
 
   const orbitGoalRef = useRef<{ theta: number; phi: number; radius: number }>({
     theta: 0.55,
@@ -190,6 +197,7 @@ export function GalaxyCanvas({
     onHoverRef.current = onHoverStar;
     onSelectRef.current = onSelectStar;
     onSelectSunRef.current = onSelectSun;
+    onClearSelectionRef.current = onClearSelection;
   }, [
     hoveredStarId,
     focusedStarId,
@@ -202,7 +210,14 @@ export function GalaxyCanvas({
     onHoverStar,
     onSelectStar,
     onSelectSun,
+    onClearSelection,
   ]);
+
+  useEffect(() => {
+    if (!paused && typeof document !== "undefined" && !document.hidden) {
+      resumeLoopRef.current?.();
+    }
+  }, [paused]);
 
   // Camera zoom presets on target change, replay stage, or reset
   useEffect(() => {
@@ -717,6 +732,8 @@ export function GalaxyCanvas({
           onSelectRef.current(hit.star);
         } else if (hit?.kind === "sun") {
           onSelectSunRef.current?.(hit.docId);
+        } else {
+          onClearSelectionRef.current?.();
         }
       }
     };
@@ -979,12 +996,14 @@ export function GalaxyCanvas({
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     // Render initial frame immediately (or start continuous loop)
+    resumeLoopRef.current = startLoop;
     syncLookAtAndVisuals(0);
     composer.render();
     updateProjectedLabels();
     startLoop();
 
     return () => {
+      resumeLoopRef.current = null;
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       resizeObserver.disconnect();

@@ -514,6 +514,10 @@ export function GalaxyWorkspace({
                   setManualFocusedStarId(null);
                   setFocusedDocId(docId);
                 }}
+                onClearSelection={() => {
+                  setManualFocusedStarId(null);
+                  setFocusedDocId(null);
+                }}
                 onSelectStar={(star) => {
                   setManualFocusedStarId(star.star_id);
                   onSelectCitation(
