@@ -20,7 +20,6 @@ import {
   getMessageMotionProps,
   HOVER_TRANSITION,
   PANEL_TRANSITION,
-  PRESS_TAP,
   REDUCED_FADE_TRANSITION,
 } from "@/lib/motion";
 import type { Citation, StoredMessage } from "@/lib/types";
@@ -444,7 +443,6 @@ export const MessageBubble = memo(function MessageBubble({
                         reduced ? { opacity: 0 } : { opacity: 0, y: 6 }
                       }
                       animate={{ opacity: isOpenInDrawer ? 0.35 : 1, y: 0 }}
-                      whileTap={reduced ? undefined : PRESS_TAP}
                       transition={
                         reduced
                           ? REDUCED_FADE_TRANSITION
@@ -455,7 +453,7 @@ export const MessageBubble = memo(function MessageBubble({
                         onSelectCitation(citation, idx + 1, chipLayoutId, message.content);
                       }}
                       aria-label={`Open citation ${idx + 1}: ${citation.source_path}`}
-                      className="inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-[border-color,background-color,color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
+                      className="inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-[10px] border px-3 py-1 text-[13px] font-medium transition-[border-color,background-color,color,opacity,transform] duration-150 ease-out hover:border-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                       style={{
                         backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",

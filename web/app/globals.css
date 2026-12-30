@@ -6,6 +6,7 @@
 .dark {
   --bg-canvas: #0b0c0e;
   --bg-surface: #121316;
+  --bg-surface-hover: #1c1f24;
   --bg-surface-solid: #121316;
   --bg-elevated: #121316;
   --border-hairline: #25272c;
@@ -65,6 +66,14 @@ body {
   color: var(--text-primary);
 }
 
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href] {
+    cursor: pointer;
+  }
+}
+
 @layer components {
   .ed-header {
     background-color: var(--bg-canvas);
@@ -98,7 +107,7 @@ body {
   }
 
   .ed-btn-primary:hover:not(:disabled) {
-    opacity: 0.9;
+    opacity: 0.82;
   }
 
   .ed-btn-primary:active:not(:disabled) {
@@ -131,6 +140,7 @@ body {
   }
 
   .ed-btn-secondary:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
     border-color: var(--text-secondary);
   }
 
@@ -174,6 +184,7 @@ body {
   }
 
   .ed-row:hover {
+    background-color: var(--bg-surface-hover);
     border-color: var(--text-secondary);
   }
 
@@ -243,7 +254,8 @@ body {
   .ed-row,
   .ed-input {
     transition-property: opacity, background-color, border-color, color;
-    transition-duration: 0.01ms;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
   }
 
   .ed-btn-primary:active:not(:disabled),

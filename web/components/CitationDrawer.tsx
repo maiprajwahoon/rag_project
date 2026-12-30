@@ -26,9 +26,7 @@ import {
 } from "@/lib/highlightMatcher";
 import { getCleanHeadingPath } from "@/lib/citationLabel";
 import {
-  HOVER_TRANSITION,
   PANEL_TRANSITION,
-  PRESS_TAP,
   REDUCED_FADE_TRANSITION,
 } from "@/lib/motion";
 import type {
@@ -321,9 +319,8 @@ export function CitationDrawer({
             animate={{ x: 0, opacity: 1 }}
             exit={reduced ? { opacity: 0 } : { x: 24, opacity: 0 }}
             transition={reduced ? REDUCED_FADE_TRANSITION : PANEL_TRANSITION}
-            className={`flex h-full w-full min-w-0 flex-col overflow-x-hidden border-l ${
-              sourceOpen ? "max-w-4xl" : "max-w-lg"
-            }`}
+            className={`flex h-full w-full min-w-0 flex-col overflow-x-hidden border-l ${sourceOpen ? "max-w-4xl" : "max-w-lg"
+              }`}
             style={{
               backgroundColor: "var(--bg-surface-solid)",
               borderColor: "var(--border-hairline)",
@@ -374,17 +371,15 @@ export function CitationDrawer({
                   </p>
                 )}
               </div>
-              <motion.button
+              <button
                 ref={closeButtonRef}
                 type="button"
-                whileTap={reduced ? undefined : PRESS_TAP}
-                transition={HOVER_TRANSITION}
                 onClick={onClose}
                 aria-label="Close citation drawer"
                 className="ed-btn-secondary min-h-[40px] min-w-[40px] px-2"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-              </motion.button>
+              </button>
             </div>
 
             <div className="flex flex-1 flex-col overflow-y-auto p-6">

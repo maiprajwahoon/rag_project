@@ -541,7 +541,7 @@ export function GalaxyWorkspace({
                     type="button"
                     aria-label="Close about panel"
                     onClick={() => setShowAbout(false)}
-                    className="rounded-[10px] p-1 hover:bg-[var(--bg-canvas)]"
+                    className="rounded-[10px] p-1 transition-[background-color,opacity,transform] duration-150 ease-out hover:bg-[var(--bg-canvas)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -748,7 +748,7 @@ export function GalaxyWorkspace({
                         setManualFocusedStarId(null);
                         setHoveredStarId(null);
                       }}
-                      className="rounded-[10px] p-1 hover:bg-[var(--bg-canvas)]"
+                      className="rounded-[10px] p-1 transition-[background-color,opacity,transform] duration-150 ease-out hover:bg-[var(--bg-canvas)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
