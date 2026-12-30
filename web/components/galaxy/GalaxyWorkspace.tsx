@@ -26,7 +26,6 @@ import { fetchIdeaGalaxy } from "@/lib/api";
 import { formatCitationChipLabel, getCleanHeadingPath } from "@/lib/citationLabel";
 import { EXAMPLE_QUESTIONS } from "@/lib/constants";
 import { PANEL_TRANSITION, REDUCED_FADE_TRANSITION } from "@/lib/motion";
-import { TEXTURE_CREDITS } from "@/lib/planetTextures";
 import type {
   Citation,
   Conversation,
@@ -534,7 +533,7 @@ export function GalaxyWorkspace({
             {showAbout && (
               <div
                 role="dialog"
-                aria-label="About and texture credits"
+                aria-label="About Starcite"
                 className="ed-card absolute right-4 top-4 z-30 w-80 max-w-[calc(100%-32px)] p-4 text-[13px]"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -553,18 +552,6 @@ export function GalaxyWorkspace({
                 </div>
                 <p className="mt-2 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                   Each document appears as a sun orbited by its passages. Ask a question to glide to the answer and inspect the exact page.
-                </p>
-                <p className="mt-2" style={{ color: "var(--text-secondary)" }}>
-                  Planet and solar textures:{" "}
-                  <a
-                    href={TEXTURE_CREDITS.licenseUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline underline-offset-4 hover:opacity-80"
-                    style={{ color: "var(--text-primary)" }}
-                  >
-                    {TEXTURE_CREDITS.attribution} ({TEXTURE_CREDITS.license})
-                  </a>
                 </p>
               </div>
             )}
