@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -14,7 +15,13 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from rag_project.api_models import AskRequest, AskResponse, CitationOut
 from rag_project.config import get_settings
 from rag_project.rag import RagService
-from rag_project.tracing import TracedLLM, flush, span
+from rag_project.tracing import (
+    TracedLLM,
+    capture_stage_timings,
+    flush,
+    log_request_timing,
+    span,
+)
 from rag_project.user_docs import (
     SessionRateLimiter,
     UserDocsRuntime,
@@ -140,16 +147,26 @@ def ask(
     request: AskRequest, service: Annotated[RagService, Depends(get_service)]
 ) -> AskResponse:
     """Answer a question from the indexed documentation, with citations."""
-    try:
-        with span("rag.ask", {"question": request.question}) as record:
-            result = service.ask(request.question)
-            record(result.answer)
-    except ResponseHandlingException as exc:
-        logger.error("vector store unavailable: %s", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
-    except Exception as exc:
-        logger.error("answer generation failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="answer generation failed") from exc
+    started_at = time.perf_counter()
+    with capture_stage_timings() as timing_bucket:
+        try:
+            with span("rag.ask", {"question": request.question}) as record:
+                result = service.ask(request.question)
+                record(result.answer)
+        except ResponseHandlingException as exc:
+            logger.error("vector store unavailable: %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+        except Exception as exc:
+            logger.error("answer generation failed: %s", type(exc).__name__)
+            raise HTTPException(status_code=502, detail="answer generation failed") from exc
+        finally:
+            log_request_timing(
+                logger,
+                endpoint="/ask",
+                bucket=timing_bucket,
+                started_at=started_at,
+                workspace="fastapi",
+            )
     return AskResponse(
         answer=result.answer,
         refused=result.refused,

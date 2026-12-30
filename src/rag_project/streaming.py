@@ -397,7 +397,8 @@ def stream_rag_events(
         return
     if not valid_ok:
         # Invalid or missing citations: replace streamed output with non-streamed validated reply.
-        fallback = fallback_generator.generate(question, chunk_list)
+        with timed_stage("generate", {"chunks": len(chunk_list), "fallback": True}):
+            fallback = fallback_generator.generate(question, chunk_list)
         if fallback.refused:
             yield format_sse(
                 "replace",

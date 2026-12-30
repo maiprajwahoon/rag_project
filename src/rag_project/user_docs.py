@@ -82,8 +82,12 @@ from rag_project.retrieval.techniques import (
 )
 from rag_project.streaming import build_replay_trace, format_sse, stream_rag_events
 from rag_project.tracing import (
+    capture_stage_timings,
+    iter_with_stage_timings,
+    log_request_timing,
     record_stage_meta,
     record_stage_metric,
+    record_stage_timing,
     span,
     timed_stage,
 )
@@ -1288,7 +1292,8 @@ def _build_uploads_searcher(
     if not settings.enable_query_decomposition:
         return base
 
-    sub_queries = decompose_question(question, _fast_llm(runtime))
+    with timed_stage("rewrite", {"decompose": True}):
+        sub_queries = decompose_question(question, _fast_llm(runtime))
     if len(sub_queries) <= 1:
         return base
 
@@ -1332,109 +1337,66 @@ def chat(
         "Chat rate limit exceeded. Try again later.",
     )
 
-    try:
-        with span(
-            "rag.chat",
-            {
-                "session_id": session_id,
-                "workspace": request.workspace,
-                "question": request.question,
-            },
-        ) as record:
-            docs = runtime.user_store.list_documents(session_id)
-            has_uploads_docs = bool(docs)
-            if not docs:
-                if not request.allow_general:
-                    raise HTTPException(status_code=409, detail="no_documents")
-                docs_fp = "no_docs"
-            else:
-                docs_fp = fingerprint_session_docs(docs)
+    started_at = time.perf_counter()
+    with capture_stage_timings() as timing_bucket:
+        try:
+            with span(
+                "rag.chat",
+                {
+                    "session_id": session_id,
+                    "workspace": request.workspace,
+                    "question": request.question,
+                },
+            ) as record:
+                docs = runtime.user_store.list_documents(session_id)
+                has_uploads_docs = bool(docs)
+                if not docs:
+                    if not request.allow_general:
+                        raise HTTPException(status_code=409, detail="no_documents")
+                    docs_fp = "no_docs"
+                else:
+                    docs_fp = fingerprint_session_docs(docs)
 
-            max_rw = get_settings().rewrite_max_words
-            rewritten_used = needs_rewrite(
-                request.question, request.history, max_words=max_rw
-            )
-            standalone_question = (
-                _rewrite_question(_fast_llm(runtime), request.question, request.history)
-                if rewritten_used
-                else request.question
-            )
-
-            settings = get_settings()
-            prompt_ver = f"{runtime.uploads_generator._prompt.version}::gen={request.allow_general}"
-            model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
-            ans_cache_key = (
-                ExactAnswerCache.build_key(
-                    session_id=session_id,
-                    docs_fingerprint=docs_fp,
-                    question=standalone_question,
-                    workspace=request.workspace,
-                    doc_ids=request.doc_ids,
-                    model=model_id,
-                    prompt_version=prompt_ver,
-                    mode="standard",
-                    settings_fingerprint=settings_cache_fingerprint(settings),
+                max_rw = get_settings().rewrite_max_words
+                rewritten_used = needs_rewrite(
+                    request.question, request.history, max_words=max_rw
                 )
-                if not request.history
-                else None
-            )
-            if ans_cache_key is not None and runtime.answer_cache is not None:
-                cached_resp = runtime.answer_cache.get(ans_cache_key)
-                if isinstance(cached_resp, ChatResponse):
-                    record_stage_meta("answer_cache_hit", True)
-                    record({"cache_hit": True, "answer": cached_resp.answer})
-                    return cached_resp
+                standalone_question = (
+                    _rewrite_question(_fast_llm(runtime), request.question, request.history)
+                    if rewritten_used
+                    else request.question
+                )
 
-            record_stage_meta("answer_cache_hit", False)
-            query_embedder = _CachedQueryEmbedder(runtime)
-
-            raw_chat_trace: dict[str, Any] | None = None
-            if not has_uploads_docs and request.allow_general:
-                hist_prefix = (
-                    "Conversation history:\n"
-                    + "\n".join(
-                        f"{m.role.capitalize()}: {m.content[:400]}"
-                        for m in request.history[-4:]
+                settings = get_settings()
+                prompt_ver = f"{runtime.uploads_generator._prompt.version}::gen={request.allow_general}"
+                model_id = str(getattr(runtime.llm, "model", settings.llm_model_answer))
+                ans_cache_key = (
+                    ExactAnswerCache.build_key(
+                        session_id=session_id,
+                        docs_fingerprint=docs_fp,
+                        question=standalone_question,
+                        workspace=request.workspace,
+                        doc_ids=request.doc_ids,
+                        model=model_id,
+                        prompt_version=prompt_ver,
+                        mode="standard",
+                        settings_fingerprint=settings_cache_fingerprint(settings),
                     )
-                    + "\n\n"
-                    if request.history
-                    else ""
+                    if not request.history
+                    else None
                 )
-                today_str = datetime.now().astimezone().strftime("%A, %B %d, %Y")
-                general_ans = runtime.llm.complete(
-                    _GENERAL_CHAT_SYSTEM,
-                    f"Current local date: {today_str}.\n\n{hist_prefix}Question: {standalone_question}",
-                ).strip()
-                from rag_project.generation.schema import AnswerResult
+                if ans_cache_key is not None and runtime.answer_cache is not None:
+                    cached_resp = runtime.answer_cache.get(ans_cache_key)
+                    if isinstance(cached_resp, ChatResponse):
+                        record_stage_meta("answer_cache_hit", True)
+                        record({"cache_hit": True, "answer": cached_resp.answer})
+                        return cached_resp
 
-                result = AnswerResult(
-                    question=standalone_question,
-                    answer=general_ans,
-                    refused=False,
-                    refusal_reason=None,
-                    attempts=1,
-                    citations=[],
-                    retrieval_scores=[],
-                    search_mode="general",
-                )
-            else:
-                searcher = _build_uploads_searcher(
-                    runtime,
-                    session_id=session_id,
-                    doc_ids=request.doc_ids,
-                    question=standalone_question,
-                )
-                service = RagService(
-                    query_embedder,
-                    searcher,
-                    runtime.uploads_generator,
-                    k=_UPLOADS_TOP_K,
-                )
-                result = service.ask(standalone_question)
-                result.search_mode = "hybrid"
-                raw_chat_trace = getattr(searcher, "last_trace", None)
+                record_stage_meta("answer_cache_hit", False)
+                query_embedder = _CachedQueryEmbedder(runtime)
 
-                if result.refused and request.allow_general:
+                raw_chat_trace: dict[str, Any] | None = None
+                if not has_uploads_docs and request.allow_general:
                     hist_prefix = (
                         "Conversation history:\n"
                         + "\n".join(
@@ -1446,35 +1408,90 @@ def chat(
                         else ""
                     )
                     today_str = datetime.now().astimezone().strftime("%A, %B %d, %Y")
-                    general_ans = runtime.llm.complete(
-                        _GENERAL_CHAT_SYSTEM,
-                        f"Current local date: {today_str}.\n\n{hist_prefix}Question: {standalone_question}",
-                    ).strip()
-                    result.answer = general_ans
-                    result.refused = False
-                    result.refusal_reason = None
+                    with timed_stage("generate", {"mode": "general"}):
+                        general_ans = runtime.llm.complete(
+                            _GENERAL_CHAT_SYSTEM,
+                            f"Current local date: {today_str}.\n\n{hist_prefix}Question: {standalone_question}",
+                        ).strip()
+                    from rag_project.generation.schema import AnswerResult
+
+                    result = AnswerResult(
+                        question=standalone_question,
+                        answer=general_ans,
+                        refused=False,
+                        refusal_reason=None,
+                        attempts=1,
+                        citations=[],
+                        retrieval_scores=[],
+                        search_mode="general",
+                    )
+                else:
+                    searcher = _build_uploads_searcher(
+                        runtime,
+                        session_id=session_id,
+                        doc_ids=request.doc_ids,
+                        question=standalone_question,
+                    )
+                    service = RagService(
+                        query_embedder,
+                        searcher,
+                        runtime.uploads_generator,
+                        k=_UPLOADS_TOP_K,
+                    )
+                    result = service.ask(standalone_question)
+                    result.search_mode = "hybrid"
+                    raw_chat_trace = getattr(searcher, "last_trace", None)
+
+                    if result.refused and request.allow_general:
+                        hist_prefix = (
+                            "Conversation history:\n"
+                            + "\n".join(
+                                f"{m.role.capitalize()}: {m.content[:400]}"
+                                for m in request.history[-4:]
+                            )
+                            + "\n\n"
+                            if request.history
+                            else ""
+                        )
+                        today_str = datetime.now().astimezone().strftime("%A, %B %d, %Y")
+                        with timed_stage("generate", {"mode": "general"}):
+                            general_ans = runtime.llm.complete(
+                                _GENERAL_CHAT_SYSTEM,
+                                f"Current local date: {today_str}.\n\n{hist_prefix}Question: {standalone_question}",
+                            ).strip()
+                        result.answer = general_ans
+                        result.refused = False
+                        result.refusal_reason = None
+                        result.citations = []
+                        result.search_mode = "general"
+
+                if not result.refused and result.citations:
+                    with timed_stage("verify", {"citations": len(result.citations)}) as rec_v:
+                        report = compute_groundedness(result.answer, result.citations)
+                        rec_v({"score": report.score})
+                    result.groundedness_score = report.score
+                    citation_scores = report.citation_scores
+                else:
+                    citation_scores = {}
                     result.citations = []
-                    result.search_mode = "general"
 
-            if not result.refused and result.citations:
-                with timed_stage("verify", {"citations": len(result.citations)}) as rec_v:
-                    report = compute_groundedness(result.answer, result.citations)
-                    rec_v({"score": report.score})
-                result.groundedness_score = report.score
-                citation_scores = report.citation_scores
-            else:
-                citation_scores = {}
-                result.citations = []
-
-            record(result.answer)
-    except HTTPException:
-        raise
-    except ResponseHandlingException as exc:
-        logger.error("vector store unavailable: %s", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
-    except Exception as exc:
-        logger.error("answer generation failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=502, detail="answer generation failed") from exc
+                record(result.answer)
+        except HTTPException:
+            raise
+        except ResponseHandlingException as exc:
+            logger.error("vector store unavailable: %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="vector store unavailable") from exc
+        except Exception as exc:
+            logger.error("answer generation failed: %s", type(exc).__name__)
+            raise HTTPException(status_code=502, detail="answer generation failed") from exc
+        finally:
+            log_request_timing(
+                logger,
+                endpoint="/chat",
+                bucket=timing_bucket,
+                started_at=started_at,
+                workspace=request.workspace,
+            )
 
     retrieval_score_map: dict[str, float] = {
         cid: float(sc)
@@ -1562,6 +1579,8 @@ def chat_stream(
     else:
         docs_fp = fingerprint_session_docs(docs)
 
+    started_at = time.perf_counter()
+
     def _event_iterator() -> Iterator[str]:
         try:
             with span(
@@ -1647,7 +1666,11 @@ def chat_stream(
                         doc_ids=request.doc_ids,
                         question=standalone_question,
                     )
+                    t_search = time.perf_counter()
                     hits = stream_searcher.search(vector, _UPLOADS_TOP_K)
+                    record_stage_timing(
+                        "search_wall", (time.perf_counter() - t_search) * 1000.0
+                    )
                     raw_stream_trace = getattr(stream_searcher, "last_trace", None)
                     retrieval_score_map = {
                         c.chunk_id: float(s) for c, s in hits
@@ -1701,7 +1724,16 @@ def chat_stream(
             )
 
     return StreamingResponse(
-        _event_iterator(),
+        iter_with_stage_timings(
+            _event_iterator,
+            on_complete=lambda bucket: log_request_timing(
+                logger,
+                endpoint="/chat/stream",
+                bucket=bucket,
+                started_at=started_at,
+                workspace=request.workspace,
+            ),
+        ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

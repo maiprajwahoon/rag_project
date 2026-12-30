@@ -8,7 +8,11 @@ from typing import Protocol
 from rag_project.generation.generator import Generator
 from rag_project.generation.schema import AnswerResult
 from rag_project.ingestion.models import Chunk
-from rag_project.tracing import record_stage_metric, timed_stage
+from rag_project.tracing import (
+    record_stage_metric,
+    record_stage_timing,
+    timed_stage,
+)
 
 
 class QueryEmbedder(Protocol):
@@ -47,7 +51,9 @@ class RagService:
         with timed_stage("embed_query", {"question_len": len(question)}) as rec_emb:
             vector = self._embedder.embed_query(question)
             rec_emb({"dim": len(vector)})
+        t_search = time.perf_counter()
         hits = self._store.search(vector, self._k)
+        record_stage_timing("search_wall", (time.perf_counter() - t_search) * 1000.0)
         chunks = [chunk for chunk, _ in hits]
         with timed_stage("generate", {"chunks": len(chunks)}) as rec_gen:
             t_gen = time.perf_counter()
