@@ -1,0 +1,41 @@
+FROM python:3.12-slim
+
+# Slim 512 MB runtime without PyTorch or transformers: uses Gemini embeddings
+# over REST plus HuggingFace fast tokenizers (~153 MiB startup working set).
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app/src \
+    EMBED_PROVIDER=gemini
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir \
+    "fastapi>=0.165.0" \
+    "uvicorn>=0.54.0" \
+    "pydantic>=2.14.4" \
+    "pydantic-settings>=2.16.3" \
+    "python-dotenv>=1.2.4" \
+    "python-multipart>=0.0.34" \
+    "pymupdf>=2.2" \
+    "pypdf>=7.2.0" \
+    "python-docx>=1.2.0" \
+    "rank-bm25>=0.2.2" \
+    "httpx[http2]>=0.28.1" \
+    "numpy>=1.26.0" \
+    "tokenizers>=0.20.0" \
+    "qdrant-client>=1.20.0" \
+    "langfuse>=5.3.0" \
+    "langchain-google-genai>=4.5.2"
+
+# Pre-cache the tiny (~700 KB) BAAI/bge-small-en-v1.5 tokenizer.json for chunk_documents
+RUN python -c "from tokenizers import Tokenizer; Tokenizer.from_pretrained('BAAI/bge-small-en-v1.5')"
+
+COPY src ./src
+COPY configs ./configs
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.getenv(\"PORT\", \"8000\")}/health')"
+
+CMD ["sh", "-c", "uvicorn rag_project.api:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

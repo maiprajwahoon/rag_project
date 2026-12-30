@@ -10,11 +10,28 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Lock
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from fastapi import Request
+from pydantic import SecretStr
 
 QuotaMetric = Literal["questions", "uploads", "ocr_pages"]
+
+
+class DailyQuotaStore(Protocol):
+    """Protocol implemented by persistent-disk and Supabase daily quota stores."""
+
+    def check_and_consume(
+        self,
+        client_ip: str,
+        metric: QuotaMetric,
+        *,
+        per_ip_limit: int,
+        global_limit: int,
+        amount: int = 1,
+    ) -> tuple[bool, str | None, int]:
+        """Check and consume daily quota for ``client_ip`` and global budget."""
+        ...
 
 _METRIC_LABELS: dict[QuotaMetric, str] = {
     "questions": "question",
@@ -204,3 +221,23 @@ class PersistentDailyQuotaStore:
             ip_bucket[metric] += amount
             self._write_state(state)
             return True, None, 0
+
+
+def build_quota_store(settings: object) -> DailyQuotaStore:
+    """Select Supabase Postgres quota RPC when configured, else atomic local JSON."""
+    supa_url = str(getattr(settings, "supabase_url", "") or "").strip()
+    supa_raw = getattr(settings, "supabase_service_role_key", None)
+    supa_key = (
+        supa_raw.get_secret_value()
+        if isinstance(supa_raw, SecretStr)
+        else str(supa_raw or "")
+    ).strip()
+    if supa_url and supa_key:
+        from rag_project.supabase_store import SupabaseQuotaStore
+
+        return SupabaseQuotaStore(
+            supabase_url=supa_url,
+            service_role_key=supa_key,
+        )
+    caps_path = str(getattr(settings, "usage_caps_path", "data/usage_caps.json"))
+    return PersistentDailyQuotaStore(Path(caps_path))

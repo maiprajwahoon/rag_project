@@ -11,7 +11,6 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
 from threading import Lock
 from typing import Annotated, Any, Protocol
 from uuid import UUID, uuid4
@@ -75,9 +74,10 @@ from rag_project.ingestion.extract import (
 )
 from rag_project.ingestion.models import Chunk, Document
 from rag_project.quota import (
-    PersistentDailyQuotaStore,
+    DailyQuotaStore,
     QuotaExceededError,
     QuotaMetric,
+    build_quota_store,
     extract_client_ip,
 )
 from rag_project.rag import ChunkSearcher, RagService
@@ -87,6 +87,7 @@ from rag_project.retrieval.techniques import (
     fuse_subquery_results,
 )
 from rag_project.streaming import build_replay_trace, format_sse, stream_rag_events
+from rag_project.supabase_store import SupabaseStoreError
 from rag_project.tracing import (
     capture_stage_timings,
     iter_with_stage_timings,
@@ -272,7 +273,7 @@ class UserDocsRuntime:
     indexing_tracker: IndexingTracker = field(default_factory=IndexingTracker)
     reranker: LazyReranker = field(default_factory=LazyReranker)
     file_store: FileStorage | None = None
-    quota_store: PersistentDailyQuotaStore | None = None
+    quota_store: DailyQuotaStore | None = None
     _purge_lock: Lock = field(default_factory=Lock, init=False, repr=False)
     _last_purge_monotonic: float = field(default=0.0, init=False, repr=False)
 
@@ -281,7 +282,7 @@ class UserDocsRuntime:
         if self.file_store is None:
             self.file_store = build_file_store(settings)
         if self.quota_store is None:
-            self.quota_store = PersistentDailyQuotaStore(Path(settings.usage_caps_path))
+            self.quota_store = build_quota_store(settings)
         if self.embed_cache is None:
             self.embed_cache = QueryEmbeddingCache(
                 max_size=settings.query_embed_cache_size
@@ -342,7 +343,7 @@ class SessionRateLimiter:
 
 _DEFAULT_RATE_LIMITER = SessionRateLimiter()
 _DEFAULT_QUOTA_LOCK = Lock()
-_DEFAULT_QUOTA_STORE: PersistentDailyQuotaStore | None = None
+_DEFAULT_QUOTA_STORE: DailyQuotaStore | None = None
 _DEFAULT_QUOTA_PATH: str | None = None
 
 
@@ -364,10 +365,10 @@ def get_client_ip(request: Request) -> str:
     )
 
 
-def get_quota_store(request: Request) -> PersistentDailyQuotaStore:
+def get_quota_store(request: Request) -> DailyQuotaStore:
     """Return the app's persistent daily quota store (or lazily construct one)."""
     global _DEFAULT_QUOTA_STORE, _DEFAULT_QUOTA_PATH
-    store: PersistentDailyQuotaStore | None = getattr(
+    store: DailyQuotaStore | None = getattr(
         request.app.state, "quota_store", None
     )
     if store is not None:
@@ -377,16 +378,17 @@ def get_quota_store(request: Request) -> PersistentDailyQuotaStore:
     )
     if runtime is not None and runtime.quota_store is not None:
         return runtime.quota_store
-    configured_path = get_settings().usage_caps_path
+    settings = get_settings()
+    configured_key = f"{settings.supabase_url}|{settings.usage_caps_path}"
     with _DEFAULT_QUOTA_LOCK:
-        if _DEFAULT_QUOTA_STORE is None or _DEFAULT_QUOTA_PATH != configured_path:
-            _DEFAULT_QUOTA_STORE = PersistentDailyQuotaStore(Path(configured_path))
-            _DEFAULT_QUOTA_PATH = configured_path
+        if _DEFAULT_QUOTA_STORE is None or _DEFAULT_QUOTA_PATH != configured_key:
+            _DEFAULT_QUOTA_STORE = build_quota_store(settings)
+            _DEFAULT_QUOTA_PATH = configured_key
         return _DEFAULT_QUOTA_STORE
 
 
 def enforce_daily_quota(
-    quota_store: PersistentDailyQuotaStore,
+    quota_store: DailyQuotaStore,
     client_ip: str,
     metric: QuotaMetric,
     *,
@@ -395,13 +397,17 @@ def enforce_daily_quota(
     amount: int = 1,
 ) -> None:
     """Enforce persistent per-IP and global daily limits, raising 429 on breach."""
-    allowed, detail, retry_after = quota_store.check_and_consume(
-        client_ip,
-        metric,
-        per_ip_limit=per_ip_limit,
-        global_limit=global_limit,
-        amount=amount,
-    )
+    try:
+        allowed, detail, retry_after = quota_store.check_and_consume(
+            client_ip,
+            metric,
+            per_ip_limit=per_ip_limit,
+            global_limit=global_limit,
+            amount=amount,
+        )
+    except SupabaseStoreError as exc:
+        logger.error("quota store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="vector store unavailable") from exc
     if not allowed:
         raise HTTPException(
             status_code=429,
@@ -434,7 +440,7 @@ def purge_expired_uploads(
         if callable(delete_expired_fn):
             try:
                 deleted_docs = list(delete_expired_fn(now_ts=now_ts))
-            except ResponseHandlingException as exc:
+            except (ResponseHandlingException, SupabaseStoreError) as exc:
                 logger.warning(
                     "Expired vector cleanup skipped (vector store unreachable): %s",
                     type(exc).__name__,
@@ -868,7 +874,7 @@ def _background_index_document(
             error=str(exc),
             uploaded_at=uploaded_at,
         )
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable in background: %s", type(exc).__name__)
         runtime.indexing_tracker.set_status(
             session_id,
@@ -899,7 +905,7 @@ def upload_document(
     client_ip: Annotated[str, Depends(get_client_ip)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
-    quota_store: Annotated[PersistentDailyQuotaStore, Depends(get_quota_store)],
+    quota_store: Annotated[DailyQuotaStore, Depends(get_quota_store)],
     file: Annotated[UploadFile, File(...)],
 ) -> UploadResponse:
     """Extract, chunk, embed, and store an uploaded document for this session."""
@@ -942,7 +948,7 @@ def upload_document(
 
     try:
         existing_docs = runtime.user_store.list_documents(session_id)
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
 
@@ -1049,7 +1055,7 @@ def upload_document(
         ) from exc
     except ExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
     except Exception as exc:
@@ -1083,7 +1089,7 @@ def list_session_documents(
     purge_expired_uploads(runtime)
     try:
         docs = runtime.user_store.list_documents(session_id)
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
 
@@ -1135,7 +1141,7 @@ def get_document_status(
 
     try:
         docs = runtime.user_store.list_documents(session_id)
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
 
@@ -1305,7 +1311,7 @@ def get_idea_galaxy(
                 else []
             )
             points = list(zip(chunks, vectors, strict=True))
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
 
@@ -1348,7 +1354,7 @@ def get_document_source(
         )
     except HTTPException:
         raise
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
 
@@ -1383,7 +1389,7 @@ def get_document_file(
     purge_expired_uploads(runtime)
     try:
         docs = runtime.user_store.list_documents(session_id)
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
 
@@ -1438,7 +1444,7 @@ def delete_session_document(
         runtime.bm25_cache.invalidate(session_id)
         if runtime.file_store is not None:
             runtime.file_store.delete_document(session_id, doc_id)
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
     return {"status": "deleted", "doc_id": doc_id}
@@ -1465,7 +1471,7 @@ def delete_entire_session(
         runtime.bm25_cache.invalidate(session_id)
         if runtime.file_store is not None:
             runtime.file_store.delete_session(session_id)
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
     return {"status": "deleted", "session_id": session_id}
@@ -1529,7 +1535,7 @@ def chat(
     client_ip: Annotated[str, Depends(get_client_ip)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
-    quota_store: Annotated[PersistentDailyQuotaStore, Depends(get_quota_store)],
+    quota_store: Annotated[DailyQuotaStore, Depends(get_quota_store)],
 ) -> ChatResponse:
     """Answer a question over the caller's uploaded documents or FastAPI docs."""
     settings = get_settings()
@@ -1691,7 +1697,7 @@ def chat(
                 record(result.answer)
         except HTTPException:
             raise
-        except ResponseHandlingException as exc:
+        except (ResponseHandlingException, SupabaseStoreError) as exc:
             logger.error("vector store unavailable: %s", type(exc).__name__)
             raise HTTPException(status_code=503, detail="vector store unavailable") from exc
         except Exception as exc:
@@ -1767,7 +1773,7 @@ def chat_stream(
     client_ip: Annotated[str, Depends(get_client_ip)],
     runtime: Annotated[UserDocsRuntime, Depends(get_user_docs_runtime)],
     limiter: Annotated[SessionRateLimiter, Depends(get_rate_limiter)],
-    quota_store: Annotated[PersistentDailyQuotaStore, Depends(get_quota_store)],
+    quota_store: Annotated[DailyQuotaStore, Depends(get_quota_store)],
 ) -> StreamingResponse:
     """Stream grounded chat answers over SSE with post-stream citation validation."""
     settings = get_settings()
@@ -1790,7 +1796,7 @@ def chat_stream(
 
     try:
         docs = runtime.user_store.list_documents(session_id)
-    except ResponseHandlingException as exc:
+    except (ResponseHandlingException, SupabaseStoreError) as exc:
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(
             status_code=503, detail="vector store unavailable"
@@ -1935,7 +1941,7 @@ def chat_stream(
                 if stream_key is not None and runtime.answer_cache is not None and collected_out:
                     runtime.answer_cache.set(stream_key, collected_out)
                 record({"cache_hit": False, "events": len(collected_out)})
-        except ResponseHandlingException as exc:
+        except (ResponseHandlingException, SupabaseStoreError) as exc:
             logger.error("vector store unavailable: %s", type(exc).__name__)
             yield format_sse(
                 "error", {"status": 503, "detail": "vector store unavailable"}

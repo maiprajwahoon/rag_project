@@ -358,7 +358,23 @@ class S3SessionFileStore:
 
 
 def build_file_store(settings: object) -> FileStorage:
-    """Select S3-compatible object storage when configured, else persistent disk."""
+    """Select Supabase Storage, S3-compatible object storage, or persistent disk."""
+    supa_url = str(getattr(settings, "supabase_url", "") or "").strip()
+    supa_raw = getattr(settings, "supabase_service_role_key", None)
+    supa_key = (
+        supa_raw.get_secret_value()
+        if isinstance(supa_raw, SecretStr)
+        else str(supa_raw or "")
+    ).strip()
+    if supa_url and supa_key:
+        from rag_project.supabase_store import SupabaseFileStorage
+
+        return SupabaseFileStorage(
+            supabase_url=supa_url,
+            service_role_key=supa_key,
+            bucket=str(getattr(settings, "supabase_bucket", "user_files") or "user_files"),
+        )
+
     bucket = str(getattr(settings, "s3_bucket", "") or "").strip()
     endpoint = str(getattr(settings, "s3_endpoint_url", "") or "").strip()
     if bucket and endpoint:

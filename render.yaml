@@ -2,31 +2,28 @@ services:
   - type: web
     name: starcite-api
     runtime: docker
-    dockerfilePath: ./Dockerfile
-    # 512 MB Free/Starter tiers OOM loading PyTorch + BAAI/bge-small-en-v1.5 (~656 MiB WS, ~1.1 GiB commit).
-    plan: standard
+    dockerfilePath: ./Dockerfile.free
+    plan: free
     healthCheckPath: /health
-    disk:
-      name: starcite-data
-      mountPath: /var/data
-      sizeGB: 2
     envVars:
       - key: LLM_PROVIDER
         value: gemini
       - key: LLM_API_KEY
         sync: false
-      - key: QDRANT_PATH
-        value: /var/data/qdrant
-      - key: QDRANT_URL
-        value: ""
-      - key: QDRANT_API_KEY
-        value: ""
+      - key: EMBED_PROVIDER
+        value: gemini
+      - key: GEMINI_EMBED_MODEL
+        value: gemini-embedding-001
+      - key: EMBED_DIM
+        value: "384"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: user_files
       - key: ALLOWED_ORIGINS
         value: https://your-frontend.vercel.app
-      - key: USER_FILES_DIR
-        value: /var/data/user_files
-      - key: USAGE_CAPS_PATH
-        value: /var/data/usage_caps.json
       - key: UPLOAD_TTL_HOURS
         value: "24"
       - key: TRUST_PROXY_HEADERS

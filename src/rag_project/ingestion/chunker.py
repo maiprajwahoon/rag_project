@@ -3,8 +3,7 @@
 import re
 from collections.abc import Sequence
 from functools import lru_cache
-
-from transformers import AutoTokenizer, PreTrainedTokenizerBase
+from typing import Protocol
 
 from rag_project.ingestion.models import Chunk, Document
 
@@ -45,10 +44,37 @@ def _is_dropped_chunk(text: str) -> bool:
     return _is_html_comment_only(text) or _is_directive_lines_only(text)
 
 
+class _TokenizerLike(Protocol):
+    def encode(self, text: str, *, add_special_tokens: bool = False) -> list[int]: ...
+
+    def decode(self, token_ids: list[int]) -> str: ...
+
+
+class _TokenizersAdapter:
+    """Wrap ``tokenizers.Tokenizer`` so it matches the ``AutoTokenizer.encode`` API."""
+
+    def __init__(self, inner: object) -> None:
+        self._inner = inner
+
+    def encode(self, text: str, *, add_special_tokens: bool = False) -> list[int]:
+        encoded = self._inner.encode(text, add_special_tokens=add_special_tokens)  # type: ignore[attr-defined]
+        return list(encoded.ids)
+
+    def decode(self, token_ids: list[int]) -> str:
+        return str(self._inner.decode(token_ids))  # type: ignore[attr-defined]
+
+
 @lru_cache(maxsize=1)
-def get_tokenizer() -> PreTrainedTokenizerBase:
+def get_tokenizer() -> _TokenizerLike:
     """Load and return the BAAI/bge-small-en-v1.5 tokenizer (cached)."""
-    return AutoTokenizer.from_pretrained("BAAI/bge-small-en-v1.5")
+    try:
+        from transformers import AutoTokenizer
+
+        return AutoTokenizer.from_pretrained("BAAI/bge-small-en-v1.5")  # type: ignore[return-value]
+    except ImportError:
+        from tokenizers import Tokenizer
+
+        return _TokenizersAdapter(Tokenizer.from_pretrained("BAAI/bge-small-en-v1.5"))
 
 
 def count_tokens(text: str) -> int:

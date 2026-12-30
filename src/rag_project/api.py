@@ -6,7 +6,6 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 from threading import Event, Thread
 from typing import Annotated
 
@@ -17,8 +16,9 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from rag_project.api_models import AskRequest, AskResponse, CitationOut
 from rag_project.config import get_settings
 from rag_project.file_store import build_file_store
-from rag_project.quota import PersistentDailyQuotaStore
+from rag_project.quota import DailyQuotaStore, build_quota_store
 from rag_project.rag import RagService
+from rag_project.supabase_store import SupabaseStoreError, SupabaseVectorStore
 from rag_project.tracing import (
     TracedLLM,
     capture_stage_timings,
@@ -46,11 +46,12 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
     from rag_project.generation.generator import UPLOADS_REFUSAL_TEXT, Generator
     from rag_project.generation.llm import GeminiClient
     from rag_project.generation.prompts import load_prompt
-    from rag_project.indexing.embedder import Embedder
+    from rag_project.indexing.embedder import build_embedder
     from rag_project.indexing.store import QdrantStore
+    from rag_project.user_docs import UserDocStore
 
     settings = get_settings()
-    embedder = Embedder(batch_size=settings.embed_batch_size)
+    embedder = build_embedder(settings)
     answer_llm = TracedLLM(
         GeminiClient(
             model=settings.llm_model_answer,
@@ -66,7 +67,16 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
         )
     )
     fastapi_store = QdrantStore()
-    user_store = QdrantStore(collection_name=settings.user_collection)
+    supa_url = settings.supabase_url.strip()
+    supa_key = settings.supabase_service_role_key.get_secret_value().strip()
+    user_store: UserDocStore
+    if supa_url and supa_key:
+        user_store = SupabaseVectorStore(
+            supabase_url=supa_url,
+            service_role_key=supa_key,
+        )
+    else:
+        user_store = QdrantStore(collection_name=settings.user_collection)
     fastapi_generator = Generator(answer_llm)
     uploads_generator = Generator(
         answer_llm,
@@ -81,7 +91,7 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
         uploads_generator=uploads_generator,
         fast_llm=fast_llm,
         file_store=build_file_store(settings),
-        quota_store=PersistentDailyQuotaStore(Path(settings.usage_caps_path)),
+        quota_store=build_quota_store(settings),
     )
     return service, user_docs_runtime
 
@@ -181,7 +191,7 @@ def ask(
     request: AskRequest,
     service: Annotated[RagService, Depends(get_service)],
     client_ip: Annotated[str, Depends(get_client_ip)],
-    quota_store: Annotated[PersistentDailyQuotaStore, Depends(get_quota_store)],
+    quota_store: Annotated[DailyQuotaStore, Depends(get_quota_store)],
 ) -> AskResponse:
     """Answer a question from the indexed documentation, with citations."""
     settings = get_settings()
@@ -198,7 +208,7 @@ def ask(
             with span("rag.ask", {"question": request.question}) as record:
                 result = service.ask(request.question)
                 record(result.answer)
-        except ResponseHandlingException as exc:
+        except (ResponseHandlingException, SupabaseStoreError) as exc:
             logger.error("vector store unavailable: %s", type(exc).__name__)
             raise HTTPException(status_code=503, detail="vector store unavailable") from exc
         except Exception as exc:

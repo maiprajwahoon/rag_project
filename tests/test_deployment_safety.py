@@ -20,9 +20,15 @@ from rag_project.api import app
 from rag_project.file_store import S3SessionFileStore, SessionFileStore
 from rag_project.generation.generator import UPLOADS_REFUSAL_TEXT, Generator
 from rag_project.generation.prompts import load_prompt
+from rag_project.indexing.embedder import GeminiEmbedder
 from rag_project.indexing.store import QdrantStore
 from rag_project.ingestion.models import Chunk
 from rag_project.quota import PersistentDailyQuotaStore
+from rag_project.supabase_store import (
+    SupabaseFileStorage,
+    SupabaseQuotaStore,
+    SupabaseVectorStore,
+)
 from rag_project.user_docs import (
     SessionRateLimiter,
     UserDocsRuntime,
@@ -541,3 +547,190 @@ def test_qdrant_path_persists_without_qdrant_cloud(
     finally:
         store2._client.close()
         store_module._CLIENT_POOL.clear()
+
+
+def test_gemini_embedder_batches_and_normalizes_query_and_docs() -> None:
+    """GeminiEmbedder calls REST batchEmbedContents/embedContent and L2-normalizes."""
+    seen_actions: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_actions.append(request.url.path.split(":")[-1])
+        body = json.loads(request.content.decode("utf-8"))
+        if request.url.path.endswith(":batchEmbedContents"):
+            reqs = body["requests"]
+            assert all(r["taskType"] == "RETRIEVAL_DOCUMENT" for r in reqs)
+            return httpx.Response(
+                200,
+                json={"embeddings": [{"values": [3.0, 4.0, 0.0, 0.0]} for _ in reqs]},
+            )
+        if request.url.path.endswith(":embedContent"):
+            assert body["taskType"] == "RETRIEVAL_QUERY"
+            return httpx.Response(200, json={"embedding": {"values": [0.0, 3.0, 4.0, 0.0]}})
+        return httpx.Response(404)
+
+    embedder = GeminiEmbedder(
+        api_key="test-key",
+        dim=64,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    doc_vecs = embedder.embed_documents(["alpha", "beta"])
+    q_vec = embedder.embed_query("alpha question")
+    assert seen_actions == ["batchEmbedContents", "embedContent"]
+    assert len(doc_vecs) == 2
+    assert pytest.approx(doc_vecs[0][0], abs=1e-6) == 0.6
+    assert pytest.approx(doc_vecs[0][1], abs=1e-6) == 0.8
+    assert pytest.approx(q_vec[1], abs=1e-6) == 0.6
+
+
+def test_supabase_vector_storage_and_quota_adapters() -> None:
+    """Supabase pgvector, Storage, and atomic quota adapters isolate sessions and persist."""
+    stored_rows: dict[str, dict[str, object]] = {}
+    stored_files: dict[str, tuple[bytes, datetime]] = {}
+    quota_state: dict[tuple[str, str], dict[str, int]] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/rest/v1/rpc/consume_daily_quota":
+            payload = json.loads(request.content.decode("utf-8"))
+            day = payload["p_day"]
+            ip = payload["p_ip"]
+            metric = payload["p_metric"]
+            amt = payload["p_amount"]
+            g_lim = payload["p_global_limit"]
+            ip_lim = payload["p_per_ip_limit"]
+            g_row = quota_state.setdefault((day, "global"), {"questions": 0, "uploads": 0, "ocr_pages": 0})
+            ip_row = quota_state.setdefault((day, f"ip:{ip}"), {"questions": 0, "uploads": 0, "ocr_pages": 0})
+            if g_lim > 0 and g_row[metric] + amt > g_lim:
+                return httpx.Response(200, json=[{"allowed": False, "scope": "global"}])
+            if ip_lim > 0 and ip_row[metric] + amt > ip_lim:
+                return httpx.Response(200, json=[{"allowed": False, "scope": "ip"}])
+            g_row[metric] += amt
+            ip_row[metric] += amt
+            return httpx.Response(200, json=[{"allowed": True, "scope": "ok"}])
+
+        if path == "/rest/v1/rpc/match_document_chunks":
+            payload = json.loads(request.content.decode("utf-8"))
+            sid = payload["p_session_id"]
+            now_ts = payload["now_ts"]
+            matched = []
+            for row in stored_rows.values():
+                if row["session_id"] == sid and int(row["expires_at_ts"]) >= now_ts:  # type: ignore[arg-type]
+                    matched.append({**row, "similarity": 0.93})
+            return httpx.Response(200, json=matched[: payload["match_count"]])
+
+        if path == "/rest/v1/document_chunks":
+            if request.method == "POST":
+                for row in json.loads(request.content.decode("utf-8")):
+                    stored_rows[row["chunk_id"]] = row
+                return httpx.Response(201, text="")
+            if request.method == "GET":
+                params = dict(request.url.params.multi_items())
+                if "expires_at_ts" in params and params["expires_at_ts"].startswith("lt."):
+                    cutoff = int(params["expires_at_ts"].removeprefix("lt."))
+                    rows = [r for r in stored_rows.values() if int(r["expires_at_ts"]) < cutoff]  # type: ignore[arg-type]
+                    return httpx.Response(200, json=rows)
+                sid_eq = params.get("session_id", "")
+                sid = sid_eq.removeprefix("eq.")
+                rows = [r for r in stored_rows.values() if r["session_id"] == sid]
+                return httpx.Response(200, json=rows)
+            if request.method == "DELETE":
+                params = dict(request.url.params.multi_items())
+                if "expires_at_ts" in params and params["expires_at_ts"].startswith("lt."):
+                    cutoff = int(params["expires_at_ts"].removeprefix("lt."))
+                    for cid in [k for k, v in stored_rows.items() if int(v["expires_at_ts"]) < cutoff]:  # type: ignore[arg-type]
+                        stored_rows.pop(cid, None)
+                return httpx.Response(204)
+
+        if path.startswith("/storage/v1/object/list/"):
+            body = json.loads(request.content.decode("utf-8"))
+            prefix = body.get("prefix", "")
+            if prefix == "":
+                folders = sorted({k.split("/")[0] for k in stored_files})
+                return httpx.Response(200, json=[{"name": f} for f in folders])
+            items = [
+                {
+                    "name": k.split("/", 1)[1],
+                    "created_at": dt.isoformat(),
+                }
+                for k, (_, dt) in stored_files.items()
+                if k.startswith(f"{prefix}/")
+            ]
+            return httpx.Response(200, json=items)
+
+        if path.startswith("/storage/v1/object/user_files"):
+            key = path.removeprefix("/storage/v1/object/user_files").lstrip("/")
+            if request.method == "POST":
+                stored_files[key] = (
+                    request.content,
+                    datetime.now(UTC) - timedelta(hours=30),
+                )
+                return httpx.Response(200, json={"Key": key})
+            if request.method == "GET":
+                if key not in stored_files:
+                    return httpx.Response(404)
+                return httpx.Response(200, content=stored_files[key][0])
+            if request.method == "DELETE":
+                body = json.loads(request.content.decode("utf-8"))
+                for pref in body.get("prefixes", []):
+                    stored_files.pop(pref, None)
+                return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    vstore = SupabaseVectorStore(
+        supabase_url="https://demo.supabase.co",
+        service_role_key="service-secret",
+        client=http,
+    )
+    fstore = SupabaseFileStorage(
+        supabase_url="https://demo.supabase.co",
+        service_role_key="service-secret",
+        client=http,
+    )
+    qstore = SupabaseQuotaStore(
+        supabase_url="https://demo.supabase.co",
+        service_role_key="service-secret",
+        client=http,
+    )
+
+    sid_a = str(uuid.uuid4())
+    sid_b = str(uuid.uuid4())
+    did_a = "b" * 32
+    chunk_a = Chunk(
+        chunk_id=f"{did_a}::0000",
+        doc_id=did_a,
+        source_path="notes.pdf",
+        title="Notes",
+        heading_path="Notes > Page 1",
+        chunk_index=0,
+        text="Supabase free tier vector row.",
+        token_count=6,
+    )
+    vstore.upsert_chunks(
+        [chunk_a],
+        [[1.0, 0.0, 0.0, 0.0]],
+        extra_payload={
+            "session_id": sid_a,
+            "doc_id": did_a,
+            "filename": "notes.pdf",
+            "uploaded_at": "2026-12-30T00:00:00Z",
+            "expires_at_ts": 1000,
+        },
+    )
+    fstore.save_pdf(sid_a, did_a, b"%PDF-1.4\nhello")
+    assert fstore.has_pdf(sid_a, did_a)
+    assert fstore.get_pdf_bytes(sid_a, did_a) == b"%PDF-1.4\nhello"
+    assert not fstore.has_pdf(sid_b, did_a)
+    assert vstore.search([1.0, 0.0, 0.0, 0.0], 5, session_id=sid_b) == []
+
+    # Quota RPC enforces IP & global caps atomically
+    ok1, _, _ = qstore.check_and_consume("198.51.100.7", "questions", per_ip_limit=1, global_limit=2)
+    assert ok1
+    ok2, detail2, _ = qstore.check_and_consume("198.51.100.7", "questions", per_ip_limit=1, global_limit=2)
+    assert not ok2 and detail2 is not None and "IP" in detail2
+
+    # Expired purge removes both DB chunks and stored PDF objects
+    deleted = vstore.delete_expired(now_ts=2000)
+    assert deleted == [(sid_a, did_a)]
+    assert fstore.delete_expired(ttl_seconds=24 * 3600) == 1
+    assert not fstore.has_pdf(sid_a, did_a)

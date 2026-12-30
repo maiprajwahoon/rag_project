@@ -142,6 +142,24 @@ class Settings(BaseSettings):
     embed_batch_size: int = 64
     """Batch size used when embedding uploaded document chunks."""
 
+    embed_provider: str = "local"
+    """Embedding backend: ``"local"`` (bge-small-en-v1.5) or ``"gemini"`` (API, low RAM)."""
+
+    gemini_embed_model: str = "gemini-embedding-001"
+    """Gemini embedding model name used when ``embed_provider="gemini"``."""
+
+    embed_dim: int = 384
+    """Embedding vector dimension (must match vector store schema; default 384)."""
+
+    supabase_url: str = ""
+    """Optional Supabase project URL for pgvector, storage, and persistent quotas."""
+
+    supabase_service_role_key: SecretStr = SecretStr("")
+    """Supabase service role key (server-side only; masked in repr/logs)."""
+
+    supabase_bucket: str = "user_files"
+    """Private Supabase Storage bucket used for uploaded PDF binaries."""
+
     bg_index_threshold_bytes: int = 262_144
     """Byte threshold above which uploads are indexed in a background task."""
 
