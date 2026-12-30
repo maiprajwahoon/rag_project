@@ -4,23 +4,18 @@ interface StarLogoProps {
   className?: string;
 }
 
-/** Simple, slightly hand-drawn four-point star mark for Starcite. */
+/** Canonical solid four-point star mark matching web/app/icon.svg. */
 export function StarLogo({ className = "h-5 w-5" }: StarLogoProps) {
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox="0 0 64 64"
       fill="none"
       aria-hidden="true"
       className={className}
     >
       <path
-        d="M12.2 2.4C12.7 7.9 15.8 11 21.5 11.8C15.9 12.7 12.8 15.8 11.9 21.6C11.1 15.9 8 12.8 2.5 12.1C8.1 11.1 11.2 8 12.2 2.4Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M32.4 10.5C33.4 22.8 40.6 29.9 53.5 31.6C40.9 33.4 33.8 40.4 31.8 53.5C30.1 40.6 23.1 33.6 10.5 32.1C23.1 29.8 30.2 22.9 32.4 10.5Z"
         fill="currentColor"
-        fillOpacity="0.14"
       />
     </svg>
   );

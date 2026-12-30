@@ -20,7 +20,7 @@ export function BrandMark({ onClick, title }: BrandMarkProps) {
           color: "var(--text-primary)",
         }}
       >
-        <StarLogo className="h-4 w-4" />
+        <StarLogo className="h-5 w-5" />
       </span>
       <span
         className="text-[20px] font-medium tracking-[-0.02em]"
