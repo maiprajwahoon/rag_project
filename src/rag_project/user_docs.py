@@ -7,6 +7,7 @@ import logging
 import math
 import re
 import time
+import traceback
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -100,6 +101,19 @@ from rag_project.tracing import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _exc_summary(exc: Exception) -> str:
+    """Return a concise secret-free error location + message summary for logs."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    if frames:
+        last = frames[-1]
+        filename = last.filename.replace("\\", "/").rsplit("/", 1)[-1]
+        loc = f"{filename}:{last.lineno} in {last.name}"
+    else:
+        loc = "unknown"
+    detail = str(exc).replace("\n", " ").strip()[:180]
+    return f"{type(exc).__name__} ({loc}): {detail}"
 
 _UPLOAD_WINDOW_SECONDS = 3600
 _READ_WINDOW_SECONDS = 60
@@ -886,7 +900,7 @@ def _background_index_document(
             uploaded_at=uploaded_at,
         )
     except Exception as exc:  # noqa: BLE001
-        logger.error("background indexing failed: %s", type(exc).__name__)
+        logger.error("background indexing failed: %s", _exc_summary(exc))
         runtime.indexing_tracker.set_status(
             session_id,
             doc_id,
@@ -1059,7 +1073,7 @@ def upload_document(
         logger.error("vector store unavailable: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="vector store unavailable") from exc
     except Exception as exc:
-        logger.error("document indexing failed: %s", type(exc).__name__)
+        logger.error("document indexing failed: %s", _exc_summary(exc))
         raise HTTPException(status_code=500, detail="document indexing failed") from exc
 
     return UploadResponse(
@@ -1701,7 +1715,7 @@ def chat(
             logger.error("vector store unavailable: %s", type(exc).__name__)
             raise HTTPException(status_code=503, detail="vector store unavailable") from exc
         except Exception as exc:
-            logger.error("answer generation failed: %s", type(exc).__name__)
+            logger.error("answer generation failed: %s", _exc_summary(exc))
             raise HTTPException(status_code=502, detail="answer generation failed") from exc
         finally:
             log_request_timing(
@@ -1948,7 +1962,7 @@ def chat_stream(
             )
         # SSE generator cannot raise HTTPException mid-stream; translate into an error event.
         except Exception as exc:  # noqa: BLE001
-            logger.error("stream generation failed: %s", type(exc).__name__)
+            logger.error("stream generation failed: %s", _exc_summary(exc))
             yield format_sse(
                 "error", {"status": 502, "detail": "answer generation failed"}
             )
