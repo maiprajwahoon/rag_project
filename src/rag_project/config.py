@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     """Base URL of the Qdrant vector-database instance."""
 
+    qdrant_path: str = ""
+    """Optional local/persistent-disk path for embedded Qdrant (overrides qdrant_url when set)."""
+
     qdrant_api_key: SecretStr | None = None
     """Optional API key for Qdrant (e.g. Qdrant Cloud). Stored as ``SecretStr``."""
 

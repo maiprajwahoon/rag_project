@@ -22,23 +22,26 @@
 | **Vercel (Frontend)** | **Hobby**: 100 GB/mo bandwidth, 4.5 MB body limit, non-commercial only | Pro (`$20/mo/seat`, 1 TB bandwidth) | **$0/mo** (Hobby) | Browser uploads call Render directly, bypassing Vercel's 4.5 MB function limit |
 | **Cloudflare R2** *(optional S3)* | **10 GB-months storage**, 1M Class A + 10M Class B ops/mo, **$0 egress** | Pay-as-you-go (`$0.0185/GB-mo`) | **$0/mo** | Optional S3 storage (`S3_BUCKET`, `S3_ENDPOINT_URL`); Render disk still recommended for `USAGE_CAPS_PATH` |
 
-**Cheapest setup that works reliably:** **$25.50/month total** — **Vercel Hobby ($0)** + **Qdrant Cloud Free ($0)** + **Render Standard 2 GB ($25/mo)** with a **2 GB Render Persistent Disk ($0.50/mo)** (plus your Gemini API quota). Keep `UPLOAD_TTL_HOURS=24` and daily IP/global caps enabled so both storage and Gemini costs stay bounded.
+**Cheapest cloud setup that works reliably:** **$25.50/month** — **Vercel Hobby ($0)** + **Render Standard 2 GB ($25/mo)** with a **2 GB Render Persistent Disk ($0.50/mo)** + embedded `QDRANT_PATH=/var/data/qdrant` (no Qdrant Cloud card needed) + your Gemini API quota.
 
-*(Local full-stack alternative with Docker: run `docker compose -f docker-compose.prod.yml up --build -d` at $0 hosting cost using `./qdrant_storage` and `./user_data` volumes.)*
+**Zero-card ($0, no credit card on any provider) live setup:**
+Every card-free cloud container tier we checked either caps RAM at ~512 MB (Render Free `512 MB`, Railway Free `505 MB`, Fly.io Free `256/512 MB` — too small for `PyTorch` + `BAAI/bge-small-en-v1.5`) or requires a paid subscription/card (Render Standard `$25/mo`, Qdrant billing verification, HF Docker Spaces `$9/mo PRO`, Koyeb card + `$29` hold). To host publicly with **zero credit cards anywhere**:
+1. Deploy `web/` on **Vercel Hobby** (`$0`, no card needed).
+2. Run the backend locally (Docker Compose `docker compose -f docker-compose.prod.yml up --build -d`, or `uv run uvicorn rag_project.api:app --host 127.0.0.1 --port 8000 --workers 1` with `QDRANT_PATH=data/qdrant`).
+3. Expose port `8000` over HTTPS with **Cloudflare Quick Tunnel** (`cloudflared tunnel --url http://localhost:8000`, free, no account/card) or Tailscale Funnel, and set `NEXT_PUBLIC_API_URL` in Vercel + `ALLOWED_ORIGINS` locally.
 
 ---
 
 ## Step-by-Step Deployment
 
-### 1. Vector Database — Qdrant Cloud (`QDRANT_URL`, `QDRANT_API_KEY`)
+### 1. Vector Database — Embedded Disk (`QDRANT_PATH`, No Card) or Qdrant Cloud
 
-1. Sign in at Qdrant Cloud, add a billing card (required even for $0 Free Tier), and create a **Free Tier** cluster (`1 GB RAM / 4 GB disk`).
-2. Copy the cluster HTTPS endpoint URL (e.g. `https://<cluster-id>.<region>.aws.cloud.qdrant.io:6333`) as `QDRANT_URL` and generate a cluster API key as `QDRANT_API_KEY`.
-3. On startup, the API calls `ensure_collection()` on `USER_COLLECTION` (`user_docs`) to create keyword indexes on `session_id`, `doc_id`, `content_hash` and an integer index on `expires_at_ts`.
-4. *(Optional)* Only if using `POST /ask` against FastAPI docs, index locally into Qdrant Cloud once:
-   ```bash
-   QDRANT_URL="https://..." QDRANT_API_KEY="..." uv run python -m rag_project.indexing.pipeline
-   ```
+- **Option A — Embedded Persistent Qdrant (no Qdrant Cloud account or card)**:
+  - Set `QDRANT_PATH=/var/data/qdrant` (already preconfigured in `render.yaml`) or `QDRANT_PATH=data/qdrant` locally, and leave `QDRANT_URL` / `QDRANT_API_KEY` empty.
+- **Option B — Qdrant Cloud Free Tier (`1 GB RAM / 4 GB disk`, `$0/mo`)**:
+  1. Sign in at Qdrant Cloud and create a **Free Tier** cluster (note: some accounts/regions ask for a card for verification; use Option A if you want no card).
+  2. Copy its HTTPS URL as `QDRANT_URL`, generate an API key as `QDRANT_API_KEY`, and leave `QDRANT_PATH` empty.
+  3. On startup, the API calls `ensure_collection()` on `USER_COLLECTION` (`user_docs`) to create keyword indexes on `session_id`, `doc_id`, `content_hash` and an integer index on `expires_at_ts`.
 
 ### 2. Backend API — Render (`render.yaml` + Persistent Disk)
 
@@ -49,9 +52,8 @@
    - **Secrets** (enter manually in Render):
      - `LLM_PROVIDER=gemini`
      - `LLM_API_KEY=<your Gemini API key>`
-     - `QDRANT_URL=<your Qdrant Cloud URL>`
-     - `QDRANT_API_KEY=<your Qdrant Cloud API key>`
-   - **Storage, TTL & CORS**:
+   - **Vectors, Storage, TTL & CORS**:
+     - `QDRANT_PATH=/var/data/qdrant` (or clear `QDRANT_PATH` and set `QDRANT_URL` + `QDRANT_API_KEY` for Qdrant Cloud)
      - `ALLOWED_ORIGINS=https://<your-vercel-domain>.vercel.app`
      - `USER_FILES_DIR=/var/data/user_files`
      - `USAGE_CAPS_PATH=/var/data/usage_caps.json`

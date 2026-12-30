@@ -15,10 +15,12 @@ services:
         value: gemini
       - key: LLM_API_KEY
         sync: false
+      - key: QDRANT_PATH
+        value: /var/data/qdrant
       - key: QDRANT_URL
-        sync: false
+        value: ""
       - key: QDRANT_API_KEY
-        sync: false
+        value: ""
       - key: ALLOWED_ORIGINS
         value: https://your-frontend.vercel.app
       - key: USER_FILES_DIR

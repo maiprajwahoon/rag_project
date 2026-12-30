@@ -98,8 +98,19 @@ _CLIENT_POOL_LOCK = Lock()
 _CLIENT_POOL: dict[tuple[str, str], QdrantClient] = {}
 
 
-def _get_shared_qdrant_client(url: str, api_key: str) -> QdrantClient:
-    """Reuse persistent HTTP QdrantClient instances per (url, api_key) pair."""
+def _get_shared_qdrant_client(
+    url: str, api_key: str, path: str = ""
+) -> QdrantClient:
+    """Reuse persistent QdrantClient instances per (url, api_key) or disk *path*."""
+    clean_path = path.strip()
+    if clean_path:
+        key = ("path:" + clean_path, "")
+        with _CLIENT_POOL_LOCK:
+            client = _CLIENT_POOL.get(key)
+            if client is None:
+                client = QdrantClient(path=clean_path)
+                _CLIENT_POOL[key] = client
+            return client
     key = (url.rstrip("/"), api_key)
     with _CLIENT_POOL_LOCK:
         client = _CLIENT_POOL.get(key)
@@ -131,7 +142,9 @@ class QdrantStore:
             if settings.qdrant_api_key is not None
             else ""
         )
-        self._client = _get_shared_qdrant_client(settings.qdrant_url, api_key)
+        self._client = _get_shared_qdrant_client(
+            settings.qdrant_url, api_key, settings.qdrant_path
+        )
 
     def _get_bm25_cache(self) -> SessionBM25Cache:
         cache = getattr(self, "_bm25_cache", None)

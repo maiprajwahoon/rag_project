@@ -21,6 +21,7 @@ from rag_project.file_store import S3SessionFileStore, SessionFileStore
 from rag_project.generation.generator import UPLOADS_REFUSAL_TEXT, Generator
 from rag_project.generation.prompts import load_prompt
 from rag_project.indexing.store import QdrantStore
+from rag_project.ingestion.models import Chunk
 from rag_project.quota import PersistentDailyQuotaStore
 from rag_project.user_docs import (
     SessionRateLimiter,
@@ -489,3 +490,54 @@ def test_s3_session_file_store_put_get_delete_and_expiry() -> None:
     removed = s3.delete_expired(ttl_seconds=24 * 3600)
     assert removed == 1
     assert not s3.has_pdf(sid, did)
+
+
+def test_qdrant_path_persists_without_qdrant_cloud(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Setting QDRANT_PATH uses embedded disk Qdrant with zero external server or API key."""
+    qdir = tmp_path / "embedded_qdrant"
+    monkeypatch.setenv("QDRANT_PATH", str(qdir))
+    monkeypatch.setenv("QDRANT_URL", "")
+    monkeypatch.setenv("QDRANT_API_KEY", "")
+    config_module.get_settings.cache_clear()
+
+    store1 = QdrantStore(collection_name="no_card_docs")
+    store1.ensure_collection(vector_size=4)
+    chunk = Chunk(
+        chunk_id="doc9::0000",
+        doc_id="doc9",
+        source_path="notes.txt",
+        title="Notes",
+        heading_path="Notes",
+        chunk_index=0,
+        text="Embedded Qdrant persists across restarts.",
+        token_count=5,
+    )
+    store1.upsert_chunks(
+        [chunk],
+        [[1.0, 0.0, 0.0, 0.0]],
+        extra_payload={
+            "session_id": "sess-1",
+            "doc_id": "doc9",
+            "filename": "notes.txt",
+            "uploaded_at": "2026-12-30T00:00:00Z",
+            "expires_at_ts": 9_999_999_999,
+        },
+    )
+    store1._client.close()
+
+    # Clear pooled client so a fresh instance opens the persisted directory from disk.
+    from rag_project.indexing import store as store_module
+
+    store_module._CLIENT_POOL.clear()
+    store2 = QdrantStore(collection_name="no_card_docs")
+    try:
+        docs = store2.list_documents("sess-1")
+        assert [d["doc_id"] for d in docs] == ["doc9"]
+        hits = store2.search([1.0, 0.0, 0.0, 0.0], k=3, session_id="sess-1")
+        assert len(hits) == 1
+        assert hits[0][0].text == "Embedded Qdrant persists across restarts."
+    finally:
+        store2._client.close()
+        store_module._CLIENT_POOL.clear()
