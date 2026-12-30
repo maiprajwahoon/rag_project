@@ -48,7 +48,7 @@ class HybridRetriever:
         store: ChunkSearcher,
         keyword: KeywordSearcher,
         reranker: Reranker | None = None,
-        candidate_k: int = 20,
+        candidate_k: int = 60,
         k: int = 5,
         rrf_k: int = 60,
         *,

@@ -483,7 +483,7 @@ class ScopedSearcher:
             }
             return hits
 
-        candidate_k = max(k * 2, 20 if (self._reranker or self._enable_mmr) else 15)
+        candidate_k = max(k * 6, 60)
         use_ctx = (
             get_settings().enable_contextual_prefix
             if self._contextual_prefix is None
@@ -651,7 +651,7 @@ class ScopedSearcher:
                 ),
                 "candidates": [
                     self._trace_candidate(c, s, "combined")
-                    for c, s in merged[:candidate_k]
+                    for c, s in merged[: max(k * 2, 20)]
                 ],
             }
         )

@@ -1592,7 +1592,7 @@ def chat_stream(
                 stream_prompt_ver = (
                     "uploads_hybrid_stream_v1"
                     if request.allow_general
-                    else "uploads_stream_v2"
+                    else "uploads_stream_v3"
                 )
                 stream_key = (
                     ExactAnswerCache.build_key(

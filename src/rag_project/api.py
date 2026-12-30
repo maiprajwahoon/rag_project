@@ -55,7 +55,7 @@ def build_runtime() -> tuple[RagService, UserDocsRuntime]:
     fastapi_generator = Generator(answer_llm)
     uploads_generator = Generator(
         answer_llm,
-        prompt=load_prompt("uploads_v2"),
+        prompt=load_prompt("uploads_v3"),
         refusal_text=UPLOADS_REFUSAL_TEXT,
     )
     service = RagService(embedder, fastapi_store, fastapi_generator)

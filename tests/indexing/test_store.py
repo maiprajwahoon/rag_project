@@ -366,3 +366,56 @@ def test_scoped_searcher_hybrid_shorthand_and_overview() -> None:
         _unit_vector(_DIM, 0), 2
     )
     assert overview_hits[0][0].chunk_id == "d1::0000"
+
+
+def test_scoped_searcher_wider_candidate_pool_recovers_keyword_match_past_distractors() -> None:
+    """Wider candidate_k (>=60) recovers a rare exact match pushed below dense top-20."""
+    from rag_project.indexing.store import ScopedSearcher
+
+    client = QdrantClient(":memory:")
+    store = QdrantStore.__new__(QdrantStore)
+    store._collection_name = "user_docs_wide_pool"
+    store._client = client
+    store.ensure_collection(vector_size=_DIM)
+
+    q_vec = _unit_vector(_DIM, 0)
+    distractors = [
+        Chunk(
+            chunk_id=f"big::{(idx):04d}",
+            source_path="manual.pdf",
+            title="Manual",
+            heading_path=f"Page {idx + 1}",
+            chunk_index=idx,
+            text=f"Section {idx + 1} covers routine audit logs and retention policy overview.",
+            token_count=12,
+            doc_id="big",
+        )
+        for idx in range(25)
+    ]
+    target = Chunk(
+        chunk_id="big::0025",
+        source_path="manual.pdf",
+        title="Manual",
+        heading_path="Page 26",
+        chunk_index=25,
+        text="Switchgear archive logs retention period is exactly 9 years.",
+        token_count=12,
+        doc_id="big",
+    )
+    # Give all 25 distractors identical vector score to query, and target an orthogonal vector
+    vecs = [q_vec for _ in distractors] + [_unit_vector(_DIM, 1)]
+    store.upsert_chunks(
+        [*distractors, target],
+        vecs,
+        extra_payload={
+            "session_id": "s1",
+            "doc_id": "big",
+            "filename": "manual.pdf",
+            "uploaded_at": "2026-01-01T00:00:00Z",
+        },
+    )
+
+    hits = ScopedSearcher(
+        store, "s1", query_text="How long must switchgear logs be retained?"
+    ).search(q_vec, 10)
+    assert any(c.chunk_id == "big::0025" for c, _ in hits)

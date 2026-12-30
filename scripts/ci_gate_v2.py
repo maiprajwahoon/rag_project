@@ -73,7 +73,7 @@ def main() -> int:
         store=store,
         keyword=bm25,
         reranker=reranker,
-        candidate_k=20,
+        candidate_k=60,
         k=10,
         all_chunks=chunks if settings.enable_parent_child else None,
         enable_mmr=settings.enable_mmr,

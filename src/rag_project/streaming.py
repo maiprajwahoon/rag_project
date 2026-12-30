@@ -235,7 +235,7 @@ def stream_rag_events(
         )
         return
 
-    prompt_name = "uploads_hybrid_stream_v1" if allow_general else "uploads_stream_v2"
+    prompt_name = "uploads_hybrid_stream_v1" if allow_general else "uploads_stream_v3"
     cfg = stream_prompt or load_prompt(prompt_name)
     context_text = (
         format_context(chunk_list)

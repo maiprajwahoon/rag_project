@@ -648,3 +648,56 @@ def test_stream_conversational_refusal_emits_replace_and_refused_true() -> None:
     assert replace_ev["citations"] == []
     assert done_ev["refused"] is True
     assert llm.complete_calls == 0
+
+
+def test_uploads_v3_prompts_preserve_contradictions_with_both_citations() -> None:
+    for pname in ("uploads_v3", "uploads_stream_v3"):
+        cfg = load_prompt(pname)
+        assert "disagree" in cfg.system.lower()
+        assert "supersedes" in cfg.system.lower()
+
+    store = _FakeStreamStore()
+    sid = str(uuid.uuid4())
+    old_c = Chunk(
+        chunk_id="old::0000",
+        doc_id="old",
+        source_path="policy_2028.txt",
+        title="Old",
+        heading_path="Overtime",
+        chunk_index=0,
+        text="Weekend dispatch overtime multiplier is 1.5x standard hourly pay.",
+        token_count=12,
+    )
+    new_c = Chunk(
+        chunk_id="new::0000",
+        doc_id="new",
+        source_path="policy_2029.md",
+        title="New",
+        heading_path="Overtime",
+        chunk_index=0,
+        text="Weekend dispatch overtime multiplier is 2.25x and overrides all 2028 memos.",
+        token_count=14,
+    )
+    store.upsert_chunks(
+        [old_c, new_c],
+        [[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]],
+        {"session_id": sid, "doc_id": "old", "filename": "policy_2028.txt", "uploaded_at": "2026-12-30T00:00:00Z"},
+    )
+    llm = _StreamingFakeLLM(
+        stream_tokens=[
+            "The 2028 policy states 1.5x [old::0000], whereas the 2029 directive states 2.25x and supersedes all 2028 memos [new::0000]."
+        ],
+        complete_json="{}",
+    )
+    _setup_runtime(llm, store)
+    client = TestClient(app)
+    resp = client.post(
+        "/chat/stream",
+        headers={"X-Session-Id": sid},
+        json={"question": "What is the overtime multiplier?", "workspace": "uploads"},
+    )
+    assert resp.status_code == 200
+    events = _parse_sse(resp.text)
+    cit_ev = next(d for name, d in events if name == "citations")
+    cited_ids = [c["chunk_id"] for c in cit_ev["citations"]]
+    assert set(cited_ids) == {"old::0000", "new::0000"}
