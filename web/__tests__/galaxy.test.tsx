@@ -91,7 +91,7 @@ describe("Idea Galaxy", () => {
     );
 
     expect(screen.getByTestId("galaxy-webgl-fallback")).toBeInTheDocument();
-    expect(screen.getByText("Match #1")).toBeInTheDocument();
+    expect(screen.getByText("Source #1")).toBeInTheDocument();
     await user.click(screen.getAllByRole("button", { name: /open source/i })[0]);
     expect(onSelectStar).toHaveBeenCalledTimes(1);
   });
@@ -165,9 +165,13 @@ describe("Idea Galaxy", () => {
     );
 
     expect(
-      await screen.findByText(/Answer · 1 matched star/i)
+      await screen.findByText(/Answer · 1 source/i)
     ).toBeInTheDocument();
     expect(screen.getByText("0.912")).toBeInTheDocument();
+    // Planet detail overlay stays hidden until hovered or selected
+    expect(
+      screen.queryByRole("button", { name: /close planet details/i })
+    ).not.toBeInTheDocument();
 
     const refusedConv: Conversation = {
       ...answeredConv,
@@ -196,7 +200,7 @@ describe("Idea Galaxy", () => {
     );
 
     expect(screen.getByTestId("galaxy-no-match")).toBeInTheDocument();
-    expect(screen.getByText(/0 stars highlighted/i)).toBeInTheDocument();
+    expect(screen.getByText(/0 sources highlighted/i)).toBeInTheDocument();
   });
 
   it("replays real logged stages without re-running retrieval or LLM, with pause and skip", async () => {

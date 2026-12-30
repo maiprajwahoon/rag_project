@@ -346,17 +346,23 @@ export const MessageBubble = memo(function MessageBubble({
         className="flex min-w-0 justify-start"
       >
         <div
-          className="min-w-0 max-w-[90%] break-words [overflow-wrap:anywhere] rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3.5 text-sm text-amber-950 dark:text-amber-100 sm:max-w-[80%]"
-          style={{ boxShadow: "var(--shadow-sm)" }}
+          className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] rounded-[8px] border p-4 text-[14px]"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-hairline)",
+            color: "var(--text-primary)",
+          }}
         >
-          <div className="flex items-start gap-2.5">
+          <div className="flex items-start gap-2">
             <Info
-              className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+              className="mt-0.5 h-4 w-4 shrink-0"
+              strokeWidth={1.75}
+              style={{ color: "var(--accent)" }}
               aria-hidden="true"
             />
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <p className="leading-relaxed">{message.content}</p>
-              <p className="text-xs opacity-80">
+              <p className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
                 Try uploading more relevant documents, clearing document filters,
                 or rephrasing your question.
               </p>
@@ -387,11 +393,10 @@ export const MessageBubble = memo(function MessageBubble({
           }
         }}
         title={!showFullMarkdown ? "Click to show full answer immediately" : undefined}
-        className="w-full min-w-0 max-w-[94%] space-y-3 overflow-hidden rounded-3xl border px-5 py-4 sm:max-w-[85%]"
+        className="w-full min-w-0 space-y-4 overflow-hidden rounded-[8px] border p-4 text-[14px]"
         style={{
-          backgroundColor: "var(--bg-surface-solid)",
+          backgroundColor: "var(--bg-surface)",
           borderColor: "var(--border-hairline)",
-          boxShadow: "var(--shadow-sm)",
         }}
       >
         {message.isStreaming && !renderedContent ? (
@@ -463,12 +468,11 @@ export const MessageBubble = memo(function MessageBubble({
                         onSelectCitation(citation, idx + 1, chipLayoutId, message.content);
                       }}
                       aria-label={`Open citation ${idx + 1}: ${citation.source_path}`}
-                      className="inline-flex min-h-[34px] max-w-full min-w-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:max-w-xs"
+                      className="inline-flex min-h-[36px] max-w-full min-w-0 items-center gap-2 rounded-[8px] border px-3 py-1 text-[14px] font-medium transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                       style={{
-                        backgroundColor: "var(--bg-elevated)",
+                        backgroundColor: "var(--bg-canvas)",
                         borderColor: "var(--border-hairline)",
                         color: "var(--text-primary)",
-                        boxShadow: "var(--shadow-sm)",
                       }}
                     >
                       <BookOpen
@@ -486,56 +490,51 @@ export const MessageBubble = memo(function MessageBubble({
                   <span
                     role="status"
                     aria-live="polite"
-                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]"
+                    className="inline-flex items-center gap-2 rounded-[8px] border px-2 py-1 text-[14px] text-[var(--accent)]"
                     style={{
-                      backgroundColor: "var(--accent-soft)",
+                      backgroundColor: "var(--bg-canvas)",
                       borderColor: "var(--border-hairline)",
                     }}
                   >
-                    <ShieldCheck className="h-3 w-3 animate-pulse" aria-hidden="true" />
+                    <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     <span>Verifying claims...</span>
                   </span>
                 )}
                 {message.aborted && typeof message.groundednessScore !== "number" && (
                   <span
                     role="status"
-                    className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                    className="inline-flex items-center gap-2 rounded-[8px] border px-2 py-1 text-[14px]"
+                    style={{
+                      backgroundColor: "var(--bg-canvas)",
+                      borderColor: "var(--accent)",
+                      color: "var(--accent)",
+                    }}
                   >
-                    <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                    <AlertTriangle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     <span>Stopped · unverified</span>
                   </span>
                 )}
                 {typeof message.groundednessScore === "number" && (
-                  <motion.button
+                  <button
                     type="button"
-                    initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.92 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
                     onClick={(e) => {
                       e.stopPropagation();
                       if (message.claims && message.claims.length > 0) {
                         setShowClaims((prev) => !prev);
                       }
                     }}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-                      lowGroundedness
-                        ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                        : "text-emerald-600 dark:text-emerald-400"
-                    }`}
-                    style={
-                      lowGroundedness
-                        ? undefined
-                        : {
-                            backgroundColor: "var(--bg-elevated)",
-                            borderColor: "var(--border-hairline)",
-                          }
-                    }
+                    className="inline-flex min-h-[36px] items-center gap-2 rounded-[8px] border px-2 py-1 text-[14px] transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    style={{
+                      backgroundColor: "var(--bg-canvas)",
+                      borderColor: lowGroundedness ? "var(--accent)" : "var(--border-hairline)",
+                      color: lowGroundedness ? "var(--accent)" : "var(--text-secondary)",
+                    }}
                     title="Share of answer claims lexically verified in cited chunks"
                   >
                     {lowGroundedness ? (
-                      <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                      <AlertTriangle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     ) : (
-                      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                      <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     )}
                     <span>
                       {Math.round(message.groundednessScore * 100)}% grounded
@@ -543,67 +542,51 @@ export const MessageBubble = memo(function MessageBubble({
                         ? ` · ${unsupportedClaims.length} unsupported`
                         : ""}
                     </span>
-                  </motion.button>
+                  </button>
                 )}
                 {onReplay &&
                   !message.isStreaming &&
                   message.replayTrace &&
                   message.replayTrace.stages.length > 0 && (
-                    <motion.button
+                    <button
                       type="button"
-                      whileTap={reduced ? undefined : PRESS_TAP}
                       onClick={(e) => {
                         e.stopPropagation();
                         onReplay(message);
                       }}
                       aria-label="Replay retrieval and answer"
-                      className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-[var(--accent)] transition hover:bg-[var(--accent-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      className="inline-flex min-h-[36px] items-center gap-2 rounded-[8px] border px-3 py-1 text-[14px] font-medium text-[var(--accent)] transition-colors hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                      style={{
+                        backgroundColor: "var(--bg-canvas)",
+                        borderColor: "var(--border-hairline)",
+                      }}
                     >
-                      <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                      <Play className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                       <span>Replay</span>
-                    </motion.button>
+                    </button>
                   )}
-                <motion.button
+                <button
                   type="button"
-                  whileTap={reduced ? undefined : PRESS_TAP}
                   onClick={(e) => {
                     e.stopPropagation();
                     void handleCopyAnswer();
                   }}
                   aria-label="Copy whole answer"
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  className="inline-flex min-h-[36px] items-center gap-2 rounded-[8px] px-2 py-1 text-[14px] transition-colors hover:bg-[var(--bg-canvas)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  <AnimatePresence mode="wait" initial={false}>
-                    {copiedAnswer ? (
-                      <motion.span
-                        key="done"
-                        initial={
-                          reduced ? { opacity: 0 } : { scale: 0.75, opacity: 0 }
-                        }
-                        animate={{ scale: 1, opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={reduced ? REDUCED_FADE_TRANSITION : SPRING_SNAPPY}
-                        className="inline-flex items-center gap-1 text-emerald-500"
-                      >
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Copied</span>
-                      </motion.span>
-                    ) : (
-                      <motion.span
-                        key="copy"
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={REDUCED_FADE_TRANSITION}
-                        className="inline-flex items-center gap-1"
-                      >
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Copy answer</span>
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </motion.button>
+                  {copiedAnswer ? (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--accent)]">
+                      <Check className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Copied</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Copy className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Copy answer</span>
+                    </span>
+                  )}
+                </button>
               </div>
             </motion.div>
           )}

@@ -352,30 +352,31 @@ export function CitationDrawer({
               style={{ borderColor: "var(--border-hairline)" }}
             >
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--accent)]">
-                  <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <div className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-[var(--accent)]">
+                  <BookOpen className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   <span>Source [{citationIndex ?? 1}]</span>
                   <span
-                    className="rounded-full border px-2 py-0.5 text-[10px] font-medium normal-case"
+                    className="rounded-[8px] border px-2 py-0.5 text-[14px] font-normal"
                     style={{
                       borderColor: "var(--border-hairline)",
-                      backgroundColor: "var(--bg-elevated)",
+                      backgroundColor: "var(--bg-canvas)",
                       color:
                         typeof citation.page_number === "number"
                           ? "var(--text-primary)"
-                          : "var(--text-tertiary)",
+                          : "var(--text-secondary)",
                     }}
                   >
                     {pageLabel}
                   </span>
                 </div>
                 <h2
-                  className="mt-1.5 flex items-center gap-1.5 truncate text-sm font-semibold"
+                  className="font-heading mt-2 flex items-center gap-2 truncate text-[16px] font-medium"
                   style={{ color: "var(--text-primary)" }}
                 >
                   <FileText
                     className="h-4 w-4 shrink-0"
-                    style={{ color: "var(--text-tertiary)" }}
+                    strokeWidth={1.75}
+                    style={{ color: "var(--text-secondary)" }}
                     aria-hidden="true"
                   />
                   <span className="truncate">{citation.source_path}</span>

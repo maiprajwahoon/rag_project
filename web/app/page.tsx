@@ -4,7 +4,6 @@ import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion, useReducedMotion } from "motion/react";
 
-import { CosmicVideoBackdrop } from "@/components/CosmicVideoBackdrop";
 import { LandingOverlay } from "@/components/LandingOverlay";
 import { Sidebar } from "@/components/Sidebar";
 import { useChat } from "@/hooks/useChat";
@@ -132,26 +131,16 @@ export default function HomePage() {
     [uploadFiles]
   );
 
-  const backdropIntensity = !enteredWorkspace
-    ? "hero"
-    : documents.length > 0
-      ? "ambient"
-      : "workspace";
-
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup>
         <div
-          className="relative flex min-h-dvh w-full overflow-x-hidden bg-black"
+          className="relative flex min-h-dvh w-full overflow-x-hidden"
           style={{
+            backgroundColor: "var(--bg-canvas)",
             color: "var(--text-primary)",
           }}
         >
-          <CosmicVideoBackdrop
-            intensity={backdropIntensity}
-            paused={Boolean(activeCitation)}
-          />
-
           <AnimatePresence mode="wait">
             {!enteredWorkspace ? (
               <LandingOverlay

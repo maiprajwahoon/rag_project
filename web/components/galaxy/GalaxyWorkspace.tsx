@@ -12,9 +12,7 @@ import {
   RotateCcw,
   Search,
   SkipForward,
-  Sparkles,
   Square,
-  Sun,
   Upload,
   X,
 } from "lucide-react";
@@ -24,6 +22,7 @@ import type { ThinkingPhase } from "@/hooks/useChat";
 import { fetchIdeaGalaxy } from "@/lib/api";
 import { formatCitationChipLabel, getCleanHeadingPath } from "@/lib/citationLabel";
 import { EXAMPLE_QUESTIONS } from "@/lib/constants";
+import { TEXTURE_CREDITS } from "@/lib/planetTextures";
 import type {
   Citation,
   Conversation,
@@ -108,6 +107,7 @@ export function GalaxyWorkspace({
   const [manualFocusedStarId, setManualFocusedStarId] = useState<string | null>(null);
   const [focusedDocId, setFocusedDocId] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
+  const [showAbout, setShowAbout] = useState(false);
   const [replay, setReplay] = useState<{
     messageId: string;
     trace: ReplayTrace;
@@ -229,11 +229,12 @@ export function GalaxyWorkspace({
     return activeData.stars.slice(0, 60);
   }, [activeData]);
 
+  // Planet detail card opens ONLY on hover or explicit planet selection
   const activeStar = useMemo(() => {
     if (!activeData) return null;
-    const id = hoveredStarId ?? focusedStarId;
+    const id = hoveredStarId ?? manualFocusedStarId;
     return id ? activeData.stars.find((s) => s.star_id === id) ?? null : null;
-  }, [activeData, hoveredStarId, focusedStarId]);
+  }, [activeData, hoveredStarId, manualFocusedStarId]);
 
   const activeStarCleanHeading = activeStar
     ? getCleanHeadingPath(activeStar.heading_path, activeStar.page_number)
@@ -407,107 +408,49 @@ export function GalaxyWorkspace({
 
   return (
     <section
-      aria-label="Idea Galaxy 3D document explorer"
+      aria-label="Document map workspace"
       onKeyDown={handleKeyNavigation}
       className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+      style={{ backgroundColor: "var(--bg-canvas)" }}
     >
-      {/* Top unified retrieval bar */}
-      <header
-        className="glass-surface z-20 flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-3"
-        style={{ borderColor: "var(--border-hairline)" }}
-      >
-        <div className="flex items-center gap-2.5">
+      {/* Shared editorial top header */}
+      <header className="ed-header z-20 flex h-16 shrink-0 items-center justify-between gap-4 px-4">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={onOpenMobileSidebar}
             aria-label="Open sidebar"
-            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl transition hover:bg-[var(--bg-elevated)] lg:hidden"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[8px] transition-colors hover:bg-[var(--bg-surface)] lg:hidden"
             style={{ color: "var(--text-primary)" }}
           >
-            <Menu className="h-4 w-4" aria-hidden="true" />
+            <Menu className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
-          <Sparkles className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-          <div>
-            <h1 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-              Idea Galaxy
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h1
+              className="font-heading min-w-0 truncate text-[20px] font-medium"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Source map
             </h1>
             {activeData && (
-              <p className="text-[11px]" style={{ color: "var(--text-tertiary)" }}>
-                {activeData.total_stars} planet{activeData.total_stars === 1 ? "" : "s"} ·{" "}
-                {activeData.documents.length} solar system
-                {activeData.documents.length === 1 ? "" : "s"}
-              </p>
+              <span
+                className="hidden truncate text-[14px] md:inline"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {activeData.total_stars} {activeData.total_stars === 1 ? "source" : "sources"} ·{" "}
+                {activeData.documents.length} {activeData.documents.length === 1 ? "document" : "documents"}
+              </span>
             )}
           </div>
         </div>
 
-        <form
-          onSubmit={handleSubmitQuery}
-          className="flex flex-1 flex-wrap items-center justify-end gap-2"
-        >
-          <div className="relative flex min-w-[220px] max-w-md flex-1 items-center">
-            <Search
-              className="pointer-events-none absolute left-3 h-3.5 w-3.5"
-              style={{ color: "var(--text-tertiary)" }}
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              value={queryInput}
-              onChange={(e) => setQueryInput(e.target.value)}
-              placeholder="Ask a question across your documents..."
-              aria-label="Search or ask inside Idea Galaxy"
-              className="h-9 w-full rounded-xl border pl-8 pr-8 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--text-primary)",
-              }}
-            />
-            {(queryInput || hasActiveRetrieval) && !isSending && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={handleClearRetrieval}
-                className="absolute right-2 rounded p-0.5 hover:bg-[var(--bg-surface-solid)]"
-                style={{ color: "var(--text-tertiary)" }}
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
-
-          {isSending && onStopStreaming ? (
-            <button
-              type="button"
-              onClick={onStopStreaming}
-              aria-label="Stop generating"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-rose-500 px-3 text-xs font-medium text-white transition hover:bg-rose-600"
-            >
-              <Square className="h-3 w-3 fill-current" aria-hidden="true" />
-              <span>Stop</span>
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!queryInput.trim() || !sessionId}
-              className="accent-gradient inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white transition hover:brightness-105 disabled:opacity-45"
-            >
-              <span>Ask</span>
-            </button>
-          )}
-
+        <div className="flex shrink-0 items-center gap-2">
           {activeData && activeData.documents.length > 1 && (
             <select
               aria-label="Filter galaxy by document"
               value={filterDocId}
               onChange={(e) => setFilterDocId(e.target.value)}
-              className="h-9 max-w-[165px] rounded-xl border px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-hairline)",
-                color: "var(--text-primary)",
-              }}
+              className="ed-input hidden w-auto max-w-[180px] sm:block"
             >
               <option value="">All docs ({activeData.documents.length})</option>
               {activeData.documents.map((d) => (
@@ -526,322 +469,416 @@ export function GalaxyWorkspace({
               setHoveredStarId(null);
               setResetSignal((n) => n + 1);
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition hover:bg-[var(--bg-elevated)]"
-            style={{
-              borderColor: "var(--border-hairline)",
-              color: "var(--text-secondary)",
-            }}
+            aria-label="Reset view"
+            className="ed-btn-secondary px-2 sm:px-4"
           >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden md:inline">Reset</span>
+            <RotateCcw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            <span className="hidden md:inline">Reset view</span>
           </button>
-        </form>
+
+          <button
+            type="button"
+            onClick={() => setShowAbout((v) => !v)}
+            className="ed-btn-secondary px-2 sm:px-4"
+          >
+            <span>About</span>
+          </button>
+        </div>
       </header>
 
-      {/* Main split: 3D deep-space galaxy + right cited answer & ranked sources side panel */}
+      {/* Main split: center 3D galaxy + bottom question box | right Sources & Answer panel */}
       <div className="relative flex min-h-0 flex-1 flex-col lg:flex-row">
-        <div
-          className="relative min-h-[340px] flex-1 overflow-hidden bg-[#020308]"
-        >
-          {/* Spiral Galaxy canvas visible immediately on load, even before documents are uploaded */}
-          {!error && (
-            <GalaxyCanvas
-              stars={activeData?.stars ?? []}
-              galaxies={activeData?.galaxies ?? []}
-              hasQuery={hasActiveRetrieval || Boolean(replayOverride)}
-              litRankByChunkId={litRankByChunkId}
-              focusedStarId={focusedStarId}
-              focusedDocId={focusedDocId}
-              hoveredStarId={hoveredStarId}
-              replayState={replayOverride}
-              resetSignal={resetSignal}
-              reducedMotion={reduced}
-              paused={paused}
-              onHoverStar={setHoveredStarId}
-              onSelectSun={(docId) => {
-                setManualFocusedStarId(null);
-                setFocusedDocId(docId);
-              }}
-              onSelectStar={(star) => {
-                setManualFocusedStarId(star.star_id);
-                onSelectCitation(
-                  starToCitation(star),
-                  litRankByChunkId[star.chunk_id] ?? 1,
-                  `galaxy-${star.star_id}`,
-                  latestAssistant?.content ?? star.text,
-                  true
-                );
-              }}
-            />
-          )}
+        <div className="relative flex min-h-[340px] min-w-0 flex-1 flex-col overflow-hidden bg-[#141311]">
+          <div className="relative min-h-0 flex-1 overflow-hidden">
+            {/* Darker, calm 3D document map */}
+            {!error && (
+              <GalaxyCanvas
+                stars={activeData?.stars ?? []}
+                galaxies={activeData?.galaxies ?? []}
+                hasQuery={hasActiveRetrieval || Boolean(replayOverride)}
+                litRankByChunkId={litRankByChunkId}
+                focusedStarId={focusedStarId}
+                focusedDocId={focusedDocId}
+                hoveredStarId={hoveredStarId}
+                replayState={replayOverride}
+                resetSignal={resetSignal}
+                reducedMotion={reduced}
+                paused={paused}
+                onHoverStar={setHoveredStarId}
+                onSelectSun={(docId) => {
+                  setManualFocusedStarId(null);
+                  setFocusedDocId(docId);
+                }}
+                onSelectStar={(star) => {
+                  setManualFocusedStarId(star.star_id);
+                  onSelectCitation(
+                    starToCitation(star),
+                    litRankByChunkId[star.chunk_id] ?? 1,
+                    `galaxy-${star.star_id}`,
+                    latestAssistant?.content ?? star.text,
+                    true
+                  );
+                }}
+              />
+            )}
 
-          {activeReplay && replayStage && (
-            <div
-              role="region"
-              aria-label="Answer Replay controls"
-              data-testid="replay-hud"
-              className="pointer-events-auto absolute bottom-11 left-4 right-4 z-30 mx-auto max-w-xl rounded-2xl border border-amber-400/35 bg-[#070b16]/92 p-3.5 text-xs text-slate-100 shadow-2xl backdrop-blur-md"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-2 w-2 rounded-full bg-amber-400" />
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+            {showAbout && (
+              <div
+                role="dialog"
+                aria-label="About and texture credits"
+                className="ed-card absolute right-4 top-4 z-30 w-80 max-w-[calc(100%-32px)] p-4 text-[14px]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-heading text-[16px] font-medium" style={{ color: "var(--text-primary)" }}>
+                    About this map
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Close about panel"
+                    onClick={() => setShowAbout(false)}
+                    className="rounded-[8px] p-1 hover:bg-[var(--bg-elevated)]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  </button>
+                </div>
+                <p className="mt-2 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  Each document renders as a sun orbited by its passages. Asking a question highlights retrieved sources in the panel and map.
+                </p>
+                <p className="mt-2" style={{ color: "var(--text-secondary)" }}>
+                  Planetary &amp; solar textures:{" "}
+                  <a
+                    href={TEXTURE_CREDITS.licenseUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-4 hover:text-[var(--accent)]"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {TEXTURE_CREDITS.attribution} ({TEXTURE_CREDITS.license})
+                  </a>
+                </p>
+              </div>
+            )}
+
+            {activeReplay && replayStage && (
+              <div
+                role="region"
+                aria-label="Answer Replay controls"
+                data-testid="replay-hud"
+                className="ed-card pointer-events-auto absolute bottom-4 left-4 right-4 z-30 mx-auto max-w-xl p-4 text-[14px]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[14px] font-medium" style={{ color: "var(--accent)" }}>
                     Answer Replay · Step {activeReplay.stepIndex + 1} /{" "}
                     {activeReplay.trace.stages.length}
                   </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReplay((prev) =>
+                          prev ? { ...prev, paused: !prev.paused } : prev
+                        )
+                      }
+                      className="ed-btn-secondary min-h-[32px] px-2 py-1"
+                    >
+                      {activeReplay.paused ? (
+                        <>
+                          <Play className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          <span>Resume</span>
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                          <span>Pause</span>
+                        </>
+                      )}
+                    </button>
+                    {activeReplay.paused &&
+                      activeReplay.stepIndex + 1 <
+                        activeReplay.trace.stages.length && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReplay((prev) =>
+                              prev
+                                ? { ...prev, stepIndex: prev.stepIndex + 1 }
+                                : prev
+                            )
+                          }
+                          className="ed-btn-secondary min-h-[32px] px-2 py-1"
+                        >
+                          <span>Next</span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => setReplay(null)}
+                      className="ed-btn-secondary min-h-[32px] px-2 py-1"
+                    >
+                      <SkipForward className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                      <span>Skip</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setReplay((prev) =>
-                        prev ? { ...prev, paused: !prev.paused } : prev
-                      )
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-100 transition hover:bg-white/15"
-                  >
-                    {activeReplay.paused ? (
-                      <>
-                        <Play className="h-3 w-3" aria-hidden="true" />
-                        <span>Resume</span>
-                      </>
-                    ) : (
-                      <>
-                        <Pause className="h-3 w-3" aria-hidden="true" />
-                        <span>Pause</span>
-                      </>
-                    )}
-                  </button>
-                  {activeReplay.paused &&
-                    activeReplay.stepIndex + 1 <
-                      activeReplay.trace.stages.length && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setReplay((prev) =>
-                            prev
-                              ? { ...prev, stepIndex: prev.stepIndex + 1 }
-                              : prev
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-100 transition hover:bg-white/15"
-                      >
-                        <span>Next</span>
-                      </button>
-                    )}
-                  <button
-                    type="button"
-                    onClick={() => setReplay(null)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-white/15"
-                  >
-                    <SkipForward className="h-3 w-3" aria-hidden="true" />
-                    <span>Skip</span>
-                  </button>
+                <p className="font-heading mt-2 text-[16px] font-medium" style={{ color: "var(--text-primary)" }}>
+                  {replayStage.label}
+                </p>
+                <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                  {replayStage.detail}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {replayStage.candidates.slice(0, 5).map((cand, i) => (
+                    <span
+                      key={`${cand.chunk_id}-${i}`}
+                      className="inline-flex items-center gap-2 rounded-[8px] border px-2 py-0.5 text-[14px]"
+                      style={{
+                        backgroundColor: "var(--bg-canvas)",
+                        borderColor: "var(--border-hairline)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      <span className="max-w-[140px] truncate">{cand.filename}</span>
+                      {typeof cand.score === "number" && (
+                        <span style={{ color: "var(--accent)" }}>
+                          {cand.score.toFixed(3)}
+                        </span>
+                      )}
+                    </span>
+                  ))}
+                  {droppedByStage.length > 0 && (
+                    <span
+                      className="inline-flex items-center rounded-[8px] border px-2 py-0.5 text-[14px]"
+                      style={{
+                        backgroundColor: "var(--bg-canvas)",
+                        borderColor: "var(--border-hairline)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      {droppedByStage.length} faded
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  {activeReplay.trace.stages.map((st, idx) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      aria-label={`Jump to replay step ${idx + 1}: ${st.label}`}
+                      onClick={() =>
+                        setReplay((prev) =>
+                          prev ? { ...prev, stepIndex: idx, paused: true } : prev
+                        )
+                      }
+                      className="h-1.5 flex-1 rounded-[4px] transition-colors"
+                      style={{
+                        backgroundColor:
+                          idx <= activeReplay.stepIndex
+                            ? "var(--accent)"
+                            : "var(--border-hairline)",
+                      }}
+                    />
+                  ))}
                 </div>
               </div>
-              <p className="mt-1.5 text-sm font-semibold text-white">
-                {replayStage.label}
-              </p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">
-                {replayStage.detail}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {replayStage.candidates.slice(0, 5).map((cand, i) => (
-                  <span
-                    key={`${cand.chunk_id}-${i}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/5 px-2 py-0.5 font-mono text-[10px] text-slate-200"
-                  >
-                    <span className="max-w-[140px] truncate">{cand.filename}</span>
-                    {typeof cand.score === "number" && (
-                      <span className="text-sky-300">
-                        {cand.score.toFixed(3)}
-                      </span>
-                    )}
-                  </span>
-                ))}
-                {droppedByStage.length > 0 && (
-                  <span className="inline-flex items-center rounded-full border border-rose-400/25 bg-rose-500/10 px-2 py-0.5 text-[10px] text-rose-200">
-                    {droppedByStage.length} faded
-                  </span>
-                )}
-              </div>
-              <div className="mt-2 flex gap-1">
-                {activeReplay.trace.stages.map((st, idx) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    aria-label={`Jump to replay step ${idx + 1}: ${st.label}`}
-                    onClick={() =>
-                      setReplay((prev) =>
-                        prev ? { ...prev, stepIndex: idx, paused: true } : prev
-                      )
-                    }
-                    className="h-1.5 flex-1 rounded-full transition"
-                    style={{
-                      backgroundColor:
-                        idx <= activeReplay.stepIndex
-                          ? "#fbbf24"
-                          : "rgba(255,255,255,0.16)",
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
+            )}
 
-          {!hasDocuments && !error && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-12 z-20 flex justify-center px-4">
-              <div className="pointer-events-auto max-w-md rounded-2xl border border-white/15 bg-black/70 px-5 py-3.5 text-center shadow-2xl backdrop-blur-md">
-                <div className="flex items-center justify-center gap-2 text-xs font-semibold text-white">
-                  <Compass className="h-4 w-4 text-amber-300" aria-hidden="true" />
-                  <span>Upload documents to spawn Solar Systems &amp; orbiting planets</span>
+            {!hasDocuments && !error && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-6 z-20 flex justify-center px-4">
+                <div className="ed-card pointer-events-auto max-w-md p-4 text-center">
+                  <div className="flex items-center justify-center gap-2 text-[16px] font-medium" style={{ color: "var(--text-primary)" }}>
+                    <Compass className="h-4 w-4" strokeWidth={1.75} style={{ color: "var(--accent)" }} aria-hidden="true" />
+                    <span>Upload documents to begin</span>
+                  </div>
+                  <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                    Uploaded files appear in the sidebar and on the map as navigable sources.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onOpenMobileSidebar}
+                    className="ed-btn-secondary mt-4 lg:hidden"
+                  >
+                    <Upload className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Upload document</span>
+                  </button>
                 </div>
-                <p className="mt-1 text-[11px] text-zinc-300">
-                  Each file becomes a glowing sun; each chunk becomes a lit planet you can ask, fly to, and open.
+              </div>
+            )}
+
+            {hasDocuments && loading && !activeData && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+                <div className="ed-card inline-flex items-center gap-2 px-4 py-2 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} style={{ color: "var(--accent)" }} />
+                  <span>Loading document map...</span>
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="flex h-full flex-col items-center justify-center p-8 text-center text-[14px]" style={{ color: "var(--accent)" }}>
+                <p>{error}</p>
+              </div>
+            )}
+
+            {/* Planet details shown ONLY on hover or selection */}
+            {activeStar && (
+              <div className="ed-card absolute right-4 top-4 z-20 w-80 max-w-[calc(100%-32px)] p-4 text-[14px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
+                    {activeStar.filename}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                      {typeof activeStar.page_number === "number"
+                        ? `Page ${activeStar.page_number}`
+                        : "page unavailable"}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Close planet details"
+                      onClick={() => {
+                        setManualFocusedStarId(null);
+                        setHoveredStarId(null);
+                      }}
+                      className="rounded-[8px] p-1 hover:bg-[var(--bg-elevated)]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+                {activeStarCleanHeading && (
+                  <p className="mt-1 truncate text-[14px]" style={{ color: "var(--accent)" }}>
+                    {activeStarCleanHeading}
+                  </p>
+                )}
+                <p className="mt-2 line-clamp-3 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                  {activeStar.highlight}
                 </p>
                 <button
                   type="button"
-                  onClick={onOpenMobileSidebar}
-                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-white/20 lg:hidden"
+                  onClick={() =>
+                    onSelectCitation(
+                      starToCitation(activeStar),
+                      litRankByChunkId[activeStar.chunk_id] ?? 1,
+                      `hud-${activeStar.star_id}`,
+                      latestAssistant?.content ?? activeStar.text,
+                      true
+                    )
+                  }
+                  className="mt-2 inline-flex items-center gap-1 text-[14px] font-medium hover:underline"
+                  style={{ color: "var(--accent)" }}
                 >
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Upload document</span>
+                  <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Open source</span>
                 </button>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          {hasDocuments && loading && !activeData && (
-            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/70 px-4 py-2 text-xs text-slate-200 backdrop-blur-md">
-                <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
-                <span>Spawning document solar systems...</span>
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center text-xs text-rose-400">
-              <p>{error}</p>
-            </div>
-          )}
-
-          {/* Document Solar Systems navigation bar (replaces raw word-cluster labels) */}
-          {activeData?.galaxies && activeData.galaxies.length > 0 && (
-            <div className="absolute left-3 top-3 z-20 flex max-w-[72%] flex-wrap gap-1.5">
-              {activeData.galaxies.map((gal) => {
-                const isDocFocused = focusedDocId === gal.doc_id && !focusedStarId;
-                return (
+          {/* Question box pinned at the bottom of the centre area */}
+          <div
+            className="shrink-0 border-t p-4"
+            style={{
+              backgroundColor: "var(--bg-canvas)",
+              borderColor: "var(--border-hairline)",
+            }}
+          >
+            <form onSubmit={handleSubmitQuery} className="flex items-center gap-2">
+              <div className="ed-input flex min-w-0 flex-1 items-center gap-2 px-3 focus-within:border-[var(--accent)]">
+                <Search
+                  className="h-4 w-4 shrink-0"
+                  strokeWidth={1.75}
+                  style={{ color: "var(--text-secondary)" }}
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={queryInput}
+                  onChange={(e) => setQueryInput(e.target.value)}
+                  placeholder="Ask a question across your documents..."
+                  aria-label="Search or ask inside Idea Galaxy"
+                  className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
+                />
+                {(queryInput || hasActiveRetrieval) && !isSending && (
                   <button
-                    key={gal.doc_id}
                     type="button"
-                    onClick={() => {
-                      setManualFocusedStarId(null);
-                      setFocusedDocId(gal.doc_id);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium backdrop-blur-xs transition"
-                    style={{
-                      borderColor: isDocFocused ? "#fbbf24" : "rgba(255,255,255,0.14)",
-                      backgroundColor: isDocFocused ? "rgba(251,191,36,0.16)" : "rgba(7,11,22,0.82)",
-                      color: isDocFocused ? "#fef3c7" : "#e2e8f0",
-                    }}
+                    aria-label="Clear search"
+                    onClick={handleClearRetrieval}
+                    className="shrink-0 rounded-[8px] p-1 hover:bg-[var(--bg-elevated)]"
+                    style={{ color: "var(--text-secondary)" }}
                   >
-                    <Sun className="h-3 w-3 shrink-0 text-amber-300" aria-hidden="true" />
-                    <span className="max-w-[160px] truncate">{gal.filename}</span>
-                    <span className="text-[10px] opacity-65">{gal.chunk_count}</span>
+                    <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   </button>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Hover/focus star HUD */}
-          {activeStar && (
-            <div
-              className="absolute right-3 top-3 z-20 max-w-xs rounded-2xl border border-white/12 bg-[#080d1a]/90 p-3 text-xs text-slate-100 shadow-xl backdrop-blur-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-semibold text-white">
-                  {activeStar.filename}
-                </span>
-                <span className="shrink-0 text-[10px] text-slate-400">
-                  {typeof activeStar.page_number === "number"
-                    ? `Page ${activeStar.page_number}`
-                    : "page unavailable"}
-                </span>
+                )}
               </div>
-              {activeStarCleanHeading && (
-                <p className="mt-0.5 truncate text-[11px] text-sky-300">
-                  {activeStarCleanHeading}
-                </p>
+
+              {isSending && onStopStreaming ? (
+                <button
+                  type="button"
+                  onClick={onStopStreaming}
+                  aria-label="Stop generating"
+                  className="ed-btn-secondary"
+                >
+                  <Square className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!queryInput.trim() || !sessionId}
+                  className="ed-btn-primary"
+                >
+                  <span>Ask</span>
+                </button>
               )}
-              <p className="mt-1.5 line-clamp-3 text-[11px] text-slate-300">
-                {activeStar.highlight}
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  onSelectCitation(
-                    starToCitation(activeStar),
-                    litRankByChunkId[activeStar.chunk_id] ?? 1,
-                    `hud-${activeStar.star_id}`,
-                    latestAssistant?.content ?? activeStar.text,
-                    true
-                  )
-                }
-                className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 hover:underline"
-              >
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                <span>Open source</span>
-              </button>
-            </div>
-          )}
+            </form>
+          </div>
         </div>
 
-        {/* Right side panel: Cited answer + ranked matched chunks (or browsable chunks when idle) */}
+        {/* Right answer & sources panel */}
         <aside
           aria-label="Galaxy search results and answer panel"
-          className="glass-surface flex max-h-[46vh] w-full flex-col border-t lg:max-h-none lg:w-[410px] lg:border-l lg:border-t-0"
-          style={{ borderColor: "var(--border-hairline)" }}
+          className="flex max-h-[46vh] w-full flex-col border-t lg:max-h-none lg:w-[384px] lg:border-l lg:border-t-0"
+          style={{
+            backgroundColor: "var(--bg-canvas)",
+            borderColor: "var(--border-hairline)",
+          }}
         >
           <div
-            className="flex items-center justify-between border-b px-4 py-2.5 text-xs font-semibold"
+            className="flex items-center justify-between border-b px-4 py-3 text-[14px]"
             style={{
               borderColor: "var(--border-hairline)",
               color: "var(--text-primary)",
             }}
           >
-            <span>
+            <span className="font-heading text-[16px] font-medium">
               {hasActiveRetrieval
                 ? rankedCitations.length > 0
-                  ? `Answer · ${rankedCitations.length} matched star${rankedCitations.length === 1 ? "" : "s"}`
+                  ? `Answer · ${rankedCitations.length} ${rankedCitations.length === 1 ? "source" : "sources"}`
                   : noMatchRefusal
                     ? "No match in documents"
-                    : "Searching galaxy..."
-                : `Chunk stars (${displayedChunks.length})`}
+                    : "Searching documents..."
+                : `Sources (${displayedChunks.length})`}
             </span>
-            {hasActiveRetrieval ? (
+            {hasActiveRetrieval && (
               <button
                 type="button"
                 onClick={handleClearRetrieval}
-                className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                className="text-[14px] font-medium text-[var(--accent)] hover:underline"
               >
-                Show all chunks
+                Show all sources
               </button>
-            ) : (
-              <span className="text-[11px] font-normal" style={{ color: "var(--text-tertiary)" }}>
-                Arrow keys · Enter
-              </span>
             )}
           </div>
 
-          <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
+          <div className="flex-1 space-y-4 overflow-y-auto p-4">
             {!hasActiveRetrieval ? (
               !hasDocuments ? (
-                <div className="space-y-3 text-xs" style={{ color: "var(--text-secondary)" }}>
-                  <p>Upload a PDF, DOCX, TXT, or Markdown file to explore its chunks.</p>
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-tertiary)" }}>
+                <div className="space-y-4 text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                  <p>Upload a PDF, DOCX, TXT, or Markdown file to inspect its sources.</p>
+                  <div className="space-y-2">
+                    <p className="text-[14px] font-medium" style={{ color: "var(--text-primary)" }}>
                       Example questions
                     </p>
                     {EXAMPLE_QUESTIONS.uploads.map((q) => (
@@ -849,12 +886,8 @@ export function GalaxyWorkspace({
                         key={q}
                         type="button"
                         onClick={() => setQueryInput(q)}
-                        className="block w-full rounded-xl border p-2.5 text-left text-xs transition hover:border-[var(--accent)]"
-                        style={{
-                          backgroundColor: "var(--bg-elevated)",
-                          borderColor: "var(--border-hairline)",
-                          color: "var(--text-primary)",
-                        }}
+                        className="ed-card block w-full p-3 text-left text-[14px] transition-colors hover:border-[var(--accent)]"
+                        style={{ color: "var(--text-primary)" }}
                       >
                         {q}
                       </button>
@@ -875,15 +908,11 @@ export function GalaxyWorkspace({
                         key={star.star_id}
                         onMouseEnter={() => setHoveredStarId(star.star_id)}
                         onMouseLeave={() => setHoveredStarId(null)}
-                        className="rounded-2xl border p-3 text-xs transition"
+                        className="ed-card p-4 text-[14px] transition-colors"
                         style={{
-                          backgroundColor: isHighlighted
-                            ? "var(--bg-surface-solid)"
-                            : "var(--bg-elevated)",
                           borderColor: isHighlighted
                             ? "var(--accent)"
                             : "var(--border-hairline)",
-                          boxShadow: isHighlighted ? "var(--shadow-sm)" : undefined,
                         }}
                       >
                         <button
@@ -892,34 +921,30 @@ export function GalaxyWorkspace({
                           className="w-full text-left focus-visible:outline-none"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="flex min-w-0 items-center gap-1.5 font-medium" style={{ color: "var(--text-primary)" }}>
-                              <span
-                                className="h-2 w-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: star.color }}
-                              />
-                              <span className="truncate">{star.filename}</span>
+                            <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
+                              {star.filename}
                             </span>
-                            <span className="shrink-0 text-[10px]" style={{ color: "var(--text-tertiary)" }}>
+                            <span className="shrink-0 text-[14px]" style={{ color: "var(--text-secondary)" }}>
                               {typeof star.page_number === "number"
                                 ? `Page ${star.page_number}`
                                 : "page unavailable"}
                             </span>
                           </div>
                           {cleanHeading && (
-                            <p className="mt-0.5 truncate text-[11px] text-[var(--accent)]">
+                            <p className="mt-1 truncate text-[14px]" style={{ color: "var(--accent)" }}>
                               {cleanHeading}
                             </p>
                           )}
                           <p
-                            className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed"
+                            className="mt-2 line-clamp-3 text-[14px] leading-relaxed"
                             style={{ color: "var(--text-secondary)" }}
                           >
                             {star.highlight}
                           </p>
                         </button>
                         <div className="mt-2 flex items-center justify-between">
-                          <span className="font-mono text-[10px]" style={{ color: "var(--text-tertiary)" }}>
-                            Chunk #{star.chunk_id.split("::")[1] ?? String(idx + 1).padStart(4, "0")}
+                          <span className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                            Source #{idx + 1}
                           </span>
                           <button
                             type="button"
@@ -932,9 +957,9 @@ export function GalaxyWorkspace({
                                 true
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                            className="inline-flex items-center gap-1 text-[14px] font-medium text-[var(--accent)] hover:underline"
                           >
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                             <span>Open source</span>
                           </button>
                         </div>
@@ -944,15 +969,11 @@ export function GalaxyWorkspace({
                 </ul>
               )
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
                 {latestUserQuestion && (
                   <div
-                    className="rounded-xl border px-3 py-2 text-xs font-medium"
-                    style={{
-                      backgroundColor: "var(--bg-elevated)",
-                      borderColor: "var(--border-hairline)",
-                      color: "var(--text-primary)",
-                    }}
+                    className="ed-card p-3 text-[14px] font-medium"
+                    style={{ color: "var(--text-primary)" }}
                   >
                     {latestUserQuestion.content}
                   </div>
@@ -962,18 +983,14 @@ export function GalaxyWorkspace({
                   <div
                     role="status"
                     aria-live="polite"
-                    className="flex items-center gap-2 rounded-2xl border px-3.5 py-3 text-xs"
-                    style={{
-                      backgroundColor: "var(--bg-elevated)",
-                      borderColor: "var(--border-hairline)",
-                      color: "var(--text-secondary)",
-                    }}
+                    className="ed-card flex items-center gap-2 p-4 text-[14px]"
+                    style={{ color: "var(--text-secondary)" }}
                   >
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+                    <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} style={{ color: "var(--accent)" }} />
                     <div>
                       <span>{thinkingLabel}</span>
                       {isColdStart && (
-                        <p className="mt-1 text-[11px]" style={{ color: "var(--text-tertiary)" }}>
+                        <p className="mt-1 text-[14px]" style={{ color: "var(--text-secondary)" }}>
                           Waking the server up, this can take up to a minute...
                         </p>
                       )}
@@ -985,20 +1002,23 @@ export function GalaxyWorkspace({
                   <div
                     role="status"
                     data-testid="galaxy-no-match"
-                    className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-950 dark:text-amber-100"
+                    className="ed-card p-4 text-[14px]"
+                    style={{ color: "var(--text-primary)" }}
                   >
                     <div className="flex items-start gap-2">
                       <Info
-                        className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                        className="mt-0.5 h-4 w-4 shrink-0"
+                        strokeWidth={1.75}
+                        style={{ color: "var(--accent)" }}
                         aria-hidden="true"
                       />
-                      <div className="space-y-1">
-                        <p className="font-semibold">Nothing matched in your documents</p>
-                        <p className="leading-relaxed opacity-90">
+                      <div className="space-y-2">
+                        <p className="font-medium">Nothing matched in your documents</p>
+                        <p className="leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                           {latestAssistant.content}
                         </p>
-                        <p className="text-[11px] opacity-75">
-                          0 stars highlighted. Try uploading relevant files,
+                        <p className="text-[14px]" style={{ color: "var(--text-secondary)" }}>
+                          0 sources highlighted. Try uploading relevant files,
                           clearing document filters, or rephrasing your question.
                         </p>
                         {latestAssistant.replayTrace &&
@@ -1007,9 +1027,9 @@ export function GalaxyWorkspace({
                               type="button"
                               onClick={() => startReplay(latestAssistant)}
                               aria-label="Replay retrieval and answer"
-                              className="mt-1 inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium transition hover:bg-amber-500/25"
+                              className="ed-btn-secondary mt-2"
                             >
-                              <Play className="h-3 w-3" aria-hidden="true" />
+                              <Play className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                               <span>Replay</span>
                             </button>
                           )}
@@ -1029,12 +1049,12 @@ export function GalaxyWorkspace({
                 ) : null}
 
                 {rankedCitations.length > 0 && (
-                  <div className="space-y-2 pt-1">
+                  <div className="space-y-2 pt-2">
                     <p
-                      className="text-[11px] font-semibold uppercase tracking-wider"
-                      style={{ color: "var(--text-tertiary)" }}
+                      className="font-heading text-[16px] font-medium"
+                      style={{ color: "var(--text-primary)" }}
                     >
-                      Matched chunks by retrieval score ({rankedCitations.length})
+                      Sources ({rankedCitations.length})
                     </p>
                     <ul className="space-y-2">
                       {rankedCitations.map((cit, idx) => {
@@ -1056,11 +1076,8 @@ export function GalaxyWorkspace({
                               if (matchedStar) setHoveredStarId(matchedStar.star_id);
                             }}
                             onMouseLeave={() => setHoveredStarId(null)}
-                            className="rounded-2xl border p-3 text-xs transition"
+                            className="ed-card p-4 text-[14px] transition-colors"
                             style={{
-                              backgroundColor: isHighlighted
-                                ? "var(--bg-surface-solid)"
-                                : "var(--bg-elevated)",
                               borderColor: isHighlighted
                                 ? "var(--accent)"
                                 : "var(--border-hairline)",
@@ -1081,18 +1098,15 @@ export function GalaxyWorkspace({
                               </button>
                               {typeof cit.retrieval_score === "number" && (
                                 <span
-                                  className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px]"
-                                  style={{
-                                    backgroundColor: "var(--accent-soft)",
-                                    color: "var(--accent)",
-                                  }}
+                                  className="shrink-0 text-[14px]"
+                                  style={{ color: "var(--accent)" }}
                                 >
                                   {cit.retrieval_score.toFixed(3)}
                                 </span>
                               )}
                             </div>
                             <p
-                              className="mt-1.5 line-clamp-3 text-[11px] leading-relaxed"
+                              className="mt-2 line-clamp-3 text-[14px] leading-relaxed"
                               style={{ color: "var(--text-secondary)" }}
                             >
                               {cit.text}
@@ -1108,9 +1122,9 @@ export function GalaxyWorkspace({
                                   true
                                 )
                               }
-                              className="mt-2 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                              className="mt-2 inline-flex items-center gap-1 text-[14px] font-medium text-[var(--accent)] hover:underline"
                             >
-                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                               <span>Open source</span>
                             </button>
                           </li>
