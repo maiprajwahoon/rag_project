@@ -44,10 +44,12 @@ def _supabase_configured(settings: object) -> tuple[str, str, str] | None:
 
 
 def _base_headers(api_key: str) -> dict[str, str]:
-    return {
-        "apikey": api_key,
-        "Authorization": f"Bearer {api_key}",
-    }
+    headers = {"apikey": api_key}
+    # Legacy JWT service_role keys require Bearer auth; opaque sb_secret_ keys
+    # are rejected by PostgREST/Storage if placed in Authorization: Bearer.
+    if not api_key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {api_key}"
+    return headers
 
 
 def _vec_to_pgvector(vec: Sequence[float]) -> str:

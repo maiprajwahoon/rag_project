@@ -28,6 +28,7 @@ from rag_project.supabase_store import (
     SupabaseFileStorage,
     SupabaseQuotaStore,
     SupabaseVectorStore,
+    _base_headers,
 )
 from rag_project.user_docs import (
     SessionRateLimiter,
@@ -734,3 +735,14 @@ def test_supabase_vector_storage_and_quota_adapters() -> None:
     assert deleted == [(sid_a, did_a)]
     assert fstore.delete_expired(ttl_seconds=24 * 3600) == 1
     assert not fstore.has_pdf(sid_a, did_a)
+
+
+def test_supabase_base_headers_handles_sb_secret_and_legacy_jwt() -> None:
+    """Opaque sb_secret_ keys must use apikey only; legacy JWTs include Bearer."""
+    modern = _base_headers("sb_secret_example_opaque_key")
+    assert modern == {"apikey": "sb_secret_example_opaque_key"}
+    assert "Authorization" not in modern
+
+    legacy = _base_headers("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig")
+    assert legacy["apikey"].startswith("eyJ")
+    assert legacy["Authorization"] == "Bearer " + legacy["apikey"]
