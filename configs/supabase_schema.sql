@@ -156,3 +156,10 @@ $$;
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('user_files', 'user_files', false)
 ON CONFLICT (id) DO NOTHING;
+
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON TABLE public.document_chunks TO service_role;
+GRANT ALL PRIVILEGES ON TABLE public.daily_usage_caps TO service_role;
+GRANT EXECUTE ON FUNCTION public.match_document_chunks(vector(384), text, text[], int, bigint) TO service_role;
+GRANT EXECUTE ON FUNCTION public.consume_daily_quota(text, text, text, int, int, int) TO service_role;
+NOTIFY pgrst, 'reload schema';
